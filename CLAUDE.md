@@ -127,7 +127,8 @@ Two git worktrees of the same repo, each with its own branch and Claude session:
 
 ### Planning → issues (where tasks come from)
 
-Planning happens outside the repo, in a Claude app Project ("DCR Planning"). Each planning
+Planning happens outside the repo, in the Claude app Project "DCR" (since 2026-12-02; it
+replaced the retired "DCR Planning" project). Each planning
 chat reads live state from GitHub (open issues with labels, PRs merged since the last session,
 `docs/BACKLOG.md`), never from memory, so no docs are kept as project knowledge (a copy would
 go stale). `docs/PLANNING_HANDOFF.md` is the contract for sessions and for filing issues.
@@ -140,9 +141,9 @@ Never add the Excel workbook or anything derived from it (Hard rule 3).
 - Each issue has the shape of `.github/ISSUE_TEMPLATE/task.md`: summary, why, acceptance
   criteria (the oracle), lane, closing (`Fixes` or `Refs`, stated up front), SPEC/TEST_PLAN
   refs, and blocked-by/blocks links.
-- When the user asks, the planning chat files the drafted issues through the GitHub connector
-  (a VS Code session can do the same with `gh issue create`), shows the issue numbers and links
-  dependencies.
+- When the user asks, a Claude Code session files the drafted issues with `gh issue create`
+  (decided 2026-11-06; the connector is no longer used for filing), shows the issue numbers and
+  links dependencies.
 - Lanes pick issues up by number; nothing is re-explained.
 - Decisions that change how we work go into this file (via PR), not just into chat.
 

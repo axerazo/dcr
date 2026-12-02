@@ -9,7 +9,8 @@
     - `handleMismatchUseClosing`: the archived-next-month block (shows the inline message instead of updating).
     - Related close-flow decisions, also left in place: `isHappyClose` (happy vs unhappy close prompt) and the stale `soft_closed` → `hard_closed` auto-correction.
   - Same for `src/hooks/useRegister.ts`: only `useMostRecentRegisterBefore` is core, but the guard matches the whole file.
-  - Option: extract these into `rollover.ts` in a follow-up issue, then drop `RegisterView.tsx` from the list.
+  - Tracked in [#64](https://github.com/axerazo/dcr/issues/64) (ready): move these decisions into `rollover.ts`, then drop `RegisterView.tsx` from the list. `useRegister.ts` stays on it. #64 blocks the grid spike ([#65](https://github.com/axerazo/dcr/issues/65)).
+  - Decisions only (see Decisions below): the effects (database updates, audit writes, prompts) stay in `RegisterView.tsx`. Whether to extract the effects later is still open.
 
 - **Core guard: an approval label survives later commits** (CI-only; no legend tag applies)
   - Today `core-change-approved` stays on a PR after new pushes, so commits made after approval are approved too. CLAUDE.md's PR flow covers this by process: apply the label only as the last step before merging, after the final commit.
@@ -117,6 +118,20 @@
 
 - **Next-month label adds the year at the year boundary** (decided by Alex, 2026-12-02)
   - Banners that name the month after the one being viewed say "January <year>" when that month is January (`nextMonthLabel`, `RegisterView.tsx`); other months show the name only. The SPEC is silent; Alex kept the app's behavior. CUJ-06 asserts it ([#79](https://github.com/axerazo/dcr/pull/79)).
+
+- **Dependencies must be free and open source, app-wide** (decided by Alex, 2026-11-06)
+  - Every library DCR depends on must be free and open source under a permissive license compatible with DCR's MIT license (MIT, Apache-2.0, BSD, ISC), with every needed feature in the free tier: no license key, no paid upgrade, no vendor lock-in. The register is the user's source of truth, so it must not hinge on anyone's licensing terms.
+  - Applies to every new dependency, not only the grid. [#65](https://github.com/axerazo/dcr/issues/65) applies it to grid libraries.
+  - Open, not urgent: does the rule also cover paid services DCR uses, such as the Anthropic API and hosted Supabase? Today it covers libraries only. Settle it before adding any new paid service, or in the #71 redesign.
+
+- **The ready-to-type blank row is part of the grid work** (decided by Alex, 2026-11-06)
+  - Planning Case 2 (a blank row ready to type into) was not filed on its own. It is covered by the Excel-style grid: [#65](https://github.com/axerazo/dcr/issues/65) asks for 250 display rows per register that are never stored as transactions. Don't file it separately.
+
+- **#64 extracts roll-over decisions only** (decided by Alex, 2026-11-06)
+  - [#64](https://github.com/axerazo/dcr/issues/64) moves the remaining roll-over decisions from `RegisterView.tsx` into `src/lib/rollover.ts`. The effects (database updates, audit writes, prompts) stay in the view. Extracting them would be a separate case, not yet decided.
+
+- **Issues are filed by Claude Code with `gh`** (decided by Alex, 2026-11-06)
+  - On 2026-11-06 the GitHub connector's create call only opened an unreliable in-chat form, so Alex handed filing to Claude Code. This replaces the 2026-10-26 decision (planning chat files through the connector). The filing rules are `docs/PLANNING_HANDOFF.md` §5.
 
 ## **New Features**
 

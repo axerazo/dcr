@@ -8,18 +8,18 @@ in CLAUDE.md ("Parallel workflow", "PR flow"). Git and PR commands are in
 
 ## A. One-time setup (confirm each is done)
 
-- [ ] Archive the old DCR Desktop project. Keep DCR Planning only.
+- [ ] Archive the old DCR Desktop and DCR Planning projects. Plan in the DCR project (2026-12-02).
 - [x] Retire `planning/PLAN.md` (the issues are the backlog) and make CLAUDE.md "Planning → issues"
       match. Done in #57; the contract is `docs/PLANNING_HANDOFF.md`.
 - [ ] Core guard is listed as Required in the "main: PR + CI required" ruleset.
 - [ ] Allow the safe commands (tests, build, lint, `git add`/`commit`, `gh issue view`) in
       `.claude/settings.json`.
-- [ ] Fix the connector's write access: on GitHub, Issues and Pull requests need Read and write,
-      then reconnect in Claude Desktop.
+- [x] ~~Fix the connector's write access.~~ Not needed: Claude Code files issues with `gh`
+      (decided 2026-11-06).
 
 ---
 
-## B. Planning chat (Claude Desktop → DCR Planning)
+## B. Planning chat (Claude app → DCR project)
 
 1. Open with:
    > "Planning session. Read open issues with labels, PRs merged since last session, and
@@ -28,8 +28,8 @@ in CLAUDE.md ("Parallel workflow", "PR flow"). Git and PR commands are in
 2. Go through one item at a time. Claude drafts each in `task.md` format, with oracle-style
    acceptance criteria and "Closing: Fixes or Refs" stated up front.
 3. You decide core vs. non-core, and dev lane vs. `@claude`.
-4. File the issues. Use the connector if it can write. Otherwise paste the drafts into the dev
-   lane: "File these with `gh issue create`."
+4. File the issues: paste the drafts into a Claude Code session: "File these with
+   `gh issue create`." (`docs/PLANNING_HANDOFF.md` §5.)
 5. **Exit check:** at least 3–5 ready dev issues, and labels match the decisions.
 
 ---
