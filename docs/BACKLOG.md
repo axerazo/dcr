@@ -122,6 +122,7 @@
 - **Dependencies must be free and open source, app-wide** (decided by Alex, 2026-11-06)
   - Every library DCR depends on must be free and open source under a permissive license compatible with DCR's MIT license (MIT, Apache-2.0, BSD, ISC), with every needed feature in the free tier: no license key, no paid upgrade, no vendor lock-in. The register is the user's source of truth, so it must not hinge on anyone's licensing terms.
   - Applies to every new dependency, not only the grid. [#65](https://github.com/axerazo/dcr/issues/65) applies it to grid libraries.
+  - Open, not urgent: does the rule also cover paid services DCR uses, such as the Anthropic API and hosted Supabase? Today it covers libraries only. Settle it before adding any new paid service, or in the #71 redesign.
 
 - **The ready-to-type blank row is part of the grid work** (decided by Alex, 2026-11-06)
   - Planning Case 2 (a blank row ready to type into) was not filed on its own. It is covered by the Excel-style grid: [#65](https://github.com/axerazo/dcr/issues/65) asks for 250 display rows per register that are never stored as transactions. Don't file it separately.
