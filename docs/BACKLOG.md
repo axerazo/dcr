@@ -9,7 +9,8 @@
     - `handleMismatchUseClosing`: the archived-next-month block (shows the inline message instead of updating).
     - Related close-flow decisions, also left in place: `isHappyClose` (happy vs unhappy close prompt) and the stale `soft_closed` → `hard_closed` auto-correction.
   - Same for `src/hooks/useRegister.ts`: only `useMostRecentRegisterBefore` is core, but the guard matches the whole file.
-  - Option: extract these into `rollover.ts` in a follow-up issue, then drop `RegisterView.tsx` from the list.
+  - Tracked in [#64](https://github.com/axerazo/dcr/issues/64) (ready): move these decisions into `rollover.ts`, then drop `RegisterView.tsx` from the list. `useRegister.ts` stays on it. #64 blocks the grid spike ([#65](https://github.com/axerazo/dcr/issues/65)).
+  - Decisions only (see Decisions below): the effects (database updates, audit writes, prompts) stay in `RegisterView.tsx`. Whether to extract the effects later is still open.
 
 - **Core guard: an approval label survives later commits** (CI-only; no legend tag applies)
   - Today `core-change-approved` stays on a PR after new pushes, so commits made after approval are approved too. CLAUDE.md's PR flow covers this by process: apply the label only as the last step before merging, after the final commit.
@@ -103,6 +104,34 @@
     - **Row status button:** its accessible name is its icon glyph. A recorded row's button is named `○` (`TransactionRow.tsx`), because the `title` ("Status: … — click to change") doesn't count as the name when there is text content. Menu options read as e.g. "Cleared Cleared" (icon plus label). Fix: `aria-label` on the button (e.g. "Status: recorded"), and hide the decorative icon from the options (`aria-hidden`).
   - When a fix lands, the test lane updates the matching `RegisterPage` locator in its own PR.
   - Note: a similar `aria-label` item was recorded in an untracked local BACKLOG copy on 2026-10-12 and lost. That copy was not found in either worktree or in git history, so this entry was rebuilt from the current code, not from memory.
+
+- **CI: Supabase failed to start on PR #76's first E2E attempt (port collision)** (CI-only; no legend tag applies)
+  - [Run 44430548331](https://github.com/axerazo/dcr/actions/runs/44430548331), attempt 1 (2026-11-19): "Lint, build, test" passed; "E2E (Playwright)" failed at the **Start Supabase** step, before any spec ran. `supabase start` could not bind host port `0.0.0.0:54322/tcp` for `supabase_db_dcr` ("address already in use"). The same log shows an ECR "Rate exceeded" retry while pulling images. Attempt 2 passed.
+  - So no spec failed or flaked: this was an infrastructure failure, not a TEST_PLAN §6 pass-on-retry signal.
+  - Step 1c (PR #78) adds the second local stack for agent runs with a distinct `project_id` (`dcr-agent`) and ports (55320-55329, 8183; app on 5174), checked by `scripts/agent-stack-config.test.mjs`. CI never starts it, so it can't cause this collision. If it recurs in CI, consider a pre-step that stops any existing stack, or a retry on the start step only.
+
+## **Decisions**
+
+- **CircleCI: not adopted** (recommended 2026-12-02; Alex to confirm or overturn)
+  - GitHub Actions already covers CI (`ci.yml`: lint, build, unit tests, E2E against the production build), the `Core guard` check and the Claude review, and the `main` ruleset requires its checks. A second CI system would duplicate that and split the required checks.
+  - Revisit only if a target role requires CircleCI experience.
+
+- **Next-month label adds the year at the year boundary** (decided by Alex, 2026-12-02)
+  - Banners that name the month after the one being viewed say "January <year>" when that month is January (`nextMonthLabel`, `RegisterView.tsx`); other months show the name only. The SPEC is silent; Alex kept the app's behavior. CUJ-06 asserts it ([#79](https://github.com/axerazo/dcr/pull/79)).
+
+- **Dependencies must be free and open source, app-wide** (decided by Alex, 2026-11-06)
+  - Every library DCR depends on must be free and open source under a permissive license compatible with DCR's MIT license (MIT, Apache-2.0, BSD, ISC), with every needed feature in the free tier: no license key, no paid upgrade, no vendor lock-in. The register is the user's source of truth, so it must not hinge on anyone's licensing terms.
+  - Applies to every new dependency, not only the grid. [#65](https://github.com/axerazo/dcr/issues/65) applies it to grid libraries.
+  - Open, not urgent: does the rule also cover paid services DCR uses, such as the Anthropic API and hosted Supabase? Today it covers libraries only. Settle it before adding any new paid service, or in the #71 redesign.
+
+- **The ready-to-type blank row is part of the grid work** (decided by Alex, 2026-11-06)
+  - Planning Case 2 (a blank row ready to type into) was not filed on its own. It is covered by the Excel-style grid: [#65](https://github.com/axerazo/dcr/issues/65) asks for 250 display rows per register that are never stored as transactions. Don't file it separately.
+
+- **#64 extracts roll-over decisions only** (decided by Alex, 2026-11-06)
+  - [#64](https://github.com/axerazo/dcr/issues/64) moves the remaining roll-over decisions from `RegisterView.tsx` into `src/lib/rollover.ts`. The effects (database updates, audit writes, prompts) stay in the view. Extracting them would be a separate case, not yet decided.
+
+- **Issues are filed by Claude Code with `gh`** (decided by Alex, 2026-11-06)
+  - On 2026-11-06 the GitHub connector's create call only opened an unreliable in-chat form, so Alex handed filing to Claude Code. This replaces the 2026-10-26 decision (planning chat files through the connector). The filing rules are `docs/PLANNING_HANDOFF.md` §5.
 
 ## **New Features**
 

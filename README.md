@@ -22,7 +22,7 @@ This started as a replacement for a hand-built Excel check register I'd been usi
 
 When a model classifies a financial transaction there is no fixed expected value to assert against, and a plausible-looking wrong answer is indistinguishable from a correct one at a glance. That is the central testing problem in AI-backed systems, and conventional assertions don't reach it.
 
-The approach here: maintain a parallel implementation of the same financial logic in a separate system — the Excel workbook, built independently of the application — and treat it as the oracle. Every calculation the application produces is diffed against it. Divergence is a defect in one of the two, and the process forces you to determine which.
+The approach here: maintain a parallel implementation of the same financial logic in a separate system — the Excel workbook, built independently of the application — and treat it as the oracle. The application's balance calculations are diffed against it. Divergence is a defect in one of the two, and the process forces you to determine which.
 
 Today the oracle validates the calculation engine: running, current, available and closing balances, and the carry-forward rule. The AI reconciliation it was designed to check is being re-planned, and its validation will be designed alongside it.
 
@@ -48,7 +48,7 @@ The second case is the more useful one. A validation strategy that can only ever
 - **Ledger-first model.** "Current balance" (everything non-void) and "Available balance" (cleared only) are distinct, separately computed values. The system never tries to mimic the bank's opaque "available balance" calculation, which sidesteps an entire class of timing-noise bugs.
 - **Deterministic state transitions.** Status changes are driven by explicit user action or by data (a `scheduled_date` column drives scheduled/in-flight derivation). No regex parsing of free-text notes; no inferred state.
 - **AI as suggester, not decider.** The reconciliation pipeline produces structured JSON suggestions; the user accepts or rejects each one. AI never writes to the database directly.
-- **Differential validation as a standing process.** Not a one-time comparison — every financial calculation is reconciled against the Excel oracle as the application evolves, with divergences investigated in both directions.
+- **Differential validation as a standing process.** Not a one-time comparison: the balance calculations are reconciled against the Excel oracle as the application evolves, with divergences investigated in both directions.
 
 For full architectural detail, state machines, and design decisions, see [SPEC.md](./SPEC.md).
 
@@ -60,13 +60,13 @@ npm run test:ui    # Vitest with UI
 npm run test:e2e   # Playwright end-to-end suite
 ```
 
-**Unit suite: 167 tests across 6 files, CI green.** The `balance.ts` financial math layer (running balance, current/available/closing balance derivation, in-flight detection, half-cent currency comparison) is covered by the balance and golden-master suites, established in Phase 1 and extended through Phase 1.5. Further files cover month-rollover (carry-forward) calculations, transaction audit logging, the core-guard CI check, and menu placement.
+**Unit suite: 177 tests across 7 files, CI green.** The `balance.ts` financial math layer (running balance, current/available/closing balance derivation, in-flight detection, half-cent currency comparison) is covered by the balance and golden-master suites, established in Phase 1 and extended through Phase 1.5. Further files cover month-rollover (carry-forward) calculations, transaction audit logging, the core-guard CI check, menu placement, and the landing row.
 
-**End-to-end: CUJ-01–06 implemented (Waves 1–2), CI green.** Playwright runs against the production build in CI, on a local Supabase stack with a freshly seeded user per test, held to a zero-flake bar (3 runs, no retries). Wave 3 (CUJ-07–10) is in progress. CUJ-11 (AI reconciliation) is on hold while that feature is re-planned.
+**End-to-end: CUJ-01–06 implemented (Waves 1–2), CI green.** Playwright runs against the production build in CI, on a local Supabase stack with a freshly seeded user per test, held to a zero-flake bar (3 runs, no retries). Wave 3 (CUJ-07–10) has not started: its oracles in TEST_PLAN §4 are being revised first. CUJ-11 (AI reconciliation) is on hold while that feature is re-planned.
 
 **[`docs/e2e/TEST_PLAN.md`](./docs/e2e/TEST_PLAN.md)** defines the E2E strategy: 12 critical user journeys across four implementation waves, traceability to SPEC sections, P0–P2 priority tiering, an explicit oracle definition per journey, and a written definition of done.
 
-**Differential validation** runs continuously against the Excel reference workbook — see [The validation problem](#the-validation-problem) above.
+**Differential validation** against the Excel reference workbook is an ongoing, manual process (the workbook holds real financial data and stays outside the repo). What it establishes is captured as sanitized golden-master fixtures, which run in CI with the unit suite. See [The validation problem](#the-validation-problem) above.
 
 ## Known deviations
 
@@ -131,7 +131,7 @@ README.md            This file
 
 A reviewer's index: each claim links to the evidence in this repo. The project is built as AI-augmented QA engineering: I own the oracles and the test logic, AI writes within written rules ([`CLAUDE.md`](./CLAUDE.md)), and CI enforces the standard.
 
-- **Test strategy with an explicit oracle.** Twelve critical user journeys, each with a written oracle ([TEST_PLAN](./docs/e2e/TEST_PLAN.md) §4), and anything provable at a lower layer pushed down to Vitest (§1). CUJ-01–06 are implemented in [`e2e/`](./e2e/); CUJ-07–10 are in progress.
+- **Test strategy with an explicit oracle.** Twelve critical user journeys, each with a written oracle ([TEST_PLAN](./docs/e2e/TEST_PLAN.md) §4), and anything provable at a lower layer pushed down to Vitest (§1). CUJ-01–06 are implemented in [`e2e/`](./e2e/); CUJ-07–10 are next, once their oracles are revised.
 - **A zero-flake bar enforced by a command.** `npm run test:e2e:flake` runs the suite three times with no retries and one worker ([`package.json`](./package.json)). A test that passes only on retry counts as a failure ([`CLAUDE.md`](./CLAUDE.md), "E2E tests").
 - **Isolated, deterministic tests.** Every test seeds its own user, and the browser clock is pinned with `setFixedTime` to remove a month-boundary race ([`e2e/fixtures/seed.ts`](./e2e/fixtures/seed.ts)). The division of labor is written down: Claude may author fixtures and infrastructure, while spec logic and oracles are human-authored ([TEST_PLAN](./docs/e2e/TEST_PLAN.md) §1, "Pairing sessions").
 - **An independent correctness standard for AI-assisted work.** A golden-master suite ([`src/lib/golden.test.ts`](./src/lib/golden.test.ts), [fixture schema](./docs/golden-master/FIXTURE_SCHEMA.md)) plus the differential validation described in [The validation problem](#the-validation-problem).
