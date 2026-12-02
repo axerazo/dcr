@@ -20,6 +20,9 @@ it governs, and cite the section (e.g., "SPEC §9") in commit messages when rele
 - `npm run dev:test` — Vite in `test` mode on 127.0.0.1:5173 (strict port; local E2E target)
 - `npm run build:test` / `npm run preview:test` — production build in `test` mode, served on
   the same host/port (CI's E2E target; see "E2E target" below)
+- `npm run agent:start | agent:status | agent:env | agent:reset | agent:stop` — the isolated
+  agent Supabase stack (`dcr-agent`; app on 127.0.0.1:5174). Agent worktrees only; see
+  "Agent worktrees" below and `docs/cheat-sheets/agent-stack-cheatsheet.md`
 
 ## Architecture map
 
@@ -44,6 +47,10 @@ it governs, and cite the section (e.g., "SPEC §9") in commit messages when rele
   migration, always add a new numbered one
 - `scripts/write-env-test.mjs` (`npm run env:test`) — reads `supabase status` and writes the
   local Supabase URL/keys (including the service-role key) into `.env.test`
+- `scripts/agent-stack.mjs` (`npm run agent:*`) + `scripts/agent-stack-config.mjs` — the agent
+  stack: derives `.supabase-agent/config.toml` (gitignored, regenerated) from
+  `supabase/config.toml`, changing only `project_id` and ports, and refuses to run if the
+  project id isn't `dcr-agent` or any port matches the dev stack
 - `scripts/core-guard.mjs` + `.github/workflows/core-guard.yml` — the `Core guard` PR check;
   reads the core path list from `.github/core-paths.txt` (Hard rule 1)
 - `docs/` — `BACKLOG.md` (known gaps and bugs), `DCR_Phase0_Audit.md`, `e2e/TEST_PLAN.md`,
@@ -105,6 +112,10 @@ Two git worktrees of the same repo, each with its own branch and Claude session:
 | `C:\workspace\dcr` | Test lane (user writes, Claude reviews) | `e2e/` specs; E2E PRs never touch `src/` |
 | `C:\workspace\dcr-dev` | Dev lane (Claude writes, user reviews) | `src/`, golden-master, docs, bug fixes |
 
+The user hand-writes CUJ-01–06 and every TEST_PLAN §4 oracle line. CUJ-07–12 will be
+agent-generated in agent worktrees (see "Agent worktrees" below), and the user reviews them at
+the PR gate.
+
 - Check `git worktree list` / the current folder before acting; stay in your lane's folder.
 - Both lanes share one local Supabase stack and port 5173 (`dev:test` is `--strictPort`).
   **Only the test lane runs E2E locally**; the dev lane verifies with Vitest + build and
@@ -118,13 +129,57 @@ Two git worktrees of the same repo, each with its own branch and Claude session:
   Reference the issue in the PR with `Fixes #N` only when every acceptance criterion is proven
   before merge. Otherwise use `Refs #N`, and the user closes the issue by hand once the rest is
   proven (e.g. after-merge criteria).
-- A new worktree needs its own setup: `npm ci`, `npm run env:test`, and a copy of
-  `.env.local` (both env files are gitignored).
+- A new **human-lane** worktree needs its own setup: `npm ci`, `npm run env:test`, and a copy of
+  `.env.local` (both env files are gitignored). Agent worktrees never get `.env.local` (see
+  "Agent worktrees" below).
 - **Session-start sync check:** `.claude/settings.json` runs `.claude/hooks/sync-check.sh` when
   every session starts. It fetches and reports whether the checkout is behind `origin/main`. It
   never pulls: when it reports "behind", tell the user first and pull, rebase or switch only after
   a yes. Locally, VS Code's `git.autofetch` (in each folder's gitignored `.vscode/settings.json`)
   shows the same thing as a ↓N count in the status bar.
+
+### Agent worktrees and permissions
+
+Agent runs (Brief §4, `docs/EVOLUTION_BRIEF.md`) happen in their own worktree, on their own
+Supabase stack, inside the permission tiers in `.claude/settings.json`. Until OS-level isolation
+is decided (Brief §4 item 9), agent runs are attended and prompts stay on.
+
+- **Branches:** `agent/<slug>`, from `origin/main`. Only `agent/*` switches and pushes are in the
+  allow tier. Agents open **draft** PRs only. Marking ready, merging and deleting branches stay
+  with the user.
+- **No `.env.local`, ever.** Git doesn't copy ignored files into a new worktree, and nothing may
+  copy one in. That absence is the real boundary; the deny rules are a second layer. Never copy
+  `.env.test` from another worktree either.
+- **Setup:** `npm ci`, `npm run agent:start`, `npm run agent:env`. `agent:env` writes `.env.test`
+  for the `dcr-agent` stack (ports 55320–55329 and 8183; app on 5174) and refuses in any folder
+  that holds `.env.local`. After it, `npm run test:e2e` and `test:e2e:flake` target the agent
+  stack with no flags.
+- **Reset with `npm run agent:reset`** (agent stack only). `npm run test:e2e:clean` and
+  `supabase db reset` wipe the shared dev stack and are denied.
+- **E2E runs from an agent session only in an agent worktree.** The allow rules live in the
+  tracked `.claude/settings.json`, so they apply in every folder, the human lanes included.
+  There, an allowed `npm run test:e2e` would hit the shared dev stack on 5173. In a human-lane
+  folder, Claude runs E2E only when the user asks.
+- **Git Bash only.** The PowerShell tool is denied. If Vitest proves unreliable under Git Bash,
+  raise it with evidence rather than switching shells.
+- **Permission tiers.** The rule list lives in one place: `.claude/settings.json` (allow tier,
+  deny set, `blockReadsOutsideWorkingDirectories`, bypass mode disabled). Change it there,
+  through a PR the user approves; any write under `.claude/` prompts by design.
+  - **Local settings must not widen allows beyond the project file.** `.claude/settings.local.json`
+    (untracked) and user settings may add denies, never allows. A local `Bash(npm run:*)` once
+    let `test:e2e:clean` run unprompted and reset the local DB (Brief §6, 2026-11-18).
+  - Deny rules are guard rails, not walls: prefix rules miss `bash -c`, full-path and `git -C`
+    forms, and Read rules don't stop a script that opens a file itself. Never route around a
+    deny or a prompt that way. If a rule is in the way, stop and ask.
+  - Test a gate without triggering what it guards: read the rule list, or probe with
+    `--dry-run` or a harmless command (Brief §11).
+- **Oracles come from the SPEC, never from the running app** (Brief §4 items 1–2). Agents may
+  write locators, action steps, fixtures and scaffolding. Every assertion must trace to a
+  TEST_PLAN §4 oracle line the user wrote, marked `// oracle: CUJ-NN L<n>`. Where §4 is silent
+  or ambiguous, or the app disagrees with the SPEC, stop and ask; the user triages (code bug,
+  SPEC outdated, or a decision logged in BACKLOG). A healer, if used, may change locators only.
+  CUJ-07 is generated fresh from `main`: never read the `archive/cuj-07-hand-draft` tag or the
+  `e2e-CUJ-7` branch.
 
 ### Planning → issues (where tasks come from)
 
@@ -233,7 +288,8 @@ layer (formula correctness, float boundaries) belongs in Vitest, not here.
 - Commands: `npm run test:e2e` (full run), `npm run test:e2e:flake` (zero-flake check:
   `--repeat-each=3 --retries=0 --workers=1`), `npm run test:e2e:ui`, `npm run test:e2e:report`,
   `npm run test:e2e:clean` (`supabase db reset`; clears accumulated E2E users).
-  Supabase local must be running (`supabase start`, `npm run env:test`).
+  Supabase local must be running (`supabase start`, `npm run env:test`; in an agent worktree,
+  `npm run agent:start`, `npm run agent:env`).
 - **E2E target: build once, test what ships.** Playwright rebuilds (`build:test`) and serves the
   production bundle (`preview:test`) instead of the dev server in two cases, with no flags needed:
   - **CI** (`E2E_TARGET=preview` in `ci.yml`), which then uploads that exact `dist/` as the
@@ -289,8 +345,11 @@ layer (formula correctness, float boundaries) belongs in Vitest, not here.
 - Phase 1 (golden-master suite on the calc engine) — IN PROGRESS
 - Phase 2 (integer-cents migration, dependency majors, Edge Function key proxy) — pending
 - Phase 3 (AI-augmented QA layer: subagents, hooks, MCP server, plugin) — pending
-- E2E suite: Waves 1–2 (CUJ-01–06) done 2026-10-23; Wave 3 (CUJ-07–10) next. Per-journey
-  status lives in TEST_PLAN §3.
+- E2E suite: Waves 1–2 (CUJ-01–06) done 2026-10-23. Wave 3 (CUJ-07–10) waits on the TEST_PLAN
+  §4 oracle revision (Brief §7 step 2); CUJ-07–12 will be agent-generated. Per-journey status
+  lives in TEST_PLAN §3.
+- Agent evolution (`docs/EVOLUTION_BRIEF.md` §7): step 0 (restore point) and step 1a–1c (deny
+  rules, allow tier, agent stack) done; step 1d added "Agent worktrees and permissions" above.
 - AI reconciliation is being re-planned (it doesn't work the way it was intended), so CUJ-11 is
   on hold until the planning side settles the new design. Don't build on the current
   reconciliation flow.
