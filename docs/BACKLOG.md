@@ -107,7 +107,7 @@
 - **CI: Supabase failed to start on PR #76's first E2E attempt (port collision)** (CI-only; no legend tag applies)
   - [Run 44430548331](https://github.com/axerazo/dcr/actions/runs/44430548331), attempt 1 (2026-11-19): "Lint, build, test" passed; "E2E (Playwright)" failed at the **Start Supabase** step, before any spec ran. `supabase start` could not bind host port `0.0.0.0:54322/tcp` for `supabase_db_dcr` ("address already in use"). The same log shows an ECR "Rate exceeded" retry while pulling images. Attempt 2 passed.
   - So no spec failed or flaked: this was an infrastructure failure, not a TEST_PLAN §6 pass-on-retry signal.
-  - Watch it once step 1c adds a second local Supabase stack for agent runs. Two stacks on one machine need distinct ports and a distinct `project_id`, or they collide the same way. If it recurs in CI, consider a pre-step that stops any existing stack, or a retry on the start step only.
+  - Step 1c (PR #78) adds the second local stack for agent runs with a distinct `project_id` (`dcr-agent`) and ports (55320-55329, 8183; app on 5174), checked by `scripts/agent-stack-config.test.mjs`. CI never starts it, so it can't cause this collision. If it recurs in CI, consider a pre-step that stops any existing stack, or a retry on the start step only.
 
 ## **Decisions**
 
