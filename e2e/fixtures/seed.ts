@@ -69,6 +69,24 @@ export interface CreateRegisterInput {
   isManualOpening?: boolean
   monthStatus?: 'open' | 'ready_to_close' | 'soft_closed' | 'hard_closed'
   isLocked?: boolean
+  /**
+   * How the month was last closed (migration 005). The app sets this whenever it
+   * closes a month, and gates the Re-lock flow on it (only `'hard'` months show
+   * "Relock Register" after unlock). Defaults to what the app would have written
+   * for `monthStatus`: soft_closed → 'soft', hard_closed → 'hard', otherwise null
+   * (the same mapping migration 005 backfilled). Pass it explicitly for states
+   * the app reaches by reopening, e.g. an unlocked hard-closed month is
+   * `{ monthStatus: 'open', isLocked: false, lastClosedType: 'hard' }`.
+   */
+  lastClosedType?: 'soft' | 'hard' | null
+}
+
+export interface InsertTransactionsOptions {
+  /**
+   * Register to insert into. Defaults to the seeded current-month register;
+   * pass an id returned by createRegister to fill another month.
+   */
+  registerId?: string
 }
 
 /** Everything a journey spec needs to know about its isolated fixture data. */
@@ -89,8 +107,16 @@ export interface SeededAccount {
    * transaction that must already exist), not for journeys whose subject is
    * the write path itself (CUJ-02 creates its rows through the UI).
    * Returns the created ids in input order.
+   *
+   * Rows go into the current-month register unless `options.registerId` names
+   * another one. Note the app's corrupt-state guard: a soft- or hard-closed
+   * register that holds any non-void, non-cleared row is reopened on view, so
+   * rows seeded into a closed month should be `cleared` (or `void`).
    */
-  insertTransactions: (rows: SeedTransactionInput[]) => Promise<SeededTransaction[]>
+  insertTransactions: (
+    rows: SeedTransactionInput[],
+    options?: InsertTransactionsOptions,
+  ) => Promise<SeededTransaction[]>
   /** Create an additional register on the same account (e.g. next month). */
   createRegister: (input: CreateRegisterInput) => Promise<string>
 }
@@ -289,6 +315,19 @@ async function teardown(userId: string, email: string): Promise<void> {
 }
 
 /**
+ * What the app would have written to last_closed_type for a register in this
+ * status: closing a month sets 'soft', the hard-close cascade sets 'hard'
+ * (RegisterView). Mirrors the backfill in migration 005.
+ */
+function defaultLastClosedType(
+  status: CreateRegisterInput['monthStatus'],
+): 'soft' | 'hard' | null {
+  if (status === 'soft_closed') return 'soft'
+  if (status === 'hard_closed') return 'hard'
+  return null
+}
+
+/**
  * Build the insertTransactions/createRegister helpers bound to one seeded
  * account. Shared by `seed` and `seedUnauthenticated` — the DB-writing
  * surface a spec sees is identical either way; only the browser session
@@ -300,10 +339,12 @@ function buildAccountHelpers(account: { accountId: string; registerId: string })
 > {
   const insertTransactions = async (
     rows: SeedTransactionInput[],
+    options: InsertTransactionsOptions = {},
   ): Promise<SeededTransaction[]> => {
     if (rows.length === 0) return []
+    const registerId = options.registerId ?? account.registerId
     const payload = rows.map((row, index) => ({
-      register_id: account.registerId,
+      register_id: registerId,
       row_order: row.rowOrder ?? index + 1,
       date: row.date,
       description: row.description,
@@ -336,6 +377,10 @@ function buildAccountHelpers(account: { accountId: string; registerId: string })
         is_manual_opening: input.isManualOpening ?? false,
         month_status: input.monthStatus ?? 'open',
         is_locked: input.isLocked ?? false,
+        last_closed_type:
+          input.lastClosedType !== undefined
+            ? input.lastClosedType
+            : defaultLastClosedType(input.monthStatus),
       })
       .select('id')
       .single()
