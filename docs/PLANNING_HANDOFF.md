@@ -30,7 +30,9 @@ starts by reading it, and nothing agreed in a chat survives unless it lands ther
 
 - **Start:** read live state, never memory: open issues with their labels, PRs merged since the
   last session, and `docs/BACKLOG.md` (`gh`, or the connector's `list_issues`,
-  `list_pull_requests` and `get_file_contents` for reading). Report, in a few lines:
+  `list_pull_requests` and `get_file_contents` for reading). Read `docs/EVOLUTION_BRIEF.md` too:
+  it holds the agent-evolution plan and its gates (it replaced the old handoff note, retired
+  2026-12-02). Report, in a few lines:
   - the repo tip commit and what could not be read (anything that needed a paste);
   - the ready count per lane (section 4);
   - any issue whose labels don't match its latest planning comment;

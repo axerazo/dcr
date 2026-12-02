@@ -110,6 +110,14 @@
   - So no spec failed or flaked: this was an infrastructure failure, not a TEST_PLAN §6 pass-on-retry signal.
   - Watch it once step 1c adds a second local Supabase stack for agent runs. Two stacks on one machine need distinct ports and a distinct `project_id`, or they collide the same way. If it recurs in CI, consider a pre-step that stops any existing stack, or a retry on the start step only.
 
+- **Agent safety rails: open follow-ups** (tooling; no legend tag applies)
+  - Carried over from the retired end-of-day handoff note (2026-11-18) when the Evolution Brief moved into the repo (`docs/EVOLUTION_BRIEF.md`, 2026-12-02). None of them blocks step 1c.
+  - **Alex, housekeeping:** back up `C:\workspace\dcr-dev\.claude\settings.local.json` before pulling `main` into that folder (PR #74 untracked the file). Not confirmed done as of 2026-12-02.
+  - **Unconfirmed, low risk:** `git switch` to a non-`agent/` branch and `node --version` ran without a prompt, though no allow rule matches them. Likely a built-in read-only/safe-command exemption (inferred, not proven).
+  - **Untested push-rule gaps:** bundled short flags (`git push -fu ...`) and a `+refspec` after a first refspec may slip past the deny rules. Test with `git push --dry-run` before relying on the rules; never with a real push.
+  - **Optional:** a PreToolUse hook that blocks Bash commands mentioning `.env` (Read deny rules don't stop a script that opens the file itself).
+  - **Decide before any unattended, auto-mode or bypass-permissions agent loop:** OS-level isolation, a Docker dev container vs WSL2 with the Claude Code sandbox (native Windows has no sandbox). Evolution Brief section 4, item 9.
+
 ## **Decisions**
 
 - **CircleCI: not adopted** (recommended 2026-12-02; Alex to confirm or overturn)
