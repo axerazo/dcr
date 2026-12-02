@@ -140,9 +140,9 @@ Never add the Excel workbook or anything derived from it (Hard rule 3).
 - Each issue has the shape of `.github/ISSUE_TEMPLATE/task.md`: summary, why, acceptance
   criteria (the oracle), lane, closing (`Fixes` or `Refs`, stated up front), SPEC/TEST_PLAN
   refs, and blocked-by/blocks links.
-- When the user asks, the planning chat files the drafted issues through the GitHub connector
-  (a VS Code session can do the same with `gh issue create`), shows the issue numbers and links
-  dependencies.
+- When the user asks, a Claude Code session files the drafted issues with `gh issue create`
+  (decided 2026-11-06; the connector is no longer used for filing), shows the issue numbers and
+  links dependencies.
 - Lanes pick issues up by number; nothing is re-explained.
 - Decisions that change how we work go into this file (via PR), not just into chat.
 
