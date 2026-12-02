@@ -19,7 +19,10 @@
       "Bash(git add *)", "Bash(git commit *)",
       "Bash(git push -u origin agent/*)", "Bash(git push origin agent/*)",
       "Bash(gh pr create --draft *)", "Bash(gh pr view *)", "Bash(gh pr checks *)",
-      "Bash(npm run test:run *)", "Bash(npm run lint *)", "Bash(npm run build *)", "Bash(npm run build:test *)"
+      "Bash(npm run test:run *)", "Bash(npm run lint *)", "Bash(npm run build *)", "Bash(npm run build:test *)",
+      "Bash(npm run test:e2e *)", "Bash(npm run test:e2e:flake *)",
+      "Bash(npm run agent:start *)", "Bash(npm run agent:status *)", "Bash(npm run agent:env *)",
+      "Bash(npm run agent:reset *)", "Bash(npm run agent:stop *)"
     ],
     "deny": [
       "Read(//**/.env)",
