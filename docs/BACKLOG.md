@@ -115,6 +115,9 @@
   - GitHub Actions already covers CI (`ci.yml`: lint, build, unit tests, E2E against the production build), the `Core guard` check and the Claude review, and the `main` ruleset requires its checks. A second CI system would duplicate that and split the required checks.
   - Revisit only if a target role requires CircleCI experience.
 
+- **Next-month label adds the year at the year boundary** (decided by Alex, 2026-12-02)
+  - Banners that name the month after the one being viewed say "January <year>" when that month is January (`nextMonthLabel`, `RegisterView.tsx`); other months show the name only. The SPEC is silent; Alex kept the app's behavior. CUJ-06 asserts it ([#79](https://github.com/axerazo/dcr/pull/79)).
+
 ## **New Features**
 
 - **Option to hide voided rows** (UI-only if session-scoped; touches-data if persisted per user)
