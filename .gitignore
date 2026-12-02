@@ -32,6 +32,8 @@ Thumbs.db
 # Supabase local dev
 supabase/.branches
 supabase/.temp
+# Agent Supabase stack: generated from supabase/ by scripts/agent-stack.mjs
+.supabase-agent/
 
 # Playwright E2E
 e2e/.auth/
