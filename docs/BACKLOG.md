@@ -104,6 +104,17 @@
   - When a fix lands, the test lane updates the matching `RegisterPage` locator in its own PR.
   - Note: a similar `aria-label` item was recorded in an untracked local BACKLOG copy on 2026-10-12 and lost. That copy was not found in either worktree or in git history, so this entry was rebuilt from the current code, not from memory.
 
+- **CI: Supabase failed to start on PR #76's first E2E attempt (port collision)** (CI-only; no legend tag applies)
+  - [Run 44430548331](https://github.com/axerazo/dcr/actions/runs/44430548331), attempt 1 (2026-11-19): "Lint, build, test" passed; "E2E (Playwright)" failed at the **Start Supabase** step, before any spec ran. `supabase start` could not bind host port `0.0.0.0:54322/tcp` for `supabase_db_dcr` ("address already in use"). The same log shows an ECR "Rate exceeded" retry while pulling images. Attempt 2 passed.
+  - So no spec failed or flaked: this was an infrastructure failure, not a TEST_PLAN §6 pass-on-retry signal.
+  - Watch it once step 1c adds a second local Supabase stack for agent runs. Two stacks on one machine need distinct ports and a distinct `project_id`, or they collide the same way. If it recurs in CI, consider a pre-step that stops any existing stack, or a retry on the start step only.
+
+## **Decisions**
+
+- **CircleCI: not adopted** (recommended 2026-12-02; Alex to confirm or overturn)
+  - GitHub Actions already covers CI (`ci.yml`: lint, build, unit tests, E2E against the production build), the `Core guard` check and the Claude review, and the `main` ruleset requires its checks. A second CI system would duplicate that and split the required checks.
+  - Revisit only if a target role requires CircleCI experience.
+
 ## **New Features**
 
 - **Option to hide voided rows** (UI-only if session-scoped; touches-data if persisted per user)
