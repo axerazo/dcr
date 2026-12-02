@@ -2,8 +2,9 @@
 
 Status: Active. Changes go through a docs PR; Alex merges.
 
-This is the contract between the planning chats (Claude desktop app, "DCR Planning"
-project, often spoken) and the GitHub issues they produce. It adds to
+This is the contract between the planning chats (Claude app, "DCR" project, often spoken)
+and the GitHub issues they produce. The "DCR" project replaced the "DCR Planning" project,
+retired 2026-12-02. It adds to
 CLAUDE.md "Planning → issues"; it does not replace it. The issue body format is
 `.github/ISSUE_TEMPLATE/task.md`, which this file must not contradict. The day-to-day steps
 are in `docs/cheat-sheets/workflow-playbook.md` (section B).
@@ -146,6 +147,10 @@ Settled (Alex, 2026-10-30):
 Settled (Alex, 2026-11-06):
 - Claude Code files issues with `gh` (section 5); the connector is no longer used for filing,
   so fixing its write access is not needed.
+
+Settled (Alex, 2026-12-02):
+- Planning moves to the "DCR" Claude app project; the "DCR Planning" project is retired. Its
+  decisions are recorded in `docs/BACKLOG.md` (Decisions).
 
 Still open:
 - Add the optional `## Open for planning` and `## Closing` sections to

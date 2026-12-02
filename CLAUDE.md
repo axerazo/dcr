@@ -127,7 +127,8 @@ Two git worktrees of the same repo, each with its own branch and Claude session:
 
 ### Planning → issues (where tasks come from)
 
-Planning happens outside the repo, in a Claude app Project ("DCR Planning"). Each planning
+Planning happens outside the repo, in the Claude app Project "DCR" (since 2026-12-02; it
+replaced the retired "DCR Planning" project). Each planning
 chat reads live state from GitHub (open issues with labels, PRs merged since the last session,
 `docs/BACKLOG.md`), never from memory, so no docs are kept as project knowledge (a copy would
 go stale). `docs/PLANNING_HANDOFF.md` is the contract for sessions and for filing issues.

@@ -8,7 +8,7 @@ in CLAUDE.md ("Parallel workflow", "PR flow"). Git and PR commands are in
 
 ## A. One-time setup (confirm each is done)
 
-- [ ] Archive the old DCR Desktop project. Keep DCR Planning only.
+- [ ] Archive the old DCR Desktop and DCR Planning projects. Plan in the DCR project (2026-12-02).
 - [x] Retire `planning/PLAN.md` (the issues are the backlog) and make CLAUDE.md "Planning → issues"
       match. Done in #57; the contract is `docs/PLANNING_HANDOFF.md`.
 - [ ] Core guard is listed as Required in the "main: PR + CI required" ruleset.
@@ -19,7 +19,7 @@ in CLAUDE.md ("Parallel workflow", "PR flow"). Git and PR commands are in
 
 ---
 
-## B. Planning chat (Claude Desktop → DCR Planning)
+## B. Planning chat (Claude app → DCR project)
 
 1. Open with:
    > "Planning session. Read open issues with labels, PRs merged since last session, and
