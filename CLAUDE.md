@@ -47,7 +47,8 @@ it governs, and cite the section (e.g., "SPEC §9") in commit messages when rele
 - `scripts/core-guard.mjs` + `.github/workflows/core-guard.yml` — the `Core guard` PR check;
   reads the core path list from `.github/core-paths.txt` (Hard rule 1)
 - `docs/` — `BACKLOG.md` (known gaps and bugs), `DCR_Phase0_Audit.md`, `e2e/TEST_PLAN.md`,
-  `golden-master/`, `PLANNING_HANDOFF.md`
+  `golden-master/`, `PLANNING_HANDOFF.md`, `EVOLUTION_BRIEF.md` (the agent-evolution plan:
+  decisions, gates, verified repo facts; changes via docs PR)
 - Transaction lifecycle (six states): recorded, scheduled, in_flight, pending,
   cleared, void. Void rows: balance = null, excluded from all balance math.
 
