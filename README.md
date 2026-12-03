@@ -60,7 +60,7 @@ npm run test:ui    # Vitest with UI
 npm run test:e2e   # Playwright end-to-end suite
 ```
 
-**Unit suite: 177 tests across 7 files, CI green.** The `balance.ts` financial math layer (running balance, current/available/closing balance derivation, in-flight detection, half-cent currency comparison) is covered by the balance and golden-master suites, established in Phase 1 and extended through Phase 1.5. Further files cover month-rollover (carry-forward) calculations, transaction audit logging, the core-guard CI check, menu placement, and the landing row.
+**Unit suite: 185 tests across 8 files, CI green.** The `balance.ts` financial math layer (running balance, current/available/closing balance derivation, in-flight detection, half-cent currency comparison) is covered by the balance and golden-master suites, established in Phase 1 and extended through Phase 1.5. Further files cover month-rollover (carry-forward) calculations, transaction audit logging, the core-guard CI check, the agent Supabase stack config, menu placement, and the landing row.
 
 **End-to-end: CUJ-01–06 implemented (Waves 1–2), CI green.** Playwright runs against the production build in CI, on a local Supabase stack with a freshly seeded user per test, held to a zero-flake bar (3 runs, no retries). Wave 3 (CUJ-07–10) has not started: its oracles in TEST_PLAN §4 are being revised first. CUJ-11 (AI reconciliation) is on hold while that feature is re-planned.
 
