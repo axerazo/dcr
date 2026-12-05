@@ -71,6 +71,8 @@ it governs, and cite the section (e.g., "SPEC §9") in commit messages when rele
    `useMostRecentRegisterBefore` in `src/hooks/useRegister.ts`; the golden fixtures are its
    expectations. **The core path list lives in one place: `.github/core-paths.txt`.** Change it
    there, not here. Flag any change that touches core to the user immediately, before proceeding.
+   Every core change, however small, has its own GitHub issue (label `touches-core`) for
+   traceability, filed before the code PR opens (decided by Alex, 2026-12-05).
    Everything else follows normal development. Nothing else is core (AI reconciliation
    included) unless the user decides so. CI guard: the `Core guard` check (see PR flow).
 2. Currency values currently use floating-point with `currencyEq` (±0.005)
