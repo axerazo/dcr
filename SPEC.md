@@ -429,7 +429,7 @@ Every register has a `month_status` field that tracks its lifecycle:
 | `open` | Default; has uncleared transactions | Yes | Normal |
 | `ready_to_close` | All non-void transactions cleared | Yes | Close prompt shown once |
 | `soft_closed` | User closed; next month still open | No (`is_locked = true`) | "Reopen [Month]" button |
-| `hard_closed` | Next month also closed; fully archived | No (`is_locked = true`) | "🔒 Archived" + unlock dialog |
+| `hard_closed` | Next month also closed; fully archived | No (`is_locked = true`) | "🔒 Locked" + unlock dialog |
 
 **Transitions:**
 - `open` → `ready_to_close`: automatic when all non-void transactions reach `cleared` status
@@ -527,9 +527,13 @@ There is no intermediate "acknowledged but not yet archived" suppression state. 
 2. Lock indicator displayed: `🔒 Locked — This register is closed`
 3. User clicks `[ Unlock to Edit ]`
 4. Confirmation dialog: *"You are about to edit a closed register. All changes will be logged with a timestamp. Continue?"*
-5. User confirms → month becomes editable for the session
+5. User confirms → month becomes editable until the user re-locks it
 6. Every save in an unlocked past month writes an audit entry
-7. Month can be manually re-locked by user, OR auto-re-locks at end of session
+7. While unlocked, the month shows `⚠️ Editing a closed register. All changes are logged.` with a `[ Relock Register ]` button
+8. A month cannot be re-locked while any transaction is uncleared (void rows count as resolved). The refusal reads: *"Cannot re-lock while uncleared transactions exist. Please clear or void all transactions before re-locking."*
+9. After a successful re-lock, the lock bar briefly shows *"Success! [Month] has been re-locked."*, then returns to the locked bar. No click is needed.
+
+The month stays unlocked until the user re-locks it; it never re-locks on its own. (Revised 2026-12-05: the former "auto-re-locks at end of session" rule was never implemented and is retired.)
 
 ### Audit Log Schema
 ```
