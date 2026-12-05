@@ -118,6 +118,12 @@
   - **Optional:** a PreToolUse hook that blocks Bash commands mentioning `.env` (Read deny rules don't stop a script that opens the file itself).
   - **Decide before any unattended, auto-mode or bypass-permissions agent loop:** OS-level isolation, a Docker dev container vs WSL2 with the Claude Code sandbox (native Windows has no sandbox). Evolution Brief section 4, item 9.
 
+- **Save failures: decide what the user sees when a save fails** (touches-core, needs-decision)
+  - Raised by Alex on 2026-12-05 while revising CUJ-07's oracle. He left it out of CUJ-07 on purpose: it is a product decision for the whole app, not a re-lock detail, so discuss it first, then implement.
+  - Today: register and transaction saves have no error handling for the user. `handleRelock`, `handleUnlockConfirm`, `handleReopen` and the close flow in `RegisterView.tsx` await the update with no `try`/`catch`, and the TanStack Query mutation hooks in `src/hooks/` define no `onError`. A failed save shows nothing, and `handleRelock` has already cleared the session unlock state before its write. Only account setup, the opening-balance modal, login and the AI reconciliation run show an error.
+  - Decide before building: which failures count (network down, session expired, permission or RLS refusal, validation); what the user sees (inline message, banner, toast) and whether it needs a click; whether the screen rolls back to the last saved state or keeps the edit for a retry; and whether a failed write to a closed month still writes an audit entry.
+  - Once decided: a SPEC line (§16 UI or §17 Validation), then the code. The handlers live in `RegisterView.tsx`, which is on the core path list, so the fix goes through the Core guard. E2E would fake the failure with `page.route()`, so check it against the 12-CUJ cap before adding a journey for it.
+
 ## **Decisions**
 
 - **CircleCI: not adopted** (recommended 2026-12-02; Alex to confirm or overturn)
