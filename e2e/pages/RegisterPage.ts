@@ -66,7 +66,7 @@ export class RegisterPage {
         this.closeArchiveButton = this.page.getByRole('button', { name: /^Close & Archive / })
         this.reopenMonthButton = this.page.getByRole('button', { name: /^Reopen / })
         this.archivedChangesBanner = this.page.getByText(/^⚠️ .+ is archived\. Changes to /)
-        this.permanentlyClosedMessage = this.page.getByText('🔒 Archived — permanently')
+        this.permanentlyClosedMessage = this.page.getByText('🔒 Locked — This register is closed')
         this.unlockEdit = this.page.getByRole('button', { name: 'Unlock to Edit' })
         this.nextOpeningBalanceBanner = this.page.getByText(/\'s opening balance is/)
     }
