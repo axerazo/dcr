@@ -37,6 +37,10 @@ import type { DbAccount, DbTransaction } from '@/types'
 import type { ReconciliationResult, ReconciliationSuggestion } from '@/types/reconciliation'
 import { ReconciliationParseError } from '@/types/reconciliation'
 
+// How long the "Success! [Month] has been re-locked." message stays before the lock bar
+// returns (SPEC §12 step 9: "briefly"; the exact timing is not part of the oracle).
+const RELOCK_SUCCESS_MS = 3000
+
 interface RegisterViewProps {
   account: DbAccount
 }
@@ -63,6 +67,9 @@ export function RegisterView({ account }: RegisterViewProps) {
   const dismissedForBalanceRef = useRef<number | null>(null)
   // Re-lock validation error — shown inline, cleared on navigation
   const [relockError, setRelockError] = useState<string | null>(null)
+  // Re-lock success message (SPEC §12 step 9): which register was just re-locked and the
+  // month name to show. Cleared by a timer, or on navigation, returning to the locked bar.
+  const [relockSuccess, setRelockSuccess] = useState<{ registerId: string; month: string } | null>(null)
   // Set to true when a corrupt archived+uncleared state was detected and auto-corrected
   const [wasCorrupted, setWasCorrupted] = useState(false)
   // AI Reconciliation session — SPEC §13 §14
@@ -251,9 +258,17 @@ export function RegisterView({ account }: RegisterViewProps) {
   // Reset navigation-scoped state when the user moves to a different month
   useEffect(() => {
     setRelockError(null)
+    setRelockSuccess(null)
     setWasCorrupted(false)
     setMismatchArchivedBlocked(false)
   }, [activeMonth, activeYear])
+
+  // Re-lock success message shows briefly, then the lock bar returns on its own (no click).
+  useEffect(() => {
+    if (!relockSuccess) return
+    const timer = setTimeout(() => setRelockSuccess(null), RELOCK_SUCCESS_MS)
+    return () => clearTimeout(timer)
+  }, [relockSuccess])
 
   // Auto-dismiss corrupt-state banner once all transactions are cleared and
   // the status machine has transitioned to ready_to_close.
@@ -309,6 +324,7 @@ export function RegisterView({ account }: RegisterViewProps) {
   const isLocked = !!register?.is_locked
   const isSoftClosed = register?.month_status === 'soft_closed'
   const isHardClosed = register?.month_status === 'hard_closed'
+  const showRelockSuccess = relockSuccess !== null && relockSuccess.registerId === register?.id
 
   // --- Close & Archive ---
   async function doSoftClose(updateNextMonthOpening: boolean) {
@@ -536,6 +552,7 @@ export function RegisterView({ account }: RegisterViewProps) {
       value_before: 'false',
       value_after: 'true',
     })
+    setRelockSuccess({ registerId: register.id, month: MONTH_NAMES[activeMonth - 1] })
   }
 
   // --- Reopen (soft_closed only — no confirmation, no audit) ---
@@ -914,7 +931,8 @@ export function RegisterView({ account }: RegisterViewProps) {
           is open for editing. Driven purely by DB state so it survives navigation and
           manual DB corrections. Always rendered before other status bars so Re-lock
           is never hidden behind mismatch or close prompts. */}
-      {register.month_status === 'open' &&
+      {!showRelockSuccess &&
+        register.month_status === 'open' &&
         register.is_locked === false &&
         register.last_closed_type === 'hard' && (
         <div className="px-4 py-2 bg-amber-50 border-b border-amber-200 flex flex-col gap-1">
@@ -945,8 +963,21 @@ export function RegisterView({ account }: RegisterViewProps) {
         </div>
       )}
 
+      {/* Re-lock success (SPEC §12 step 9) — takes the lock bar's place briefly, then the
+          locked bar returns on its own. */}
+      {showRelockSuccess && (
+        <div
+          role="status"
+          className="px-4 py-2 bg-emerald-50 border-b border-emerald-200 flex items-center gap-3"
+        >
+          <span className="text-sm text-emerald-700">
+            Success! {relockSuccess.month} has been re-locked.
+          </span>
+        </div>
+      )}
+
       {/* Soft-closed: Reopen button */}
-      {isSoftClosed && !isSessionUnlocked && (
+      {!showRelockSuccess && isSoftClosed && !isSessionUnlocked && (
         <div className="px-4 py-2 bg-blue-950 border-b border-blue-800 flex items-center gap-3">
           <span className="text-sm text-blue-300">
             📦 {MONTH_NAMES[activeMonth - 1]} is archived — read-only.
@@ -960,11 +991,11 @@ export function RegisterView({ account }: RegisterViewProps) {
         </div>
       )}
 
-      {/* Hard-closed: Archived indicator */}
-      {isHardClosed && !isSessionUnlocked && (
+      {/* Hard-closed: Locked indicator (SPEC §11, §12 step 2) */}
+      {!showRelockSuccess && isHardClosed && !isSessionUnlocked && (
         <div className="px-4 py-2 bg-slate-800 border-b border-slate-700 flex items-center gap-3">
           <span className="text-sm text-slate-400">
-            🔒 Archived — permanently closed.
+            🔒 Locked — This register is closed
           </span>
           <button
             onClick={() => setShowUnlockDialog(true)}
