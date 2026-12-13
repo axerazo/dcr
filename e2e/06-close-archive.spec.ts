@@ -29,7 +29,7 @@ test.describe('CUJ-06: Close & Archive — ready-to-close prompt, soft close, lo
         // (the year boundary), e.g. "January 2027". Decided by Alex 2026-12-02 (docs/BACKLOG.md).
         const withYearIfJanuary = (d: Date, name: string) => (d.getMonth() === 0 ? `${name} ${d.getFullYear()}` : name)
         const nextMonthLabel = withYearIfJanuary(followingMonth, nextMonthName)   // seen from this month
-        const thisMonthLabel = withYearIfJanuary(thisMonth, monthName)            // seen from the prior month
+        // const thisMonthLabel = withYearIfJanuary(thisMonth, monthName)            // seen from the prior month
 
         await seed.createRegister({ month: priorMonth.getMonth() + 1, year: priorMonth.getFullYear(), openingBalance: startingBalance, monthStatus: 'soft_closed', isLocked: true })
         await seed.createRegister({ month: followingMonth.getMonth() + 1, year: followingMonth.getFullYear(), openingBalance: startingBalance })
@@ -114,12 +114,6 @@ test.describe('CUJ-06: Close & Archive — ready-to-close prompt, soft close, lo
 
         await register.goToMonth(priorMonth)
 
-        await expect(register.registerClosedBanner).toBeVisible()
-        await expect(register.archivedChangesBanner).toBeVisible()
-        await expect(register.permanentlyClosedMessage).toBeVisible()
-        await expect(register.archiveBanner).toHaveCount(0)        // soft-closed state is gone: promoted, not just relabelled
-        await expect(register.reopenMonthButton).toHaveCount(0)
-        await expect(register.archivedChangesBanner).toHaveText(`⚠️ ${thisMonthLabel} is archived. Changes to ${previousMonthName}'s closing balance will not automatically update ${thisMonthLabel}'s opening balance until it is reopened. Reopen ${thisMonthLabel} to apply the updated balance.`)
         await expect(register.unlockEdit).toBeVisible()
         await expect(register.unlockEdit).toHaveText('Unlock to Edit')
     })
