@@ -95,3 +95,75 @@ export function shouldShowMismatchPrompt({
   if (dismissedForBalance !== null && currencyEq(dismissedForBalance, closingBalance)) return false
   return true
 }
+
+// ── Re-lock carry-forward (SPEC §11 re-lock exception, §12 step 9; #87) ──────
+
+/** A month after the re-locked one, with the rows that make up its closing balance. */
+export interface CarryForwardMonth {
+  register: Pick<DbRegister, 'id' | 'month' | 'year' | 'opening_balance' | 'month_status' | 'is_manual_opening'>
+  transactions: DbTransaction[]
+}
+
+/** One opening balance the re-lock changes. */
+export interface OpeningUpdate {
+  registerId: string
+  month: number
+  year: number
+  before: number
+  after: number
+}
+
+export interface RelockCarryForward {
+  /** Openings to update, in month order. */
+  updates: OpeningUpdate[]
+  /** The hand-entered month the cascade stopped at without changing it, if any. */
+  stoppedAtManual: { registerId: string; month: number; year: number } | null
+}
+
+/**
+ * What re-locking an edited month carries forward (SPEC §11, re-lock exception).
+ *
+ * `closingBalance` is the re-locked month's closing balance. `laterMonths` are
+ * the consecutive months after it, in order; the caller stops the list at the
+ * first missing month. Starting with the next month:
+ * - an opening entered by hand (`is_manual_opening`) is never changed: the
+ *   cascade stops there, and reports it if the carried balance differs;
+ * - an opening that differs from the carried balance (outside currencyEq) is
+ *   updated; one that already matches is left as is;
+ * - an archived month then carries its closing balance, under the carried
+ *   opening, into the next month. The first month that is not archived ends
+ *   the cascade.
+ * A matching opening does not end the cascade: a later archived month may still
+ * be stale (an earlier re-lock that failed part-way), and carrying on lets the
+ * next re-lock repair it.
+ */
+export function relockCarryForward(
+  closingBalance: number,
+  laterMonths: CarryForwardMonth[],
+): RelockCarryForward {
+  const updates: OpeningUpdate[] = []
+  let carried = closingBalance
+
+  for (const { register, transactions } of laterMonths) {
+    const matches = currencyEq(carried, register.opening_balance)
+    if (register.is_manual_opening) {
+      const stoppedAtManual = matches
+        ? null
+        : { registerId: register.id, month: register.month, year: register.year }
+      return { updates, stoppedAtManual }
+    }
+    if (!matches) {
+      updates.push({
+        registerId: register.id,
+        month: register.month,
+        year: register.year,
+        before: register.opening_balance,
+        after: carried,
+      })
+    }
+    if (!isArchived(register)) break
+    carried = computeClosingBalance(carried, transactions)
+  }
+
+  return { updates, stoppedAtManual: null }
+}

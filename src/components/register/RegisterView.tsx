@@ -20,7 +20,11 @@ import {
   autoCreateOpeningBalance,
   shouldAutoUpdateNextOpening,
   shouldShowMismatchPrompt,
+  relockCarryForward,
+  type RelockCarryForward,
 } from '@/lib/rollover'
+import { fetchCarryForwardMonths } from '@/hooks/relockCarryForwardData'
+import { relockSuccessMessage, relockSuccessDuration } from './relockMessage'
 import { writeAuditEntry } from '@/lib/audit'
 import { buildTransactionAuditEntries, isAuditedEditRegister } from '@/lib/transactionAudit'
 import { buildReconciliationContext } from '@/lib/reconciliation/buildContext'
@@ -36,10 +40,6 @@ import { MONTH_NAMES } from '@/types'
 import type { DbAccount, DbTransaction } from '@/types'
 import type { ReconciliationResult, ReconciliationSuggestion } from '@/types/reconciliation'
 import { ReconciliationParseError } from '@/types/reconciliation'
-
-// How long the "Success! [Month] has been re-locked." message stays before the lock bar
-// returns (SPEC §12 step 9: "briefly"; the exact timing is not part of the oracle).
-const RELOCK_SUCCESS_MS = 3000
 
 interface RegisterViewProps {
   account: DbAccount
@@ -67,9 +67,17 @@ export function RegisterView({ account }: RegisterViewProps) {
   const dismissedForBalanceRef = useRef<number | null>(null)
   // Re-lock validation error — shown inline, cleared on navigation
   const [relockError, setRelockError] = useState<string | null>(null)
-  // Re-lock success message (SPEC §12 step 9): which register was just re-locked and the
-  // month name to show. Cleared by a timer, or on navigation, returning to the locked bar.
-  const [relockSuccess, setRelockSuccess] = useState<{ registerId: string; month: string } | null>(null)
+  // Re-lock success message (SPEC §12 step 9): which register was just re-locked, the text
+  // (including any carried-forward openings, §11) and how long to show it. Cleared by a
+  // timer, or on navigation, returning to the locked bar.
+  const [relockSuccess, setRelockSuccess] = useState<
+    { registerId: string; message: string; durationMs: number } | null
+  >(null)
+  // Shown when a re-lock went through but carrying an opening forward failed part-way.
+  // Re-locking again repairs it (relockCarryForward re-checks every reachable month).
+  const [relockCascadeError, setRelockCascadeError] = useState<
+    { registerId: string; message: string } | null
+  >(null)
   // Set to true when a corrupt archived+uncleared state was detected and auto-corrected
   const [wasCorrupted, setWasCorrupted] = useState(false)
   // AI Reconciliation session — SPEC §13 §14
@@ -259,6 +267,7 @@ export function RegisterView({ account }: RegisterViewProps) {
   useEffect(() => {
     setRelockError(null)
     setRelockSuccess(null)
+    setRelockCascadeError(null)
     setWasCorrupted(false)
     setMismatchArchivedBlocked(false)
   }, [activeMonth, activeYear])
@@ -266,7 +275,7 @@ export function RegisterView({ account }: RegisterViewProps) {
   // Re-lock success message shows briefly, then the lock bar returns on its own (no click).
   useEffect(() => {
     if (!relockSuccess) return
-    const timer = setTimeout(() => setRelockSuccess(null), RELOCK_SUCCESS_MS)
+    const timer = setTimeout(() => setRelockSuccess(null), relockSuccess.durationMs)
     return () => clearTimeout(timer)
   }, [relockSuccess])
 
@@ -325,6 +334,11 @@ export function RegisterView({ account }: RegisterViewProps) {
   const isSoftClosed = register?.month_status === 'soft_closed'
   const isHardClosed = register?.month_status === 'hard_closed'
   const showRelockSuccess = relockSuccess !== null && relockSuccess.registerId === register?.id
+  // A previously hard-closed month unlocked for editing: the Relock bar is up.
+  const isEditingClosedRegister =
+    register?.month_status === 'open' &&
+    register.is_locked === false &&
+    register.last_closed_type === 'hard'
 
   // --- Close & Archive ---
   async function doSoftClose(updateNextMonthOpening: boolean) {
@@ -535,6 +549,22 @@ export function RegisterView({ account }: RegisterViewProps) {
       return
     }
     setRelockError(null)
+    setRelockCascadeError(null)
+    const monthName = MONTH_NAMES[activeMonth - 1]
+
+    // Plan the carry-forward (SPEC §11 re-lock exception) before locking, so a failed
+    // read leaves the month unlocked and the user can simply try again.
+    let cascade: RelockCarryForward = { updates: [], stoppedAtManual: null }
+    if (closingBalance != null) {
+      try {
+        const laterMonths = await fetchCarryForwardMonths(account.id, activeMonth, activeYear)
+        cascade = relockCarryForward(closingBalance, laterMonths)
+      } catch {
+        setRelockError(`Couldn't check the months after ${monthName}. ${monthName} is still unlocked; try re-locking again.`)
+        return
+      }
+    }
+
     removeUnlockedRegister(register.id)
     // Previously-closed months return to soft_closed; the stale soft_closed correction
     // effect will immediately promote to hard_closed if the next month is already archived.
@@ -552,7 +582,34 @@ export function RegisterView({ account }: RegisterViewProps) {
       value_before: 'false',
       value_after: 'true',
     })
-    setRelockSuccess({ registerId: register.id, month: MONTH_NAMES[activeMonth - 1] })
+
+    // Apply the carried-forward openings, each audited and named in the success message.
+    try {
+      for (const update of cascade.updates) {
+        await updateRegister.mutateAsync({ id: update.registerId, opening_balance: update.after })
+        await writeAuditEntry({
+          user_id: user.id,
+          account_id: account.id,
+          register_id: update.registerId,
+          action: 'opening_balance_updated',
+          field_changed: 'opening_balance',
+          value_before: String(update.before),
+          value_after: String(update.after),
+        })
+      }
+    } catch {
+      setRelockCascadeError({
+        registerId: register.id,
+        message: `${monthName} has been re-locked, but updating the following months' opening balances failed. Unlock and re-lock ${monthName} to try again.`,
+      })
+      return
+    }
+
+    setRelockSuccess({
+      registerId: register.id,
+      message: relockSuccessMessage(monthName, activeYear, cascade),
+      durationMs: relockSuccessDuration(cascade),
+    })
   }
 
   // --- Reopen (soft_closed only — no confirmation, no audit) ---
@@ -878,14 +935,15 @@ export function RegisterView({ account }: RegisterViewProps) {
           </div>
         )}
 
-      {/* Archived next month warning — carry-forward is blocked because next month
-          is soft/hard closed. Derived from data so it survives navigation. */}
-      {nextMonthIsArchived && nextMonthReg && (
+      {/* Archived next month note — live carry-forward is blocked because next month is
+          soft/hard closed; re-lock carries the change instead (SPEC §11 re-lock exception).
+          Shown only while this month is unlocked for editing (the Relock bar is up) and
+          next month's opening isn't hand-entered, the only case where the note is true.
+          Derived from data so it survives navigation. */}
+      {isEditingClosedRegister && nextMonthIsArchived && nextMonthReg && !nextMonthReg.is_manual_opening && (
         <div className="px-4 py-2 bg-amber-50 border-b border-amber-300 text-sm text-amber-800">
-          ⚠️ {nextMonthLabel} is archived. Changes to{' '}
-          {MONTH_NAMES[activeMonth - 1]}'s closing balance will not automatically update{' '}
-          {nextMonthLabel}'s opening balance until it is reopened. Reopen {nextMonthLabel} to
-          apply the updated balance.
+          ⚠️ Changes to {MONTH_NAMES[activeMonth - 1]}'s closing balance will carry into{' '}
+          {nextMonthLabel}'s opening when you re-lock {MONTH_NAMES[activeMonth - 1]}.
         </div>
       )}
 
@@ -931,10 +989,7 @@ export function RegisterView({ account }: RegisterViewProps) {
           is open for editing. Driven purely by DB state so it survives navigation and
           manual DB corrections. Always rendered before other status bars so Re-lock
           is never hidden behind mismatch or close prompts. */}
-      {!showRelockSuccess &&
-        register.month_status === 'open' &&
-        register.is_locked === false &&
-        register.last_closed_type === 'hard' && (
+      {!showRelockSuccess && isEditingClosedRegister && (
         <div className="px-4 py-2 bg-amber-50 border-b border-amber-200 flex flex-col gap-1">
           <div className="flex items-center gap-3">
             <span className="text-sm text-amber-700">
@@ -965,13 +1020,22 @@ export function RegisterView({ account }: RegisterViewProps) {
 
       {/* Re-lock success (SPEC §12 step 9) — takes the lock bar's place briefly, then the
           locked bar returns on its own. */}
+      {relockCascadeError && relockCascadeError.registerId === register.id && (
+        <div
+          role="alert"
+          className="px-4 py-2 bg-red-50 border-b border-red-300 flex items-center gap-3"
+        >
+          <span className="text-sm text-red-700">⚠️ {relockCascadeError.message}</span>
+        </div>
+      )}
+
       {showRelockSuccess && (
         <div
           role="status"
           className="px-4 py-2 bg-emerald-50 border-b border-emerald-200 flex items-center gap-3"
         >
           <span className="text-sm text-emerald-700">
-            Success! {relockSuccess.month} has been re-locked.
+            {relockSuccess.message}
           </span>
         </div>
       )}
