@@ -473,9 +473,9 @@ Opening balance formula: `opening_balance = most recent prior month's closing ba
 For auto-carry, this formula determines the opening balance at the moment the register is created. For manually initialized registers (Initialize modal — first-ever register only), the user-entered value is used at creation time.
 
 Once a register exists — whether created by auto-carry or Initialize modal — changes to the prior month's closing balance silently update that register's opening balance (no prompt). Propagation:
-- Applies regardless of the prior month's archive state. A month that has been reopened and re-modified updates the next month's opening balance — and any subsequent months that carry from it — through the chain.
 - Is cascading: because each month's closing balance becomes the next month's opening balance, a change in any prior month ripples forward through all subsequent months. This is mathematically correct ledger behavior.
 - **Never** updates a next month whose `is_locked = true`.
+- **Exception: re-lock carries the change forward.** When a month unlocked for editing (§12) is re-locked and its closing balance differs from the next month's opening, the re-lock sets the next month's opening to that closing balance. If that next month is archived, its new closing balance carries into the month after it, and so on. The cascade stops after the first month that is not archived. It also stops at a month whose opening was entered by hand (`is_manual_opening = true`) and leaves that opening unchanged. Each updated opening writes one `opening_balance_updated` audit entry (before/after values) on that month's register, and the re-lock success message names every change (§12 step 9). Because the user's re-lock is the action that makes the change and the change is shown, nothing changes silently (§2). (Added 2026-12-13, #87.)
 
 ### Close & Archive Flow
 
@@ -531,7 +531,7 @@ There is no intermediate "acknowledged but not yet archived" suppression state. 
 6. Every save in an unlocked past month writes an audit entry
 7. While unlocked, the month shows `⚠️ Editing a closed register. All changes are logged.` with a `[ Relock Register ]` button
 8. A month cannot be re-locked while any transaction is uncleared (void rows count as resolved). The refusal reads: *"Cannot re-lock while uncleared transactions exist. Please clear or void all transactions before re-locking."*
-9. After a successful re-lock, the lock bar briefly shows *"Success! [Month] has been re-locked."*, then returns to the locked bar. No click is needed.
+9. After a successful re-lock, the lock bar briefly shows *"Success! [Month] has been re-locked."*, followed by any carried-forward openings (§11), e.g. *"November's opening updated to $X."*, one sentence per updated month. If the cascade stopped at a hand-entered opening: *"[Month]'s opening was entered by hand and was not changed."* No change, no extra text. It then returns to the locked bar. No click is needed.
 
 The month stays unlocked until the user re-locks it; it never re-locks on its own. (Revised 2026-12-05: the former "auto-re-locks at end of session" rule was never implemented and is retired.)
 

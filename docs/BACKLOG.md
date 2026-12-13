@@ -47,6 +47,7 @@
     The last two cases go to the mismatch prompt instead (SPEC §2: nothing changes without user knowledge).
   - Also relevant to CUJ-09 (edit cascade): the SPEC's "ripples forward through all subsequent months" doesn't hold past a manually entered, previously closed or archived month.
   - Decide: update the SPEC to list the code's guards, or change the code? Pinned by `rollover.test.ts` (the `shouldAutoUpdateNextOpening` cases).
+  - Partly resolved by #87 (2026-12-13): the "regardless of the prior month's archive state" sentence is gone, and SPEC §11 now has the re-lock exception (re-lock carries an edited month's closing into later archived openings, stopping at a hand-entered one). Still open: SPEC doesn't list the `last_closed_type` and `is_manual_opening` guards on live carry.
 
 - **E2E: void x status matrix** (test-only, no `src/` change; no legend tag applies)
   - Analysis: `CUJ-03_void_matrix_analysis.xlsx` (Matrix sheet). Summary below.
