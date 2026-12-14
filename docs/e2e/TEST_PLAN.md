@@ -171,6 +171,16 @@ clearing, they reconverge; when the last uncleared row clears, the ready-to-clos
 appears (bridging into CUJ-06).
 **Traceability:** SPEC §9 Formula B, §10, §11 ready-to-close.
 
+**Status menu stays in view (#60)**
+- **Preconditions:** An open month with enough rows to fill the register's scroll area, so the
+  last row sits at the bottom of what's visible.
+- **Path:** Open the status menu on the last row, then measure before choosing anything.
+- **M1:** With the menu open, the register's scroll height is the same as before it opened.
+- **M2:** The menu sits fully inside the visible part of the register, below the column headers.
+- **Out of scope:** Which way the menu opens (unit tests cover that), exact pixel positions, and
+  the add row, which uses the browser's own dropdown.
+- **Traceability:** #59 and Alex's decision of 2026-11-06. SPEC §7 has no line on this yet.
+
 ### CUJ-06 — Close & Archive (P1)
 **Goal:** User closes a fully reconciled month; the register locks and the lifecycle cascades.
 **Preconditions:** Register with all transactions cleared (ready_to_close); next-month
