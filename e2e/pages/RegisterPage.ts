@@ -51,6 +51,8 @@ export class RegisterPage {
     readonly relockButton: Locator
     readonly relockError: Locator
     readonly relockSuccess: Locator
+    readonly registerScroll: Locator
+    readonly tableHeader: Locator
 
     constructor(private readonly page: Page) {
         this.signOutButton = this.page.getByRole('button', { name: 'Sign out' })
@@ -82,6 +84,25 @@ export class RegisterPage {
         this.relockError = this.page.getByText(/^Cannot re-lock /)
         this.relockSuccess = this.page.getByRole('status')     // the re-lock message is the app's only role="status"
         this.nextOpeningBalanceBanner = this.page.getByText(/\'s opening balance is/)
+        // The register's own scroll area (holds the table, its sticky header and the rows)
+        this.registerScroll = this.page.locator('[data-register-scroll]')
+        // Column headers plus the sticky opening-balance row
+        this.tableHeader = this.registerScroll.locator('thead')
+    }
+
+    // The open status menu has no role (BACKLOG UI-only), so it is found as the parent of one of its options
+    statusMenu(description: string): Locator {
+        return this.row(description).locator.getByRole('button', { name: 'Cleared Cleared' }).locator('xpath=..')
+    }
+
+    async scrollRegisterToBottom(): Promise<void> {
+        await this.registerScroll.evaluate((el) => { el.scrollTop = el.scrollHeight })
+    }
+
+    // Opens the menu and waits for it; never picks an option (a click would scroll it into view)
+    async openStatusMenu(description: string): Promise<void> {
+        await this.row(description).locator.getByTitle(/^Status: /).click()
+        await this.statusMenu(description).waitFor()
     }
 
     row(description: string): { locator: Locator; balance: Locator } {
