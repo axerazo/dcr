@@ -45,6 +45,12 @@ export class RegisterPage {
     readonly archivedChangesBanner: Locator
     readonly permanentlyClosedMessage: Locator
     readonly unlockEdit: Locator
+    readonly unlockDialogMessage: Locator
+    readonly unlockAndEditButton: Locator
+    readonly editingClosedBanner: Locator
+    readonly relockButton: Locator
+    readonly relockError: Locator
+    readonly relockSuccess: Locator
 
     constructor(private readonly page: Page) {
         this.signOutButton = this.page.getByRole('button', { name: 'Sign out' })
@@ -68,6 +74,13 @@ export class RegisterPage {
         this.archivedChangesBanner = this.page.getByText(/^⚠️ .+ is archived\. Changes to /)
         this.permanentlyClosedMessage = this.page.getByText('🔒 Locked — This register is closed')
         this.unlockEdit = this.page.getByRole('button', { name: 'Unlock to Edit' })
+        // The unlock dialog has no role="dialog" (BACKLOG UI-only), so its parts are found by text/role
+        this.unlockDialogMessage = this.page.getByText(/^You are about to edit a closed register\./)
+        this.unlockAndEditButton = this.page.getByRole('button', { name: 'Unlock & Edit' })
+        this.editingClosedBanner = this.page.getByText(/^⚠️ Editing a closed register\./)
+        this.relockButton = this.page.getByRole('button', { name: 'Relock Register' })
+        this.relockError = this.page.getByText(/^Cannot re-lock /)
+        this.relockSuccess = this.page.getByRole('status')     // the re-lock message is the app's only role="status"
         this.nextOpeningBalanceBanner = this.page.getByText(/\'s opening balance is/)
     }
 
