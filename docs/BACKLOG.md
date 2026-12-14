@@ -127,6 +127,12 @@
   - Decide before building: which failures count (network down, session expired, permission or RLS refusal, validation); what the user sees (inline message, banner, toast) and whether it needs a click; whether the screen rolls back to the last saved state or keeps the edit for a retry; and whether a failed write to a closed month still writes an audit entry.
   - Once decided: a SPEC line (§16 UI or §17 Validation), then the code. The handlers live in `RegisterView.tsx`, which is on the core path list, so the fix goes through the Core guard. E2E would fake the failure with `page.route()`, so check it against the 12-CUJ cap before adding a journey for it.
 
+- **Workflow: builder and checker agents in per-task worktrees, instead of two fixed lanes** (plan; discuss at the next planning session, since it changes current and future process)
+  - Seen 2026-12-14: the long-lived dev lane (`dcr-dev`) is already a Claude Code builder session, but it shares the local Supabase stack and port 5173 and exists only so two sessions can work on separate branches. The formal agent setup (`agent/*` branches, `dcr-agent` stack, draft PRs only) has so far been used only for tests (#100).
+  - Proposal: keep the roles apart, not the folders. A builder agent writes `src/` from an issue; a separate checker agent writes specs from the SPEC and TEST_PLAN §4, never from the builder's code ("if you code it, you can't QA it", Brief §4 item 1); Alex writes the oracles, makes the SPEC-vs-code calls and approves at the PR gate. Each task gets a fresh worktree (local) or a Claude Code cloud session, one branch and one draft PR; `dcr-dev` is retired.
+  - Decide: whether to adopt it; local worktrees vs cloud sessions for builders (cloud gives OS isolation, Brief §4 item 9, but no local Supabase, so CI is the E2E gate); branch naming for builder work; whether `agent/*` permissions extend to builders. Suggested pilot: #99 (`lane:dev`, low risk, provable in CI) done the new way before any CLAUDE.md change.
+  - If adopted: a CLAUDE.md PR rewrites "Parallel workflow (two lanes)" and the Evolution Brief gains a decision line.
+
 ## **Decisions**
 
 - **CircleCI: not adopted** (recommended 2026-12-02; Alex to confirm or overturn)
