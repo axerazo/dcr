@@ -171,3 +171,6 @@ Tag List to use:
 - **UI-only**
 - **touches-data**
 - **touches-core**
+- **plan**
+- **build**
+- **test**
