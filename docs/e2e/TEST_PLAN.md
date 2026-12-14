@@ -215,14 +215,30 @@ steps 2–5 and 7–9.
 
 ### CUJ-08 — Opening-balance mismatch prompt (P1)
 **Goal:** The SPEC §2 guarantee — nothing changes without user knowledge — for the one case
-where silent carry is forbidden: a manually-entered next-month opening.
-**Preconditions:** Next-month register created via manual initialization (is_manual_opening)
-with an opening that differs from the prior month's closing balance.
-**Path A:** Choose "Use closing balance" → prompt resolves, opening updates.
-**Path B:** Type a reason → choose "Keep opening balance" → prompt dismisses, opening intact.
-**Oracle:** Prompt shows both balances and the difference; Path B's Keep button is disabled
-until a reason is entered; the chosen outcome persists across navigation.
-**Traceability:** SPEC §2, §11 carry-forward propagation.
+where silent carry is forbidden: after a backfill, the month before the first register.
+**Preconditions:** The later month (e.g. March) is the account's first register, with an opening
+typed in by hand (e.g. $1,000). The earlier month (e.g. February) was then added by backfill,
+is open, and has cleared rows. Its closing balance differs from March's opening by a known
+amount (e.g. $980, a $20 difference). The prompt appears on February.
+**Path A:** Choose "Use [Month]'s closing balance" → prompt resolves, opening updates.
+**Path B:** Type a reason → choose "Keep [Next Month]'s opening balance" → prompt dismisses, opening
+intact.
+**Oracle:** 
+- L1, the prompt: It shows both amounts and the difference, plus the buttons "Use [Month]'s closing
+  balance — $X" and "Keep [Next Month]'s opening balance — $X" (SPEC §11 Close & Archive Flow). The
+  body wording isn't asserted.
+- L2, Keep's guard: The Keep button stays disabled until a reason is typed.
+- L3, Path A: After Use, the prompt goes away, and next month's opening equals this month's closing.
+- L4, Path B: After a reason and Keep, the prompt goes away, and next month's opening is unchanged.
+- L5, Path B coming back: After you go to another month and return, the prompt shows again (SPEC
+  "Persistence behavior").
+
+**Out of scope:** Explain the difference (Phase 2), the close prompt in ready_to_close, the
+closed-before trigger, a next month that's archived, audit rows (§6), and whether a reason of only
+spaces counts.
+**Traceability:** SPEC §2, §11 carry-forward propagation, §11 "When the Initialize modal appears"
+(backfill), §11 "Unhappy Path Prompt Suppression Rule" (for L5), and §11 "Close & Archive Flow" (for
+the button labels).
 
 ### CUJ-09 — Edit cascades (P1)
 **Goal:** Editing an amount mid-month ripples forward — through the month and into the next
