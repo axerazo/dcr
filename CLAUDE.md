@@ -93,6 +93,10 @@ it governs, and cite the section (e.g., "SPEC §9") in commit messages when rele
    through the audit log (`src/lib/audit.ts`).
 6. Dates are parsed as local midnight (see `isInFlight`) — never introduce
    UTC-shifted date parsing for scheduled/transaction dates.
+7. Scope rule (parking lot): if you find a new impact, bug or spec drift while working
+   an item, don't fix it in that change. Add it to `docs/BACKLOG.md` tagged `plan`, `build`
+   or `test`, with one line on what you saw, and tell Alex. Fix it now only if it blocks the
+   current item's done criteria, and say so in the PR.
 
 ## Workflow conventions
 
