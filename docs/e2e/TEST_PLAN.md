@@ -201,11 +201,15 @@ uncleared row present) → clear or void the remaining uncleared rows → Relock
 - L5: Relock with an uncleared row present is refused. The user sees "Cannot re-lock while
   uncleared transactions exist. Please clear or void all transactions before re-locking.", and
   the month stays editable (L4's state).
-- L6: Once every row is cleared or void, Relock succeeds. The lock bar shows "Success! [Month]
-  has been re-locked." for a short default duration (not asserted), then returns to L1's state.
+- L6: Once every row is cleared or void, Relock succeeds. The lock bar's message begins with
+  "Success! [Month] has been re-locked." Any sentences after it, about carried-forward openings
+  (SPEC §12 step 9), are not asserted. The message shows for a short default duration (not
+  asserted), then the month returns to L1's state.
 
 **Out of scope:** save failures (BACKLOG); colors and exact timing; the next month's opening
-balance after the edit; audit rows (API-level, see §6).
+balance after the edit; audit rows (API-level, see §6); the carried-forward opening sentences
+in the re-lock message.
+
 **Traceability:** SPEC §11 (month status table, hard_closed), §12 "Unlocking a Locked Month"
 steps 2–5 and 7–9.
 
