@@ -102,7 +102,7 @@ merged, the PR(s) that delivered it.
 | CUJ-04 | Month rollover — register auto-created, opening balance live-carries | P0 | `e2e/04-auto-carry.spec.ts` | Done (Wave 2, #15) |
 | CUJ-05 | Transaction status lifecycle — pending → cleared; available vs current balances diverge and reconverge | P1 | `e2e/05-status-lifecycle.spec.ts` | Done (Wave 2, #18; unblocked by #22) |
 | CUJ-06 | Close & Archive — ready-to-close prompt, soft close, lock banner, prior-month hard-close cascade | P1 | `e2e/06-close-archive.spec.ts` | Done (Wave 2, #18) |
-| CUJ-07 | Unlock an archived month, edit, re-lock — including re-lock blocked while uncleared transactions exist | P2 | `e2e/07-unlock-relock.spec.ts` | Wave 3 |
+| CUJ-07 | Unlock an archived month, edit, re-lock — including re-lock blocked while uncleared transactions exist | P2 | `e2e/07-unlock-relock.spec.ts` | Done (Wave 3, #95) |
 | CUJ-08 | Opening-balance mismatch prompt — "Use closing balance" resolves; "Keep" requires a reason | P1 | `e2e/08-mismatch-prompt.spec.ts` | Wave 3 |
 | CUJ-09 | Edit a transaction amount — balances cascade in-month and next month's opening updates live | P1 | `e2e/09-edit-cascade.spec.ts` | Wave 3 |
 | CUJ-10 | First-ever register initialization — the only remaining manual opening-balance entry | P2 | `e2e/10-first-register.spec.ts` | Wave 3 |
