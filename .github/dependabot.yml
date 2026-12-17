@@ -1,6 +1,7 @@
 # Dependabot: automated dependency updates (decided by Alex, 2026-12-17).
 # Every Dependabot PR goes through CI, a separate checker review and Alex's merge,
-# like any other PR. Nothing merges automatically.
+# like any other PR. Nothing merges automatically. Its PRs carry the
+# maintenance label, Alex's choice of label for dependency work.
 #
 # Security updates (PRs for a known vulnerability) also need "Dependabot alerts" and
 # "Dependabot security updates" turned on in the repo's Settings > Code security.
@@ -14,9 +15,13 @@ updates:
       time: "09:00"
       timezone: America/New_York
     open-pull-requests-limit: 5
-    labels: [maintenance, lane:dev]
+    labels: [maintenance]
     commit-message:
       prefix: deps
+    ignore:
+      # The Supabase CLI is pinned in package.json to match the version in ci.yml
+      # (supabase/setup-cli). Bump both together by hand, never one alone.
+      - dependency-name: supabase
     groups:
       # Routine bumps: one PR a week per group. Major versions are left out of
       # every group, so each major arrives as its own PR for a deliberate decision.
@@ -26,10 +31,12 @@ updates:
       runtime-dependencies:
         dependency-type: production
         update-types: [minor, patch]
-      # Security fixes for several packages land together in one PR.
+      # Security fixes for several packages land together in one PR, except
+      # a fix that needs a major version, which comes as its own PR.
       security:
         applies-to: security-updates
         patterns: ["*"]
+        update-types: [minor, patch]
 
   - package-ecosystem: github-actions
     directory: /
@@ -38,9 +45,12 @@ updates:
       day: monday
       time: "09:00"
       timezone: America/New_York
-    labels: [maintenance, lane:dev]
+    labels: [maintenance]
     commit-message:
       prefix: ci
     groups:
+      # Workflows pin actions to a major tag (e.g. actions/checkout@v4), so most
+      # updates here are majors, and each comes as its own PR.
       actions:
         patterns: ["*"]
+        update-types: [minor, patch]
