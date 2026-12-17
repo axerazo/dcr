@@ -1,10 +1,10 @@
 # Agent Supabase stack cheat sheet
 
 Windows + Git Bash. A second local Supabase stack for agent runs, so an agent's E2E run or
-baseline reset never touches the dev stack the two human lanes share.
+baseline reset never touches the dev stack in Alex's checkout.
 
 ```
- human lanes (dcr, dcr-dev)              agent worktree (no .env.local)
+ Alex's checkout (dcr)                   agent worktree (no .env.local)
  ─────────────────────────               ──────────────────────────────
  Supabase project "dcr"                  Supabase project "dcr-agent"
  API 54321  DB 54322  Studio 54323       API 55321  DB 55322  Studio 55323

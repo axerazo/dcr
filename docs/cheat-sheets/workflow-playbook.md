@@ -1,7 +1,7 @@
 # Workflow playbook
 
 The day-to-day DCR workflow on one page, from planning through merge. The rules behind it live
-in CLAUDE.md ("Parallel workflow", "PR flow"). Git and PR commands are in
+in CLAUDE.md ("Who builds, who checks", "PR flow"). Git and PR commands are in
 `git-workflow-cheatsheet.md`, and the review bot is in `claude-review-bot-cheatsheet.md`.
 
 ---
@@ -27,30 +27,30 @@ in CLAUDE.md ("Parallel workflow", "PR flow"). Git and PR commands are in
    > candidates. Don't rely on memory for repo state."
 2. Go through one item at a time. Claude drafts each in `task.md` format, with oracle-style
    acceptance criteria and "Closing: Fixes or Refs" stated up front.
-3. You decide core vs. non-core, and dev lane vs. `@claude`.
+3. You decide core vs. non-core, and builder vs. `@claude`.
 4. File the issues: paste the drafts into a Claude Code session: "File these with
    `gh issue create`." (`docs/PLANNING_HANDOFF.md` §5.)
 5. **Exit check:** at least 3–5 ready dev issues, and labels match the decisions.
 
 ---
 
-## C. Dev lane (VS Code → `C:\workspace\dcr-dev`)
+## C. Build (Claude Duet → cloud builder)
 
-1. Check the window title. If the sync hook says "behind," say yes to the pull.
-2. > "Work issue #N. Read it with `gh issue view N --comments`; comments supersede the body.
-   > Follow CLAUDE.md. Plan first and wait for approval."
-3. Review the plan (5–10 min) and answer every question before you leave.
-4. Claude opens a draft PR, finishes, marks it Ready, and releases the branch.
+1. In Claude Duet: "Work issue #N." Claude starts a Claude Code cloud session for it.
+2. The builder reads the issue with `gh issue view N --comments` (comments supersede the body),
+   works on `agent/<N>-<slug>`, runs lint, unit tests and build, and opens a draft PR.
+3. CI runs the full E2E suite on the branch.
 
 ---
 
-## D. Test lane (VS Code → `C:\workspace\dcr`)
+## D. Check (separate checker, then you)
 
-1. `git switch main && git pull`
-2. Write the spec using the TEST_PLAN §4 oracle, then get Claude's peer review in the session.
-3. `gh pr create --draft --fill`, then `gh pr ready <N>` when the spec is done.
-4. If the spec finds an app bug: `// BLOCKED-BY #N` + `test.fail`, file the bug, and don't touch
-   `src/`.
+1. A separate checker session reviews the draft PR against the issue's acceptance criteria, the
+   SPEC and TEST_PLAN §4. Its findings are fixed on the same branch.
+2. Specs: a spec agent in a local agent worktree (`C:\workspace\dcr-agent-<task>`) writes them
+   from your TEST_PLAN §4 oracle lines. If a spec finds an app bug: `// BLOCKED-BY #N` +
+   `test.fail`, file the bug, and don't touch `src/`.
+3. When the checker has no open findings, you mark the PR ready: `gh pr ready <N>`.
 
 ---
 
@@ -61,8 +61,8 @@ in CLAUDE.md ("Parallel workflow", "PR flow"). Git and PR commands are in
 3. `npm run test:e2e:flake` on the affected specs.
 4. Core PRs only: apply `core-change-approved` last.
 5. Check the keyword: `Refs` means you close the issue by hand after the proof.
-6. Squash and merge, then `git switch main && git pull` in the test lane. The dev lane needs
-   nothing; it branches from a fresh `origin/main` at its next task.
+6. Squash and merge, then `git switch main && git pull` in `C:\workspace\dcr`. Cloud builders
+   need nothing; each starts from a fresh `main`.
 
 ---
 

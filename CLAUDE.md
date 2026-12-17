@@ -106,36 +106,57 @@ it governs, and cite the section (e.g., "SPEC §9") in commit messages when rele
 - The `.claude/agents/code-quality-reviewer.md` subagent should be invoked after
   significant changes; it keeps project memory.
 
-## Parallel workflow (two lanes)
+## Who builds, who checks (builder and checker agents)
 
 Day-to-day steps, from planning through merge, are on one page:
 `docs/cheat-sheets/workflow-playbook.md`. This section holds the rules behind them.
 
-Two git worktrees of the same repo, each with its own branch and Claude session:
+Roles are kept apart, not folders (decided by Alex, 2026-12-17; piloted on #99 as PR #103). It
+replaces the two fixed lanes (`dcr` test lane, `dcr-dev` dev lane):
 
-| Folder | Lane | Scope |
+| Role | Who | Does |
 | --- | --- | --- |
-| `C:\workspace\dcr` | Test lane (user writes, Claude reviews) | `e2e/` specs; E2E PRs never touch `src/` |
-| `C:\workspace\dcr-dev` | Dev lane (Claude writes, user reviews) | `src/`, golden-master, docs, bug fixes |
+| Builder | A Claude Code cloud session, started from Claude Duet, one per issue | Works one `ready` issue on an `agent/<issue>-<slug>` branch and opens a draft PR |
+| Checker | A separate Claude session with a fresh context | Reviews the PR against the issue's acceptance criteria, the SPEC and TEST_PLAN §4. Never sees the builder's reasoning |
+| Spec agent | An agent in a local agent worktree | Writes CUJ specs from TEST_PLAN §4 oracle lines, never from the app's code (see "Agent worktrees" below) |
+| Alex | Owner | Writes every TEST_PLAN §4 oracle line, makes the SPEC-vs-code calls, marks PRs ready, signs off and merges |
 
-The user hand-writes CUJ-01–06 and every TEST_PLAN §4 oracle line. CUJ-07–12 will be
-agent-generated in agent worktrees (see "Agent worktrees" below), and the user reviews them at
-the PR gate.
+This is "if you code it, you can't QA it" (Brief §4 item 1) as a rule: the session that wrote a
+change never checks it, and the agent that wrote a `src/` change never writes the spec that tests
+it. Alex hand-wrote CUJ-01–06; CUJ-07–12 are agent-generated, and Alex reviews them at the PR gate.
 
-- Check `git worktree list` / the current folder before acting; stay in your lane's folder.
-- Both lanes share one local Supabase stack and port 5173 (`dev:test` is `--strictPort`).
-  **Only the test lane runs E2E locally**; the dev lane verifies with Vitest + build and
-  relies on CI for E2E (see PR flow below).
-- Branch from `origin/main`, one branch per task (`fix/<issue>-<slug>`, `docs/<slug>`,
-  `phase1/<slug>`). After the other lane merges, rebase onto `origin/main` before merging.
+- **Cloud builders.** Each session starts from a fresh copy of `main`. That copy is the task's
+  worktree, and it is thrown away when the session ends. It runs isolated from Alex's PC. The cloud
+  has no Docker and no local Supabase, so builders verify with `npm run lint`, `npm run test:run`
+  and `npm run build`, and CI runs the full E2E suite on the branch. No `.env*` file is ever
+  copied into a builder session.
+- **Local agent worktrees** (`C:\workspace\dcr-agent-<task>`) are only for work that needs local
+  E2E runs, such as generating a spec and its mutation proof. Their rules are in "Agent worktrees
+  and permissions" below.
+- **Alex's checkout** is `C:\workspace\dcr`, on the shared dev Supabase stack and port 5173
+  (`dev:test` is `--strictPort`). He uses it for review, manual steps and `npm run test:e2e:flake`.
+  The old dev lane, `C:\workspace\dcr-dev`, is retired.
+- Check `git worktree list` / the current folder before acting.
+- Branch from `origin/main`, one branch per task. Agent branches are `agent/<issue>-<slug>` (the
+  allow tier in `.claude/settings.json` covers `agent/*` only). Branches Alex makes himself keep
+  `fix/<issue>-<slug>`, `docs/<slug>` and `phase1/<slug>`. When another PR merges first, use
+  "Update branch" (see the ruleset note at the end of "PR flow").
+- **Progressive autonomy.** Agents start with the narrow allow tier. Access widens only after clean
+  runs build trust, through a PR to `.claude/settings.json` that Alex approves (Brief §4 item 4).
 - Every PR gets the automatic Claude review (`.github/workflows/claude-code-review.yml`): never on
   drafts, once when it is marked Ready for review, and again on every push after that.
-  `@claude` in PR/issue comments triggers `.github/workflows/claude.yml`. The user merges.
+  `@claude` in PR/issue comments triggers `.github/workflows/claude.yml`. Alex merges.
 - Tasks come from planning sessions and are tracked as GitHub issues (see "Planning → issues").
   Reference the issue in the PR with `Fixes #N` only when every acceptance criterion is proven
-  before merge. Otherwise use `Refs #N`, and the user closes the issue by hand once the rest is
+  before merge. Otherwise use `Refs #N`, and Alex closes the issue by hand once the rest is
   proven (e.g. after-merge criteria).
-- A new **human-lane** worktree needs its own setup: `npm ci`, `npm run env:test`, and a copy of
+- **Dependabot** (`.github/dependabot.yml`, PR #104) opens weekly update PRs for npm and GitHub
+  Actions, labeled `maintenance`. Minor and patch bumps come grouped; each major version comes as
+  its own PR. They pass the same gate as any PR (CI, checker review, Alex's merge), and nothing
+  merges automatically. The Claude review does not run on Dependabot PRs. The Supabase CLI is
+  excluded: bump `package.json` and `ci.yml` together by hand. Security-update PRs also need
+  Dependabot alerts and security updates turned on in the repo's Settings.
+- A new checkout of Alex's own needs its own setup: `npm ci`, `npm run env:test`, and a copy of
   `.env.local` (both env files are gitignored). Agent worktrees never get `.env.local` (see
   "Agent worktrees" below).
 - **Session-start sync check:** `.claude/settings.json` runs `.claude/hooks/sync-check.sh` when
@@ -148,7 +169,8 @@ the PR gate.
 
 Agent runs (Brief §4, `docs/EVOLUTION_BRIEF.md`) happen in their own worktree, on their own
 Supabase stack, inside the permission tiers in `.claude/settings.json`. Until OS-level isolation
-is decided (Brief §4 item 9), agent runs are attended and prompts stay on.
+is decided (Brief §4 item 9), local agent runs are attended and prompts stay on. Cloud builders
+run in their own disposable environment, away from Alex's PC.
 
 - **Branches:** `agent/<slug>`, from `origin/main`. Only `agent/*` switches and pushes are in the
   allow tier. Agents open **draft** PRs only. Marking ready, merging and deleting branches stay
@@ -163,9 +185,9 @@ is decided (Brief §4 item 9), agent runs are attended and prompts stay on.
 - **Reset with `npm run agent:reset`** (agent stack only). `npm run test:e2e:clean` and
   `supabase db reset` wipe the shared dev stack and are denied.
 - **E2E runs from an agent session only in an agent worktree.** The allow rules live in the
-  tracked `.claude/settings.json`, so they apply in every folder, the human lanes included.
-  There, an allowed `npm run test:e2e` would hit the shared dev stack on 5173. In a human-lane
-  folder, Claude runs E2E only when the user asks.
+  tracked `.claude/settings.json`, so they apply in every folder, Alex's checkout included.
+  There, an allowed `npm run test:e2e` would hit the shared dev stack on 5173. In Alex's checkout,
+  Claude runs E2E only when the user asks.
 - **Git Bash only.** The PowerShell tool is denied. If Vitest proves unreliable under Git Bash,
   raise it with evidence rather than switching shells.
 - **Permission tiers.** The rule list lives in one place: `.claude/settings.json` (allow tier,
@@ -197,8 +219,9 @@ go stale). `docs/PLANNING_HANDOFF.md` is the contract for sessions and for filin
 Never add the Excel workbook or anything derived from it (Hard rule 3).
 - **Issues are the backlog; labels are the status.** There is no planning file
   (`planning/PLAN.md` was retired 2026-10-30). An issue is ready when it has the `ready`
-  label, which never sits with `blocked` or `needs-decision`. PRs carry no status labels; the
-  only PR label is `core-change-approved`. Decisions on an issue go in a planning comment;
+  label, which never sits with `blocked` or `needs-decision`. PRs carry no status labels. The
+  only PR labels are `core-change-approved` (Alex applies it) and `maintenance`, which Dependabot
+  puts on its own PRs. Decisions on an issue go in a planning comment;
   comments supersede the body. Ideas not ready to be tasks go in `docs/BACKLOG.md`.
 - Each issue has the shape of `.github/ISSUE_TEMPLATE/task.md`: summary, why, acceptance
   criteria (the oracle), lane, closing (`Fixes` or `Refs`, stated up front), SPEC/TEST_PLAN
@@ -206,32 +229,31 @@ Never add the Excel workbook or anything derived from it (Hard rule 3).
 - When the user asks, a Claude Code session files the drafted issues with `gh issue create`
   (decided 2026-11-06; the connector is no longer used for filing), shows the issue numbers and
   links dependencies.
-- Lanes pick issues up by number; nothing is re-explained.
+- Builders pick issues up by number; nothing is re-explained.
 - Decisions that change how we work go into this file (via PR), not just into chat.
 
-### PR flow: dev → QA → merge (the PR is the meeting point)
+### PR flow: builder → checker → Alex → merge (the PR is the meeting point)
 
-1. **Dev lane** opens the PR as a **draft**, referencing the issue (`Fixes #N` or `Refs #N`, see
-   "Parallel workflow"). The Claude review doesn't run on drafts. CI runs the full E2E suite on
-   the branch. Once pushed, the dev lane **releases the branch**
-   (`git switch --detach origin/main`). Git allows a branch to be checked out in only one
-   worktree, so otherwise the test lane's `gh pr checkout <N>` fails with "already used by
-   worktree". If the dev lane needs more commits later, it checks the branch out again only
-   after confirming the test lane isn't on it.
+1. **The builder** opens the PR as a **draft**, referencing the issue (`Fixes #N` or `Refs #N`,
+   see "Who builds, who checks"). The Claude review doesn't run on drafts. CI runs the full E2E
+   suite on the branch. A local worktree that pushed a branch **releases it**
+   (`git switch --detach origin/main`): Git allows a branch to be checked out in only one
+   worktree, so otherwise another worktree's `gh pr checkout <N>` fails with "already used by
+   worktree".
 2. If the bug was found by a spec marked `test.fail(...)`, CI reports **"Expected to fail,
    but passed"**. That red result means the fix works and is the hand-off signal to QA,
    not a regression.
 3. **Unblock the spec in the same PR**, so fix and spec ship together and `main` never runs red:
-   - **Pre-authorized (dev lane may do it):** only lines tagged `// BLOCKED-BY #N` (see below).
-   - **Anything else in `e2e/`:** the test lane joins the branch (`gh pr checkout <N>`), makes
-     the change and pushes to the same PR.
-4. **Ready for review is the "dev is done" signal.** When the work is done (tests, build and lint
-   green, PR description complete, any unblock commit pushed), the lane that wrote the PR marks it
-   ready: `gh pr ready <N>`. For `src/` PRs that is the dev lane; **test-lane (E2E) PRs follow the
-   same pattern**: open as a draft, mark ready when the spec is done. Marking ready starts the
-   Claude review, and every later push re-runs it. Claude still never merges and never applies
+   - **Pre-authorized (the builder may do it):** only lines tagged `// BLOCKED-BY #N` (see below).
+   - **Anything else in `e2e/`:** a spec agent in a local agent worktree, or Alex, joins the
+     branch (`gh pr checkout <N>`), makes the change and pushes to the same PR.
+4. **Ready for review is the "checked" signal.** When the builder is done (lint, unit tests and
+   build green, PR description complete, any unblock commit pushed) and the checker has reviewed
+   the PR with no open findings, Alex marks it ready: `gh pr ready <N>`. Spec PRs follow the same
+   pattern. Agents open drafts only and never mark a PR ready. Marking ready starts the Claude
+   review, and every later push re-runs it. Claude still never merges and never applies
    `core-change-approved`.
-5. **QA's sign-off starts after the review has posted**, in this order:
+5. **Alex's sign-off (QA) starts after the review has posted**, in this order:
    1. **Read the review** (the `claude[bot]` comment). Fixes go on the same branch; the push is
       reviewed again automatically.
    2. **Manual steps**, if the PR description lists any.
@@ -252,13 +274,13 @@ Never add the Excel workbook or anything derived from it (Hard rule 3).
         every required check passes. Because reading the review is step 1, auto-merge is only
         ever enabled after the review has posted (`claude-review` is not a required check).
 
-   Merged branches are deleted automatically. Then run `git switch main && git pull` in the test
-   lane. Claude never merges and never enables auto-merge; that click is QA's sign-off. Squash
+   Merged branches are deleted automatically. Then run `git switch main && git pull` in
+   `C:\workspace\dcr`. Claude never merges and never enables auto-merge; that click is QA's sign-off. Squash
    merging is the convention: each PR lands as one commit ending in `(#N)`.
 
 #### `BLOCKED-BY #N`: pre-authorized spec unblocks
 
-QA tags spec code that is waiting on an app fix, with the tag directly above it:
+The spec author tags spec code that is waiting on an app fix, with the tag directly above it:
 
 ```ts
 // BLOCKED-BY #17: status menu covered by later rows
@@ -268,7 +290,7 @@ test.fail('Changing Statuses - Balances Updated Accordingly', async (...) => {
 // await expect(auditRows).toHaveLength(1)
 ```
 
-When the dev lane fixes issue #N, it runs `grep -rn "BLOCKED-BY #N" e2e/`. For each hit it
+When a builder fixes issue #N, it runs `grep -rn "BLOCKED-BY #N" e2e/`. For each hit it
 may **only** delete the tag line and either change `test.fail(` → `test(` on the next line,
 or uncomment the contiguous commented block directly below the tag.
 - Put this in its own commit (`Unblock CUJ-NN: #N fixed`) so QA can review it separately.
