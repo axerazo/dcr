@@ -1,0 +1,46 @@
+# Dependabot: automated dependency updates (decided by Alex, 2026-12-17).
+# Every Dependabot PR goes through CI, a separate checker review and Alex's merge,
+# like any other PR. Nothing merges automatically.
+#
+# Security updates (PRs for a known vulnerability) also need "Dependabot alerts" and
+# "Dependabot security updates" turned on in the repo's Settings > Code security.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: America/New_York
+    open-pull-requests-limit: 5
+    labels: [maintenance, lane:dev]
+    commit-message:
+      prefix: deps
+    groups:
+      # Routine bumps: one PR a week per group. Major versions are left out of
+      # every group, so each major arrives as its own PR for a deliberate decision.
+      dev-dependencies:
+        dependency-type: development
+        update-types: [minor, patch]
+      runtime-dependencies:
+        dependency-type: production
+        update-types: [minor, patch]
+      # Security fixes for several packages land together in one PR.
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: America/New_York
+    labels: [maintenance, lane:dev]
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
