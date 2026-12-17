@@ -20,7 +20,7 @@ Both stacks can run at the same time. They share no container, volume, network o
 | Command | What it does |
 | --- | --- |
 | `npm run agent:start` | Regenerates `.supabase-agent/` from `supabase/` and starts the `dcr-agent` stack |
-| `npm run agent:env` | Writes `.env.test` for the agent stack plus `E2E_APP_PORT=5174`. Refuses if `.env.local` is present (that folder is a human lane) |
+| `npm run agent:env` | Writes `.env.test` for the agent stack plus `E2E_APP_PORT=5174`. Refuses if `.env.local` is present (that folder is Alex's checkout) |
 | `npm run agent:reset` | **Baseline reset:** drops the agent DB and re-applies the committed migrations and `seed.sql`. Auth users, audit rows and E2E data are gone |
 | `npm run agent:status` | Shows the agent stack's URLs |
 | `npm run agent:stop` | Stops the agent stack and discards its data |

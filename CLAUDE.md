@@ -116,9 +116,9 @@ replaces the two fixed lanes (`dcr` test lane, `dcr-dev` dev lane):
 
 | Role | Who | Does |
 | --- | --- | --- |
-| Builder | A Claude Code cloud session, started from Claude Duet, one per issue | Works one `ready` issue on an `agent/<issue>-<slug>` branch and opens a draft PR |
+| Builder | A Claude Code cloud session, started from Claude Duet, one per issue | Works one `ready` issue on an `agent/<issue>-<slug>` branch (`agent/<slug>` when there is no issue) and opens a draft PR |
 | Checker | A separate Claude session with a fresh context | Reviews the PR against the issue's acceptance criteria, the SPEC and TEST_PLAN §4. Never sees the builder's reasoning |
-| Spec agent | An agent in a local agent worktree | Writes CUJ specs from TEST_PLAN §4 oracle lines, never from the app's code (see "Agent worktrees" below) |
+| Spec agent | An agent in a local agent worktree | Writes CUJ specs. Every assertion comes from a TEST_PLAN §4 oracle line, never from the app's code or behaviour (see "Agent worktrees" below) |
 | Alex | Owner | Writes every TEST_PLAN §4 oracle line, makes the SPEC-vs-code calls, marks PRs ready, signs off and merges |
 
 This is "if you code it, you can't QA it" (Brief §4 item 1) as a rule: the session that wrote a
@@ -143,8 +143,8 @@ it. Alex hand-wrote CUJ-01–06; CUJ-07–12 are agent-generated, and Alex revie
   "Update branch" (see the ruleset note at the end of "PR flow").
 - **Progressive autonomy.** Agents start with the narrow allow tier. Access widens only after clean
   runs build trust, through a PR to `.claude/settings.json` that Alex approves (Brief §4 item 4).
-- Every PR gets the automatic Claude review (`.github/workflows/claude-code-review.yml`): never on
-  drafts, once when it is marked Ready for review, and again on every push after that.
+- Every PR except Dependabot's (below) gets the automatic Claude review
+  (`.github/workflows/claude-code-review.yml`): never on drafts, once when it is marked Ready for review, and again on every push after that.
   `@claude` in PR/issue comments triggers `.github/workflows/claude.yml`. Alex merges.
 - Tasks come from planning sessions and are tracked as GitHub issues (see "Planning → issues").
   Reference the issue in the PR with `Fixes #N` only when every acceptance criterion is proven
@@ -153,9 +153,14 @@ it. Alex hand-wrote CUJ-01–06; CUJ-07–12 are agent-generated, and Alex revie
 - **Dependabot** (`.github/dependabot.yml`, PR #104) opens weekly update PRs for npm and GitHub
   Actions, labeled `maintenance`. Minor and patch bumps come grouped; each major version comes as
   its own PR. They pass the same gate as any PR (CI, checker review, Alex's merge), and nothing
-  merges automatically. The Claude review does not run on Dependabot PRs. The Supabase CLI is
-  excluded: bump `package.json` and `ci.yml` together by hand. Security-update PRs also need
-  Dependabot alerts and security updates turned on in the repo's Settings.
+  merges automatically. Dependabot opens its PRs as ready, so no Claude review posts; a review
+  run started by a Dependabot rebase fails for lack of secrets, and `claude-review` isn't a
+  required check, so ignore it. For these PRs, sign-off starts from CI and the checker's review
+  (PR flow step 5, skipping 5.1). A GitHub Actions bump that touches `core-guard.yml` changes a
+  core path (`.github/core-paths.txt`), so it fails `Core guard` until Alex applies
+  `core-change-approved`. The Supabase CLI is excluded: bump `package.json` and `ci.yml`
+  together by hand. Security-update PRs also need Dependabot alerts and security updates turned
+  on in the repo's Settings.
 - A new checkout of Alex's own needs its own setup: `npm ci`, `npm run env:test`, and a copy of
   `.env.local` (both env files are gitignored). Agent worktrees never get `.env.local` (see
   "Agent worktrees" below).
@@ -172,7 +177,7 @@ Supabase stack, inside the permission tiers in `.claude/settings.json`. Until OS
 is decided (Brief §4 item 9), local agent runs are attended and prompts stay on. Cloud builders
 run in their own disposable environment, away from Alex's PC.
 
-- **Branches:** `agent/<slug>`, from `origin/main`. Only `agent/*` switches and pushes are in the
+- **Branches:** `agent/<issue>-<slug>` (`agent/<slug>` when there is no issue), from `origin/main`. Only `agent/*` switches and pushes are in the
   allow tier. Agents open **draft** PRs only. Marking ready, merging and deleting branches stay
   with the user.
 - **No `.env.local`, ever.** Git doesn't copy ignored files into a new worktree, and nothing may
@@ -245,8 +250,8 @@ Never add the Excel workbook or anything derived from it (Hard rule 3).
    not a regression.
 3. **Unblock the spec in the same PR**, so fix and spec ship together and `main` never runs red:
    - **Pre-authorized (the builder may do it):** only lines tagged `// BLOCKED-BY #N` (see below).
-   - **Anything else in `e2e/`:** a spec agent in a local agent worktree, or Alex, joins the
-     branch (`gh pr checkout <N>`), makes the change and pushes to the same PR.
+   - **Anything else in `e2e/`:** a spec agent in a local agent worktree joins the branch
+     (`gh pr checkout <N>`), makes the change and pushes to the same PR.
 4. **Ready for review is the "checked" signal.** When the builder is done (lint, unit tests and
    build green, PR description complete, any unblock commit pushed) and the checker has reviewed
    the PR with no open findings, Alex marks it ready: `gh pr ready <N>`. Spec PRs follow the same

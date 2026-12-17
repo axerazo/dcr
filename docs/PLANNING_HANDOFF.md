@@ -40,7 +40,7 @@ starts by reading it, and nothing agreed in a chat survives unless it lands ther
 - **During:** one item at a time. Claude drafts each as an issue body (section 3) and confirms
   it in one sentence ("Draft B captured: ..., dev lane"). A revised draft is updated in place,
   never duplicated. Drafts get temporary letters (A, B, ...) until filed; GitHub numbers are
-  never predicted. Alex decides core vs. non-core, and dev lane vs. `@claude`.
+  never predicted. Alex decides core vs. non-core, and builder vs. `@claude`.
 - **Filing:** only when Alex says so (section 5).
 - **Exit check:** at least 3–5 ready dev issues, and every label matches the decisions made.
 
@@ -68,8 +68,8 @@ Rules for content:
   on a core change and stays silent on a non-core change"). A criterion satisfied by a clean
   exit code alone is not acceptable.
 - **Closing** is stated up front: `Fixes` only if every criterion can be proven before merge;
-  otherwise `Refs`, and Alex closes the issue by hand after the proof (CLAUDE.md "Parallel
-  workflow").
+  otherwise `Refs`, and Alex closes the issue by hand after the proof (CLAUDE.md "Who builds,
+  who checks").
 - **Lane** is `dev`, `test`, or `both` (matching `task.md`).
 - **Dependencies** hold `#N` links and the real condition for starting. Prose such as
   "implement only after the questions are settled" must not replace a `Blocked by` link.
@@ -96,8 +96,9 @@ An issue's labels:
   open question remains). Remove the last two as soon as they stop being true.
 
 **PRs carry no status labels** (Alex, 2026-10-30). A PR's state is GitHub's own: draft, then
-Ready for review (the lane's "done"), then merged (Alex's sign-off). The only PR label is
-`core-change-approved`, which clears the `Core guard` check (#28); only Alex applies it. GitHub's default labels (`duplicate`, `question`,
+Ready for review (Alex marks it ready once the checker has no open findings), then merged
+(Alex's sign-off). The only PR labels are `core-change-approved`, which clears the `Core guard`
+check (#28) and only Alex applies, and `maintenance`, which Dependabot puts on its own PRs. GitHub's default labels (`duplicate`, `question`,
 `wontfix` and so on) exist and are used only when they fit.
 
 ## 5. Rules for filing

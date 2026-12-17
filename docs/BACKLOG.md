@@ -105,7 +105,7 @@
     - **Row status button:** its accessible name is its icon glyph. A recorded row's button is named `○` (`TransactionRow.tsx`), because the `title` ("Status: … — click to change") doesn't count as the name when there is text content. Menu options read as e.g. "Cleared Cleared" (icon plus label). Fix: `aria-label` on the button (e.g. "Status: recorded"), and hide the decorative icon from the options (`aria-hidden`).
     - **Unlock confirmation dialog:** the "Unlock Closed Register?" modal (`RegisterView.tsx`) is a plain `div` with no `role="dialog"` or accessible name, so `unlockDialogMessage` finds it by its message text and its buttons are found page-wide (CUJ-07). Fix: `role="dialog"`, `aria-modal="true"` and `aria-labelledby` pointing at the heading, so the page object can scope to `getByRole('dialog', { name: 'Unlock Closed Register?' })`.
     - **Open status menu:** the dropdown (`TransactionRow.tsx`) is a plain `div` with no role or accessible name, so `statusMenu()` finds it as the parent of its "Cleared Cleared" option (`xpath=..`) (#60). Fix: `role="menu"` with an `aria-label` (e.g. "Change status"), and `role="menuitem"` on the options, so the page object can use `getByRole('menu')`.
-  - When a fix lands, the test lane updates the matching `RegisterPage` locator in its own PR.
+  - When a fix lands, a spec agent updates the matching `RegisterPage` locator in its own PR.
   - Note: a similar `aria-label` item was recorded in an untracked local BACKLOG copy on 2026-10-12 and lost. That copy was not found in either worktree or in git history, so this entry was rebuilt from the current code, not from memory.
 
 - **CI: Supabase failed to start on PR #76's first E2E attempt (port collision)** (CI-only; no legend tag applies)
@@ -115,7 +115,7 @@
 
 - **Agent safety rails: open follow-ups** (tooling; no legend tag applies)
   - Carried over from the retired end-of-day handoff note (2026-11-18) when the Evolution Brief moved into the repo (`docs/EVOLUTION_BRIEF.md`, 2026-12-02). None of them blocks step 1c.
-  - **Alex, housekeeping:** back up `C:\workspace\dcr-dev\.claude\settings.local.json` before pulling `main` into that folder (PR #74 untracked the file). Not confirmed done as of 2026-12-02.
+  - **Alex, housekeeping:** back up `C:\workspace\dcr-dev\.claude\settings.local.json` before deleting that retired folder, if anything in it is worth keeping (PR #74 untracked the file). Not confirmed done as of 2026-12-02.
   - **Unconfirmed, low risk:** `git switch` to a non-`agent/` branch and `node --version` ran without a prompt, though no allow rule matches them. Likely a built-in read-only/safe-command exemption (inferred, not proven).
   - **Untested push-rule gaps:** bundled short flags (`git push -fu ...`) and a `+refspec` after a first refspec may slip past the deny rules. Test with `git push --dry-run` before relying on the rules; never with a real push.
   - **Optional:** a PreToolUse hook that blocks Bash commands mentioning `.env` (Read deny rules don't stop a script that opens the file itself).

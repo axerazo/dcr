@@ -56,6 +56,8 @@ in CLAUDE.md ("Who builds, who checks", "PR flow"). Git and PR commands are in
 
 ## E. QA sign-off (every PR, in this order)
 
+Dependabot PRs get no bot review, so for them skip step 1.
+
 1. Read the bot review (`claude[bot]`). Fixes get pushed and are re-reviewed automatically.
 2. Manual steps, if listed (log in as `qa-manual@example.test` / `dcr-qa-manual-local`).
 3. `npm run test:e2e:flake` on the affected specs.
