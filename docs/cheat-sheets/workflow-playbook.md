@@ -8,18 +8,23 @@ in CLAUDE.md ("Who builds, who checks", "PR flow"). Git and PR commands are in
 
 ## A. One-time setup (confirm each is done)
 
-- [ ] Archive the old DCR Desktop and DCR Planning projects. Plan in the DCR project (2026-12-02).
+- [ ] Archive the old DCR Desktop and DCR Planning projects. Plan in the DCR project in Claude Duet.
 - [x] Retire `planning/PLAN.md` (the issues are the backlog) and make CLAUDE.md "Planning → issues"
       match. Done in #57; the contract is `docs/PLANNING_HANDOFF.md`.
-- [ ] Core guard is listed as Required in the "main: PR + CI required" ruleset.
-- [ ] Allow the safe commands (tests, build, lint, `git add`/`commit`, `gh issue view`) in
-      `.claude/settings.json`.
+- [x] Core guard is listed as Required in the "main: PR + CI required" ruleset, with
+      "Lint, build, test" and "E2E (Playwright)" (confirmed 2026-12-18).
+- [x] Allow the safe commands in `.claude/settings.json`: the agent allow tier covers lint, unit
+      and E2E tests, build, `git add`/`commit`, pushes to `agent/*` and draft PRs. It grows only
+      through PRs you approve (progressive autonomy).
 - [x] ~~Fix the connector's write access.~~ Not needed: Claude Code files issues with `gh`
       (decided 2026-11-06).
+- [x] Turn on Dependabot alerts and Dependabot security updates (repo Settings → Advanced
+      Security). Done 2026-12-17.
+- [x] Retire the old `dcr-dev` checkout. Your one checkout is `C:\workspace\dcr`. Done 2026-12-18.
 
 ---
 
-## B. Planning chat (Claude app → DCR project)
+## B. Planning chat (Claude Duet → DCR project)
 
 1. Open with:
    > "Planning session. Read open issues with labels, PRs merged since last session, and
@@ -56,15 +61,18 @@ in CLAUDE.md ("Who builds, who checks", "PR flow"). Git and PR commands are in
 
 ## E. QA sign-off (every PR, in this order)
 
-Dependabot PRs get no bot review, so for them skip step 1.
+Dependabot PRs: no bot review posts when Dependabot opens or rebases them, and a failed
+`claude-review` there doesn't block the merge, so skip step 1. If you press **Update branch**
+yourself, that push starts a review: read it if it posts.
 
 1. Read the bot review (`claude[bot]`). Fixes get pushed and are re-reviewed automatically.
 2. Manual steps, if listed (log in as `qa-manual@example.test` / `dcr-qa-manual-local`).
 3. `npm run test:e2e:flake` on the affected specs.
 4. Core PRs only: apply `core-change-approved` last.
 5. Check the keyword: `Refs` means you close the issue by hand after the proof.
-6. Squash and merge, then `git switch main && git pull` in `C:\workspace\dcr`. Cloud builders
-   need nothing; each starts from a fresh `main`.
+6. Squash and merge. If you use auto-merge, turn it on only after the bot review has posted, or
+   the PR can merge before the review runs. Then `git switch main && git pull` in
+   `C:\workspace\dcr`. Cloud builders need nothing; each starts from a fresh `main`.
 
 ---
 
@@ -73,6 +81,8 @@ Dependabot PRs get no bot review, so for them skip step 1.
 - [ ] 3 or more ready dev issues?
 - [ ] Any PR waiting on you?
 - [ ] Any labels that don't match the last comment?
+- [ ] Mondays: any Dependabot PRs (`maintenance`)? Merge the green ones one at a time, pressing
+      **Update branch** and waiting for green before each one.
 
 ---
 
