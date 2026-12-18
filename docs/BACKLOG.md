@@ -127,6 +127,11 @@
   - Decide before building: which failures count (network down, session expired, permission or RLS refusal, validation); what the user sees (inline message, banner, toast) and whether it needs a click; whether the screen rolls back to the last saved state or keeps the edit for a retry; and whether a failed write to a closed month still writes an audit entry.
   - Once decided: a SPEC line (§16 UI or §17 Validation), then the code. The handlers live in `RegisterView.tsx`, which is on the core path list, so the fix goes through the Core guard. E2E would fake the failure with `page.route()`, so check it against the 12-CUJ cap before adding a journey for it.
 
+- **SPEC drift: the Confirmation # column (#63) isn't in the SPEC yet** (plan, needs-decision)
+  - #63 adds a Confirmation # column after Sched. Date (column K). SPEC §6's Transaction Row table stops at J, and its Notes row still says notes hold confirmation numbers. The Sched. Date field section gives the new-row tab order as Notes → Sched. Date → Save, with Tab or Enter on Sched. Date submitting the row.
+  - #63 keeps that order: in the add row, Tab on Sched. Date still saves, and Confirmation # is reached by click or Shift+Tab. In the edit row, Tab moves from Sched. Date on to Confirmation #, and autosave still runs on blur. The Notes placeholder still reads "Notes / Confirmation number..." because the E2E page object finds the field by that name.
+  - Decide: should Tab on Sched. Date move to Confirmation # in the add row (SPEC and add-row change), and should the Notes placeholder drop "Confirmation number" (E2E page object change)? Then add column K to SPEC §6.
+
 ## **Decisions**
 
 - **Builder and checker agents replace the two fixed lanes** (decided by Alex, 2026-12-17)

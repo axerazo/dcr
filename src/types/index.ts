@@ -85,6 +85,10 @@ export interface DbTransaction {
   // balance is NOT in the database — computed at app layer
   notes: string | null
   scheduled_date: string | null   // ISO date; parsed from notes
+  // #63: payment confirmation number, free text, independent of scheduled_date.
+  // Optional in the type only: every row from the database carries it (migration 007),
+  // but hand-built test rows, including the golden master (a core path), don't.
+  confirmation_number?: string | null
   created_at: string
   updated_at: string
 }

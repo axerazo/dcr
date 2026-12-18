@@ -48,6 +48,7 @@ interface EditState {
   credit: string
   notes: string
   scheduled_date: string  // '' when null; stored as YYYY-MM-DD
+  confirmation_number: string  // '' when null (#63)
 }
 
 function toEditState(tx: Transaction): EditState {
@@ -59,6 +60,7 @@ function toEditState(tx: Transaction): EditState {
     credit: tx.credit != null ? String(tx.credit) : '',
     notes: tx.notes ?? '',
     scheduled_date: tx.scheduled_date ?? '',
+    confirmation_number: tx.confirmation_number ?? '',
   }
 }
 
@@ -155,6 +157,7 @@ export function TransactionRow({ transaction: tx, rowIndex, isLocked, accountId,
         credit: credit ?? null,
         notes: state.notes.trim() || null,
         scheduled_date: state.scheduled_date || null,
+        confirmation_number: state.confirmation_number.trim() || null,
       })
 
       if (willAutoReset) {
@@ -476,6 +479,26 @@ export function TransactionRow({ transaction: tx, rowIndex, isLocked, accountId,
         )}
       </td>
 
+      {/* Confirmation # — Column K (#63). Independent of Sched. Date and status. */}
+      <td className="px-3 py-2 w-36">
+        {editing ? (
+          <input
+            type="text"
+            value={display.confirmation_number}
+            onChange={(e) => setEditing({ ...editing, confirmation_number: e.target.value })}
+            onBlur={handleBlur}
+            onFocus={handleFocus}
+            aria-label="Confirmation #"
+            className="w-full bg-transparent border-b border-blue-400 outline-hidden text-xs"
+            placeholder="Confirmation #"
+          />
+        ) : (
+          <span className="text-xs tabular-nums text-slate-500 truncate block">
+            {tx.confirmation_number ?? ''}
+          </span>
+        )}
+      </td>
+
       {/* Inline error overlay */}
       {debitCreditError && editing && (
         <td colSpan={10} className="px-2 py-1 text-xs text-red-600 bg-red-50">
@@ -519,12 +542,13 @@ interface NewTransactionRowProps {
     check_number?: number | null
     notes?: string | null
     scheduled_date?: string | null
+    confirmation_number?: string | null
     status?: TransactionStatus
   }) => void
 }
 
 function blankDraft(): EditState {
-  return { check_number: '', date: todayIso(), description: '', debit: '', credit: '', notes: '', scheduled_date: '' }
+  return { check_number: '', date: todayIso(), description: '', debit: '', credit: '', notes: '', scheduled_date: '', confirmation_number: '' }
 }
 
 export function NewTransactionRow({
@@ -576,7 +600,8 @@ export function NewTransactionRow({
       !draft.description.trim() &&
       !draft.debit &&
       !draft.credit &&
-      !draft.notes.trim()
+      !draft.notes.trim() &&
+      !draft.confirmation_number.trim()
     )
   }
 
@@ -623,6 +648,7 @@ export function NewTransactionRow({
       check_number: draft.check_number ? parseInt(draft.check_number, 10) : null,
       notes: (notesVal ?? '').trim() || null,
       scheduled_date: draft.scheduled_date || null,
+      confirmation_number: draft.confirmation_number.trim() || null,
       status: draftStatus,
     })
     invalidateSuggestionCache(accountId)
@@ -877,6 +903,28 @@ export function NewTransactionRow({
             }
           }}
           className={`${base} border-slate-200`}
+        />
+      </td>
+
+      {/* Confirmation # (#63) — Tab/Enter saves. Reached by click or Shift+Tab: Tab on
+          Sched. Date still submits the row (SPEC tab order). */}
+      <td className="px-2 py-1.5 w-32">
+        <input
+          type="text"
+          value={draft.confirmation_number}
+          onChange={(e) => setDraft((d) => ({ ...d, confirmation_number: e.target.value }))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+              e.preventDefault()
+              handleSubmit()
+            } else if (e.key === 'Escape') {
+              e.preventDefault()
+              handleEscape()
+            }
+          }}
+          aria-label="Confirmation #"
+          className={`${base} border-slate-200`}
+          placeholder="Confirmation #"
         />
       </td>
 
