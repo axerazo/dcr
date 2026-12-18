@@ -1,15 +1,18 @@
 // ============================================================
 // Month roll-over decisions — SPEC §2, §11
 //
-// Pure predicates for the monthly roll-over: what a newly auto-created
-// register opens with, when next month's opening is silently carried
-// forward, and when the opening-balance mismatch prompt is shown.
-// RegisterView owns the effects, refs and mutations; it only asks these
-// functions what to do. CORE (CLAUDE.md Hard rule 1).
+// Pure predicates for the monthly roll-over and the month-status lifecycle:
+// what a newly auto-created register opens with, when next month's opening
+// is silently carried forward, when the opening-balance mismatch prompt is
+// shown, how Close & Archive, unlock and re-lock change a month's status,
+// and which roll-over prompts and notes apply. RegisterView owns the
+// effects, refs and mutations; it only asks these functions what to do
+// (#40, #64). CORE (CLAUDE.md Hard rule 1).
 // ============================================================
 
 import { computeClosingBalance, currencyEq } from './balance'
-import type { DbRegister, DbTransaction } from '@/types'
+import { allTransactionsCleared } from './monthStatus'
+import type { DbRegister, DbTransaction, MonthStatus } from '@/types'
 
 type RegisterStatus = Pick<DbRegister, 'month_status'>
 
@@ -166,4 +169,255 @@ export function relockCarryForward(
   }
 
   return { updates, stoppedAtManual: null }
+}
+
+// ── Auto-create (SPEC §11 auto-carry; #64) ──────────────────────────────────
+
+export interface AutoCreateInput {
+  /** This month's register query is still loading. */
+  regLoading: boolean
+  /** This month's register, if it exists. */
+  register: object | null | undefined
+  /** The most-recent-prior-register query is still loading. */
+  carrySourceLoading: boolean
+  /** The most recent register before this month (gaps allowed), if any. */
+  carrySource: object | null | undefined
+  /** The carry source's transactions are still loading. */
+  carryTxLoading: boolean
+}
+
+/**
+ * Should a missing register be created now, seeded from the carry source?
+ * Only once everything has loaded, when this month has no register and a
+ * prior register exists. With no prior register the Initialize form is shown
+ * instead (first-ever register or backfill).
+ */
+export function shouldAutoCreateRegister({
+  regLoading,
+  register,
+  carrySourceLoading,
+  carrySource,
+  carryTxLoading,
+}: AutoCreateInput): boolean {
+  if (regLoading || register) return false
+  if (carrySourceLoading || !carrySource || carryTxLoading) return false
+  return true
+}
+
+/**
+ * While this month has no register: does auto-carry apply (show "Preparing…"
+ * while the register is created) rather than the Initialize form? True while
+ * the carry source is still loading, so the form never flashes up.
+ */
+export function autoCarryApplies(
+  carrySourceLoading: boolean,
+  carrySource: object | null | undefined,
+): boolean {
+  return carrySourceLoading || carrySource != null
+}
+
+// ── Mismatch prompt (SPEC §11; #64) ─────────────────────────────────────────
+
+/**
+ * Should a dismissed mismatch prompt re-arm? Yes once this month's closing
+ * balance has moved away (outside currencyEq) from the balance it was
+ * dismissed at.
+ */
+export function shouldRearmMismatchPrompt(
+  dismissedForBalance: number | null,
+  closingBalance: number | null,
+): boolean {
+  return (
+    closingBalance != null &&
+    dismissedForBalance !== null &&
+    !currencyEq(dismissedForBalance, closingBalance)
+  )
+}
+
+/**
+ * Is "Use this month's closing balance" in the mismatch prompt blocked?
+ * Yes when next month is archived: its opening is part of a committed record,
+ * so the prompt shows an inline message instead of updating it.
+ */
+export function mismatchUpdateBlocked(
+  nextMonthReg: RegisterStatus | null | undefined,
+): boolean {
+  return isArchived(nextMonthReg)
+}
+
+// ── Close & Archive (SPEC §11, §12; #64) ────────────────────────────────────
+
+/**
+ * Is the ready-to-close prompt shown? Only in ready_to_close, until the user
+ * dismisses it, and never for a month that was hard closed before (those use
+ * Re-lock instead of Close & Archive).
+ */
+export function shouldShowClosePrompt(
+  register: Pick<DbRegister, 'month_status' | 'last_closed_type'>,
+  dismissed: boolean,
+): boolean {
+  return (
+    register.month_status === 'ready_to_close' &&
+    !dismissed &&
+    register.last_closed_type !== 'hard'
+  )
+}
+
+/**
+ * Happy close: closing needs no decision about next month's opening. True
+ * when there is no next month, next month is archived (its opening can't
+ * change), the balances already match, or the user chose "Keep" with a reason.
+ * Current behavior, kept on purpose: a closing balance still loading (null)
+ * is compared as 0.
+ */
+export function isHappyClose({
+  nextMonthReg,
+  closingBalance,
+  keepAcknowledged,
+}: {
+  nextMonthReg: Pick<DbRegister, 'opening_balance' | 'month_status'> | null | undefined
+  closingBalance: number | null
+  keepAcknowledged: boolean
+}): boolean {
+  return (
+    nextMonthReg == null ||
+    isArchived(nextMonthReg) ||
+    currencyEq(closingBalance ?? 0, nextMonthReg.opening_balance) ||
+    keepAcknowledged
+  )
+}
+
+/**
+ * Does Close & Archive write this month's closing balance into next month's
+ * opening? Only on the "use closing" path, when next month exists and is not
+ * locked. Current behavior, kept on purpose: the check is next month's
+ * is_locked, not its archive status.
+ */
+export function closeUpdatesNextOpening(
+  useClosing: boolean,
+  nextMonthReg: Pick<DbRegister, 'is_locked'> | null | undefined,
+): boolean {
+  return useClosing && nextMonthReg != null && !nextMonthReg.is_locked
+}
+
+/**
+ * Should `month` be promoted from soft_closed to hard_closed? Yes when it is
+ * soft_closed and the month after it is archived (SPEC §11: soft_closed →
+ * hard_closed once the next month closes). One rule, used three ways:
+ * - Close & Archive, prior month: (priorMonth, the month just soft closed);
+ * - Close & Archive, this month: (the month just soft closed, nextMonth);
+ * - the stale soft_closed correction on load: (this month, nextMonth).
+ */
+export function shouldPromoteToHardClosed(
+  month: RegisterStatus | null | undefined,
+  nextMonth: RegisterStatus | null | undefined,
+): boolean {
+  return month?.month_status === 'soft_closed' && isArchived(nextMonth)
+}
+
+// ── Month status lifecycle (SPEC §11; #64) ──────────────────────────────────
+
+/**
+ * The automatic open ↔ ready_to_close move for this month, or null for none.
+ * Only for a month that is open or ready_to_close and was never hard closed
+ * (previously hard-closed months use Re-lock, so they never enter
+ * ready_to_close). ready_to_close once every non-void row is cleared (and at
+ * least one exists); back to open as soon as one isn't.
+ */
+export function readyToCloseTransition(
+  register: Pick<DbRegister, 'month_status' | 'last_closed_type'> | null | undefined,
+  transactions: DbTransaction[],
+): MonthStatus | null {
+  if (!register) return null
+  if (register.last_closed_type === 'hard') return null
+  if (isArchived(register)) return null
+
+  const cleared = allTransactionsCleared(transactions)
+  if (cleared && register.month_status === 'open') return 'ready_to_close'
+  if (!cleared && register.month_status === 'ready_to_close') return 'open'
+  return null
+}
+
+/**
+ * Corrupt state: an archived month must not have uncleared (non-void,
+ * non-cleared) rows. When it does, the view reopens and unlocks it and shows
+ * a warning.
+ */
+export function isCorruptArchived(
+  register: RegisterStatus | null | undefined,
+  unclearedCount: number,
+): boolean {
+  return isArchived(register) && unclearedCount > 0
+}
+
+/**
+ * Is this a previously hard-closed month unlocked for editing (the Relock bar
+ * is up)?
+ */
+export function isEditingClosedRegister(
+  register: Pick<DbRegister, 'month_status' | 'is_locked' | 'last_closed_type'> | null | undefined,
+): boolean {
+  return (
+    register?.month_status === 'open' &&
+    register.is_locked === false &&
+    register.last_closed_type === 'hard'
+  )
+}
+
+/** The status an unlock sets: archived months return to open; others keep theirs (null). */
+export function statusAfterUnlock(register: RegisterStatus): MonthStatus | null {
+  return isArchived(register) ? 'open' : null
+}
+
+/** Re-lock is refused while any non-void row in the month is uncleared. */
+export function relockBlocked(unclearedCount: number): boolean {
+  return unclearedCount > 0
+}
+
+/**
+ * The status a re-lock sets: a month closed before returns to soft_closed
+ * (shouldPromoteToHardClosed then promotes it if next month is archived);
+ * any other month keeps its status (null).
+ */
+export function statusAfterRelock(
+  register: Pick<DbRegister, 'last_closed_type'>,
+): MonthStatus | null {
+  return register.last_closed_type !== null ? 'soft_closed' : null
+}
+
+// ── Roll-over notes (SPEC §11; #64) ─────────────────────────────────────────
+
+/**
+ * Is the auto-carry note shown ("next month's opening auto-carries … N
+ * transactions still pending")? While this month is open or ready_to_close,
+ * has pending rows, and next month exists.
+ */
+export function shouldShowAutoCarryNote(
+  register: RegisterStatus,
+  pendingCount: number,
+  nextMonthReg: object | null | undefined,
+): boolean {
+  return (
+    (register.month_status === 'open' || register.month_status === 'ready_to_close') &&
+    pendingCount > 0 &&
+    nextMonthReg != null
+  )
+}
+
+/**
+ * Is the re-lock carry note shown ("changes … will carry into next month's
+ * opening when you re-lock")? Only while this month is unlocked for editing,
+ * next month is archived (so live carry-forward is blocked), and next month's
+ * opening isn't hand-entered (the re-lock cascade never changes that one).
+ */
+export function shouldShowRelockCarryNote(
+  register: Pick<DbRegister, 'month_status' | 'is_locked' | 'last_closed_type'> | null | undefined,
+  nextMonthReg: Pick<DbRegister, 'month_status' | 'is_manual_opening'> | null | undefined,
+): boolean {
+  return (
+    isEditingClosedRegister(register) &&
+    isArchived(nextMonthReg) &&
+    nextMonthReg != null &&
+    !nextMonthReg.is_manual_opening
+  )
 }
