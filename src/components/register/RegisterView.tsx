@@ -84,9 +84,15 @@ export function RegisterView({ account }: RegisterViewProps) {
   // AI Reconciliation session — SPEC §13 §14
   const [isReconciling, setIsReconciling] = useState(false)
   const [reconcileError, setReconcileError] = useState<string | null>(null)
-  // A failed transaction edit, add or void (#119): shown until dismissed, the next
-  // successful save, or a move to another month. Before #119 these failed silently.
-  const [saveError, setSaveError] = useState<string | null>(null)
+  // A failed transaction edit, add or void (#119): shown until dismissed, a later
+  // successful save of the same transaction (or of a new one, for a failed add), or a
+  // move to another month. Before #119 these failed silently. `key` is the
+  // transaction id, or 'add' for the new-transaction row.
+  const [saveError, setSaveError] = useState<{ key: string; message: string } | null>(null)
+  const clearSaveError = useCallback(
+    (key: string) => setSaveError((e) => (e?.key === key ? null : e)),
+    [],
+  )
   const [reconciliationResult, setReconciliationResult] = useState<ReconciliationResult | null>(null)
   const [showReconciliationPanel, setShowReconciliationPanel] = useState(false)
   // Inline message shown inside the mismatch prompt when the update is blocked
@@ -787,13 +793,13 @@ export function RegisterView({ account }: RegisterViewProps) {
         })
       } catch (err) {
         // Nothing to audit; tell the user instead of failing silently (#119).
-        setSaveError(describeSaveError('edit', err, tx.description))
+        setSaveError({ key: id, message: describeSaveError('edit', err, tx.description) })
         return
       }
-      setSaveError(null)
+      clearSaveError(id)
       await auditTransactionSave(tx, updated)
     },
-    [register, transactions, updateTransaction, auditTransactionSave],
+    [register, transactions, updateTransaction, auditTransactionSave, clearSaveError],
   )
 
   const handleVoid = useCallback(
@@ -811,23 +817,28 @@ export function RegisterView({ account }: RegisterViewProps) {
       try {
         voided = await deleteTransaction.mutateAsync({ id, register_id: register.id })
       } catch (err) {
-        setSaveError(describeSaveError('void', err, tx.description))
+        setSaveError({ key: id, message: describeSaveError('void', err, tx.description) })
         return
       }
-      setSaveError(null)
+      clearSaveError(id)
       await auditTransactionSave(tx, voided)
     },
-    [register, transactions, deleteTransaction, auditTransactionSave],
+    [register, transactions, deleteTransaction, auditTransactionSave, clearSaveError],
   )
 
   const handleCreate = useCallback(
-    (payload: Parameters<typeof addTransaction.mutate>[0]) => {
-      addTransaction.mutate(payload, {
-        onSuccess: () => setSaveError(null),
-        onError: (err) => setSaveError(describeSaveError('add', err, payload.description)),
-      })
+    async (payload: Parameters<typeof addTransaction.mutate>[0]) => {
+      // mutateAsync, not mutate with per-call callbacks: TanStack only runs those for the
+      // latest call, so a failed add followed quickly by another could lose its message.
+      try {
+        await addTransaction.mutateAsync(payload)
+      } catch (err) {
+        setSaveError({ key: 'add', message: describeSaveError('add', err, payload.description) })
+        return
+      }
+      clearSaveError('add')
     },
-    [addTransaction],
+    [addTransaction, clearSaveError],
   )
 
   const handleOpeningBalanceChange = useCallback(
@@ -1031,15 +1042,13 @@ export function RegisterView({ account }: RegisterViewProps) {
         </div>
       )}
 
-      {/* Re-lock success (SPEC §12 step 9) — takes the lock bar's place briefly, then the
-          locked bar returns on its own. */}
       {/* Failed transaction save (#119) */}
       {saveError && (
         <div
           role="alert"
           className="px-4 py-2 bg-red-50 border-b border-red-300 flex items-center gap-3"
         >
-          <span className="text-sm text-red-700">⚠️ {saveError}</span>
+          <span className="text-sm text-red-700">⚠️ {saveError.message}</span>
           <button
             type="button"
             onClick={() => setSaveError(null)}
@@ -1050,6 +1059,8 @@ export function RegisterView({ account }: RegisterViewProps) {
         </div>
       )}
 
+      {/* Re-lock success (SPEC §12 step 9) — takes the lock bar's place briefly, then the
+          locked bar returns on its own. */}
       {relockCascadeError && relockCascadeError.registerId === register.id && (
         <div
           role="alert"
