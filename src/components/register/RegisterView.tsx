@@ -6,21 +6,37 @@
 // carries the closing balance forward on every transaction change.
 // Carry-forward rule = computeClosingBalance (last amount-bearing
 // non-void row, status-blind) — SPEC §9 Formulas C/E, settled
-// against the Excel oracle 2026-07. The roll-over decisions live in
-// src/lib/rollover.ts; this component owns the effects and mutations.
+// against the Excel oracle 2026-07. The roll-over and month-status
+// decisions live in src/lib/rollover.ts (#40, #64); this component owns
+// the effects, mutations and rendering only.
 // ============================================================
 
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useRegister, useCreateRegister, useUpdateRegister, useMostRecentRegisterBefore } from '@/hooks/useRegister'
 import { useTransactions, useAddTransaction, useUpdateTransaction, useUpdateTransactionStatus, useDeleteTransaction } from '@/hooks/useTransactions'
-import { computeBalanceSummary, computeClosingBalance, formatCurrency, currencyEq } from '@/lib/balance'
-import { pendingTransactionCount, allTransactionsCleared } from '@/lib/monthStatus'
+import { computeBalanceSummary, computeClosingBalance, formatCurrency } from '@/lib/balance'
+import { pendingTransactionCount } from '@/lib/monthStatus'
 import {
-  isArchived,
   autoCreateOpeningBalance,
   shouldAutoUpdateNextOpening,
   shouldShowMismatchPrompt,
   relockCarryForward,
+  shouldAutoCreateRegister,
+  autoCarryApplies as autoCarryAppliesFor,
+  shouldRearmMismatchPrompt,
+  mismatchUpdateBlocked,
+  shouldShowClosePrompt,
+  isHappyClose as isHappyCloseFor,
+  closeUpdatesNextOpening,
+  shouldPromoteToHardClosed,
+  readyToCloseTransition,
+  isCorruptArchived,
+  isEditingClosedRegister as isEditingClosedRegisterFor,
+  statusAfterUnlock,
+  relockBlocked,
+  statusAfterRelock,
+  shouldShowAutoCarryNote,
+  shouldShowRelockCarryNote,
   type RelockCarryForward,
 } from '@/lib/rollover'
 import { fetchCarryForwardMonths } from '@/hooks/relockCarryForwardData'
@@ -151,18 +167,12 @@ export function RegisterView({ account }: RegisterViewProps) {
     (tx) => tx.status !== 'void' && tx.status !== 'cleared',
   ).length
 
-  // Derived from DB data — no local state needed. Survives navigation because it
-  // recomputes from fresh nextMonthReg on every mount.
-  const nextMonthIsArchived = isArchived(nextMonthReg)
-
-  // Is the close prompt in "happy path" (balances already match, no next month, next
-  // month is archived so its opening cannot be changed, or user explicitly acknowledged
-  // the discrepancy by choosing "Keep opening balance")?
-  const isHappyClose =
-    nextMonthReg == null ||
-    nextMonthIsArchived ||
-    currencyEq(closingBalance ?? 0, nextMonthReg.opening_balance) ||
-    closeKeepAcknowledged
+  // Is the close prompt in "happy path"? Decision: isHappyClose (rollover.ts).
+  const isHappyClose = isHappyCloseFor({
+    nextMonthReg,
+    closingBalance,
+    keepAcknowledged: closeKeepAcknowledged,
+  })
 
   // Mismatch prompt — fully computed, no state (decision: shouldShowMismatchPrompt).
   // Must be declared here (before any early returns) to satisfy Rules of Hooks.
@@ -180,12 +190,9 @@ export function RegisterView({ account }: RegisterViewProps) {
 
   // Reset dismissal ref when closingBalance moves to a new value so the
   // mismatch prompt re-arms for the new balance.
+  // Decision: shouldRearmMismatchPrompt.
   useEffect(() => {
-    if (
-      closingBalance != null &&
-      dismissedForBalanceRef.current !== null &&
-      !currencyEq(dismissedForBalanceRef.current, closingBalance)
-    ) {
+    if (shouldRearmMismatchPrompt(dismissedForBalanceRef.current, closingBalance)) {
       dismissedForBalanceRef.current = null
     }
   }, [closingBalance])
@@ -222,9 +229,13 @@ export function RegisterView({ account }: RegisterViewProps) {
   // effect above keeps its opening live until the source month archives.
   // The Initialize modal now appears ONLY when no prior register exists
   // (first-ever register or backfill before the first month).
+  // Decision: shouldAutoCreateRegister.
   useEffect(() => {
-    if (regLoading || register) return
-    if (carrySourceLoading || !carrySource || carryTxLoading) return
+    if (
+      !shouldAutoCreateRegister({ regLoading, register, carrySourceLoading, carrySource, carryTxLoading })
+    ) return
+    // Narrowing for TS — shouldAutoCreateRegister already returned false without one.
+    if (!carrySource) return
     const key = `${account.id}:${activeYear}-${activeMonth}`
     if (autoCreateKeyRef.current === key) return
     autoCreateKeyRef.current = key
@@ -251,18 +262,12 @@ export function RegisterView({ account }: RegisterViewProps) {
   // Only applies to 'open' and 'ready_to_close' states, and only for months that
   // have never been formally closed before. Previously-closed months use Re-lock
   // instead of Close & Archive, so they must never enter ready_to_close.
+  // Decision: readyToCloseTransition.
   useEffect(() => {
     if (!register) return
-    if (register.last_closed_type === 'hard') return
-    const status = register.month_status
-    if (status === 'soft_closed' || status === 'hard_closed') return
-
-    const cleared = allTransactionsCleared(transactions)
-
-    if (cleared && status === 'open') {
-      updateRegister.mutate({ id: register.id, month_status: 'ready_to_close' })
-    } else if (!cleared && status === 'ready_to_close') {
-      updateRegister.mutate({ id: register.id, month_status: 'open' })
+    const nextStatus = readyToCloseTransition(register, transactions)
+    if (nextStatus) {
+      updateRegister.mutate({ id: register.id, month_status: nextStatus })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transactions, register?.month_status, register?.id, register?.last_closed_type])
@@ -302,12 +307,10 @@ export function RegisterView({ account }: RegisterViewProps) {
   // An archived month (soft/hard closed) must not have uncleared transactions.
   // If found, auto-correct: revert to 'open' and unlock so the user can resolve.
   // Shows a warning banner after correction.
+  // Decision: isCorruptArchived.
   useEffect(() => {
     if (!register) return
-    const isArchived =
-      register.month_status === 'soft_closed' || register.month_status === 'hard_closed'
-    if (!isArchived) return
-    if (unclearedCount === 0) return
+    if (!isCorruptArchived(register, unclearedCount)) return
     // Corrupt state detected — auto-correct
     setWasCorrupted(true)
     updateRegister.mutate({ id: register.id, month_status: 'open', is_locked: false })
@@ -318,13 +321,10 @@ export function RegisterView({ account }: RegisterViewProps) {
   // A soft_closed month whose next month is already soft/hard closed should be
   // hard_closed. This can happen if a month was re-closed after being unlocked
   // while its forward month had already been archived. Corrects on mount/data change.
+  // Decision: shouldPromoteToHardClosed.
   useEffect(() => {
     if (!register || !user) return
-    if (register.month_status !== 'soft_closed') return
-    if (
-      nextMonthReg?.month_status !== 'soft_closed' &&
-      nextMonthReg?.month_status !== 'hard_closed'
-    ) return
+    if (!shouldPromoteToHardClosed(register, nextMonthReg)) return
 
     updateRegister.mutate({ id: register.id, month_status: 'hard_closed', last_closed_type: 'hard' })
     writeAuditEntry({
@@ -346,17 +346,15 @@ export function RegisterView({ account }: RegisterViewProps) {
   const isHardClosed = register?.month_status === 'hard_closed'
   const showRelockSuccess = relockSuccess !== null && relockSuccess.registerId === register?.id
   // A previously hard-closed month unlocked for editing: the Relock bar is up.
-  const isEditingClosedRegister =
-    register?.month_status === 'open' &&
-    register.is_locked === false &&
-    register.last_closed_type === 'hard'
+  const isEditingClosedRegister = isEditingClosedRegisterFor(register)
 
   // --- Close & Archive ---
   async function doSoftClose(updateNextMonthOpening: boolean) {
     if (!register || !user || closingBalance == null) return
     setIsClosing(true)
     try {
-      if (updateNextMonthOpening && nextMonthReg && !nextMonthReg.is_locked) {
+      // Decision: closeUpdatesNextOpening.
+      if (closeUpdatesNextOpening(updateNextMonthOpening, nextMonthReg) && nextMonthReg) {
         await updateRegister.mutateAsync({
           id: nextMonthReg.id,
           opening_balance: closingBalance,
@@ -384,7 +382,8 @@ export function RegisterView({ account }: RegisterViewProps) {
 
       // Direction A: hard-close the prior month if it's also soft_closed
       // (prior month's "next" is now this newly soft_closed month)
-      if (priorMonthReg?.month_status === 'soft_closed') {
+      // Decision: shouldPromoteToHardClosed(prior month, the month just soft closed).
+      if (shouldPromoteToHardClosed(priorMonthReg, { month_status: 'soft_closed' }) && priorMonthReg) {
         await updateRegister.mutateAsync({
           id: priorMonthReg.id,
           month_status: 'hard_closed',
@@ -404,10 +403,8 @@ export function RegisterView({ account }: RegisterViewProps) {
       // Direction B: hard-close THIS month immediately if its next month is already
       // soft/hard closed (covers re-close-after-unlock scenarios where the forward
       // month was archived while this month was open for editing).
-      if (
-        nextMonthReg?.month_status === 'soft_closed' ||
-        nextMonthReg?.month_status === 'hard_closed'
-      ) {
+      // Decision: shouldPromoteToHardClosed(the month just soft closed, next month).
+      if (shouldPromoteToHardClosed({ month_status: 'soft_closed' }, nextMonthReg)) {
         await updateRegister.mutateAsync({
           id: register.id,
           month_status: 'hard_closed',
@@ -433,10 +430,8 @@ export function RegisterView({ account }: RegisterViewProps) {
     if (!nextMonthReg || !user || closingBalance == null) return
 
     // Block update if next month is archived — show inline message, keep prompt open.
-    if (
-      nextMonthReg.month_status === 'soft_closed' ||
-      nextMonthReg.month_status === 'hard_closed'
-    ) {
+    // Decision: mismatchUpdateBlocked.
+    if (mismatchUpdateBlocked(nextMonthReg)) {
       setMismatchArchivedBlocked(true)
       return
     }
@@ -531,12 +526,12 @@ export function RegisterView({ account }: RegisterViewProps) {
   async function handleUnlockConfirm() {
     if (!register || !user) return
     setShowUnlockDialog(false)
-    const isArchived =
-      register.month_status === 'hard_closed' || register.month_status === 'soft_closed'
+    // Decision: statusAfterUnlock.
+    const unlockStatus = statusAfterUnlock(register)
     await updateRegister.mutateAsync({
       id: register.id,
       is_locked: false,
-      ...(isArchived ? { month_status: 'open' } : {}),
+      ...(unlockStatus ? { month_status: unlockStatus } : {}),
     })
     await writeAuditEntry({
       user_id: user.id,
@@ -553,7 +548,8 @@ export function RegisterView({ account }: RegisterViewProps) {
   // Validates that all non-void transactions are cleared before allowing re-lock.
   async function handleRelock() {
     if (!register || !user) return
-    if (unclearedCount > 0) {
+    // Decision: relockBlocked.
+    if (relockBlocked(unclearedCount)) {
       setRelockError(
         'Cannot re-lock while uncleared transactions exist. Please clear or void all transactions before re-locking.',
       )
@@ -579,10 +575,12 @@ export function RegisterView({ account }: RegisterViewProps) {
     removeUnlockedRegister(register.id)
     // Previously-closed months return to soft_closed; the stale soft_closed correction
     // effect will immediately promote to hard_closed if the next month is already archived.
+    // Decision: statusAfterRelock.
+    const relockStatus = statusAfterRelock(register)
     await updateRegister.mutateAsync({
       id: register.id,
       is_locked: true,
-      ...(register.last_closed_type !== null ? { month_status: 'soft_closed' } : {}),
+      ...(relockStatus ? { month_status: relockStatus } : {}),
     })
     await writeAuditEntry({
       user_id: user.id,
@@ -890,7 +888,8 @@ export function RegisterView({ account }: RegisterViewProps) {
     // effect above is creating this month right now, so show a transient
     // state instead of the Initialize form. The form appears only when there
     // is genuinely nothing to carry from (first-ever register / backfill).
-    const autoCarryApplies = carrySourceLoading || carrySource != null
+    // Decision: autoCarryApplies.
+    const autoCarryApplies = autoCarryAppliesFor(carrySourceLoading, carrySource)
     return (
       <div className="flex flex-col h-full">
         <div className="bg-slate-900 text-white px-4 py-3 border-b border-slate-700">
@@ -927,10 +926,8 @@ export function RegisterView({ account }: RegisterViewProps) {
   const nextMonthLabel =
     nm.month === 1 ? `${MONTH_NAMES[0]} ${nm.year}` : MONTH_NAMES[nm.month - 1]
 
-  const showClosePrompt =
-    register.month_status === 'ready_to_close' &&
-    !closePromptDismissed &&
-    register.last_closed_type !== 'hard'
+  // Decision: shouldShowClosePrompt.
+  const showClosePrompt = shouldShowClosePrompt(register, closePromptDismissed)
 
   return (
     <div className="flex flex-col h-full">
@@ -947,9 +944,7 @@ export function RegisterView({ account }: RegisterViewProps) {
       />
 
       {/* Informational carry-forward line — visible while open/ready with pending txns */}
-      {(register.month_status === 'open' || register.month_status === 'ready_to_close') &&
-        pendingCount > 0 &&
-        nextMonthReg && (
+      {shouldShowAutoCarryNote(register, pendingCount, nextMonthReg) && (
           <div className="px-4 py-1.5 bg-slate-800 border-b border-slate-700 text-xs text-slate-400">
             {nextMonthLabel}'s opening balance auto-carries {MONTH_NAMES[activeMonth - 1]}'s
             closing balance and updates live until {MONTH_NAMES[activeMonth - 1]} is archived.{' '}
@@ -964,7 +959,7 @@ export function RegisterView({ account }: RegisterViewProps) {
           Shown only while this month is unlocked for editing (the Relock bar is up) and
           next month's opening isn't hand-entered, the only case where the note is true.
           Derived from data so it survives navigation. */}
-      {isEditingClosedRegister && nextMonthIsArchived && nextMonthReg && !nextMonthReg.is_manual_opening && (
+      {shouldShowRelockCarryNote(register, nextMonthReg) && (
         <div className="px-4 py-2 bg-amber-50 border-b border-amber-300 text-sm text-amber-800">
           ⚠️ Changes to {MONTH_NAMES[activeMonth - 1]}'s closing balance will carry into{' '}
           {nextMonthLabel}'s opening when you re-lock {MONTH_NAMES[activeMonth - 1]}.
