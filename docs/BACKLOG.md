@@ -105,7 +105,7 @@
     - **Row status button:** its accessible name is its icon glyph. A recorded row's button is named `○` (`TransactionRow.tsx`), because the `title` ("Status: … — click to change") doesn't count as the name when there is text content. Menu options read as e.g. "Cleared Cleared" (icon plus label). Fix: `aria-label` on the button (e.g. "Status: recorded"), and hide the decorative icon from the options (`aria-hidden`).
     - **Unlock confirmation dialog:** the "Unlock Closed Register?" modal (`RegisterView.tsx`) is a plain `div` with no `role="dialog"` or accessible name, so `unlockDialogMessage` finds it by its message text and its buttons are found page-wide (CUJ-07). Fix: `role="dialog"`, `aria-modal="true"` and `aria-labelledby` pointing at the heading, so the page object can scope to `getByRole('dialog', { name: 'Unlock Closed Register?' })`.
     - **Open status menu:** the dropdown (`TransactionRow.tsx`) is a plain `div` with no role or accessible name, so `statusMenu()` finds it as the parent of its "Cleared Cleared" option (`xpath=..`) (#60). Fix: `role="menu"` with an `aria-label` (e.g. "Change status"), and `role="menuitem"` on the options, so the page object can use `getByRole('menu')`.
-  - When a fix lands, the test lane updates the matching `RegisterPage` locator in its own PR.
+  - When a fix lands, a spec agent updates the matching `RegisterPage` locator in its own PR.
   - Note: a similar `aria-label` item was recorded in an untracked local BACKLOG copy on 2026-10-12 and lost. That copy was not found in either worktree or in git history, so this entry was rebuilt from the current code, not from memory.
 
 - **CI: Supabase failed to start on PR #76's first E2E attempt (port collision)** (CI-only; no legend tag applies)
@@ -115,7 +115,7 @@
 
 - **Agent safety rails: open follow-ups** (tooling; no legend tag applies)
   - Carried over from the retired end-of-day handoff note (2026-11-18) when the Evolution Brief moved into the repo (`docs/EVOLUTION_BRIEF.md`, 2026-12-02). None of them blocks step 1c.
-  - **Alex, housekeeping:** back up `C:\workspace\dcr-dev\.claude\settings.local.json` before pulling `main` into that folder (PR #74 untracked the file). Not confirmed done as of 2026-12-02.
+  - **Alex, housekeeping:** back up `C:\workspace\dcr-dev\.claude\settings.local.json` before deleting that retired folder, if anything in it is worth keeping (PR #74 untracked the file). Not confirmed done as of 2026-12-02.
   - **Unconfirmed, low risk:** `git switch` to a non-`agent/` branch and `node --version` ran without a prompt, though no allow rule matches them. Likely a built-in read-only/safe-command exemption (inferred, not proven).
   - **Untested push-rule gaps:** bundled short flags (`git push -fu ...`) and a `+refspec` after a first refspec may slip past the deny rules. Test with `git push --dry-run` before relying on the rules; never with a real push.
   - **Optional:** a PreToolUse hook that blocks Bash commands mentioning `.env` (Read deny rules don't stop a script that opens the file itself).
@@ -127,13 +127,13 @@
   - Decide before building: which failures count (network down, session expired, permission or RLS refusal, validation); what the user sees (inline message, banner, toast) and whether it needs a click; whether the screen rolls back to the last saved state or keeps the edit for a retry; and whether a failed write to a closed month still writes an audit entry.
   - Once decided: a SPEC line (§16 UI or §17 Validation), then the code. The handlers live in `RegisterView.tsx`, which is on the core path list, so the fix goes through the Core guard. E2E would fake the failure with `page.route()`, so check it against the 12-CUJ cap before adding a journey for it.
 
-- **Workflow: builder and checker agents in per-task worktrees, instead of two fixed lanes** (plan; discuss at the next planning session, since it changes current and future process)
-  - Seen 2026-12-14: the long-lived dev lane (`dcr-dev`) is already a Claude Code builder session, but it shares the local Supabase stack and port 5173 and exists only so two sessions can work on separate branches. The formal agent setup (`agent/*` branches, `dcr-agent` stack, draft PRs only) has so far been used only for tests (#100).
-  - Proposal: keep the roles apart, not the folders. A builder agent writes `src/` from an issue; a separate checker agent writes specs from the SPEC and TEST_PLAN §4, never from the builder's code ("if you code it, you can't QA it", Brief §4 item 1); Alex writes the oracles, makes the SPEC-vs-code calls and approves at the PR gate. Each task gets a fresh worktree (local) or a Claude Code cloud session, one branch and one draft PR; `dcr-dev` is retired.
-  - Decide: whether to adopt it; local worktrees vs cloud sessions for builders (cloud gives OS isolation, Brief §4 item 9, but no local Supabase, so CI is the E2E gate); branch naming for builder work; whether `agent/*` permissions extend to builders. Suggested pilot: #99 (`lane:dev`, low risk, provable in CI) done the new way before any CLAUDE.md change.
-  - If adopted: a CLAUDE.md PR rewrites "Parallel workflow (two lanes)" and the Evolution Brief gains a decision line.
-
 ## **Decisions**
+
+- **Builder and checker agents replace the two fixed lanes** (decided by Alex, 2026-12-17)
+  - A Claude Code cloud session builds each issue on an `agent/<issue>-<slug>` branch and opens a draft PR; a separate checker session with a fresh context reviews it; Alex marks ready and merges. `dcr-dev` is retired; local agent worktrees stay for work that needs local E2E runs. Piloted on #99 (PR #103). Rules in CLAUDE.md, "Who builds, who checks"; reasoning in Brief §4 item 10.
+
+- **Dependabot for npm and GitHub Actions updates** (decided by Alex, 2026-12-17)
+  - Weekly update PRs labeled `maintenance`, grouped minor and patch bumps, majors one per PR, no auto-merge (`.github/dependabot.yml`, PR #104). The Supabase CLI is bumped by hand with `ci.yml`.
 
 - **CircleCI: not adopted** (recommended 2026-12-02; Alex to confirm or overturn)
   - GitHub Actions already covers CI (`ci.yml`: lint, build, unit tests, E2E against the production build), the `Core guard` check and the Claude review, and the `main` ruleset requires its checks. A second CI system would duplicate that and split the required checks.

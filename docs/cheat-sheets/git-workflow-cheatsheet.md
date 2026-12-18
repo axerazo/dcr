@@ -94,8 +94,8 @@ gh pr create --draft --fill             # or open the compare URL GitHub prints 
 ## 9. Review, wait for CI, merge
 
 - Open the PR as a **draft**. The Claude review doesn't run on drafts.
-- When the work is done, mark it **Ready for review** (`gh pr ready <N>`). That's the "dev is
-  done" signal, and it starts the Claude review. Every later push re-runs it.
+- When the checker has no open findings, Alex marks it **Ready for review** (`gh pr ready <N>`).
+  That's the "checked" signal, and it starts the Claude review. Every later push re-runs it.
 - QA's sign-off starts after the review has posted (CLAUDE.md "PR flow" step 5): read the review
   (`claude[bot]`) and address it on the same branch → manual steps, if any →
   `npm run test:e2e:flake` → `core-change-approved` last (core PRs only) → merge.
