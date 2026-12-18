@@ -273,7 +273,8 @@ Never add the Excel workbook or anything derived from it (Hard rule 3).
       commit.** Only the user applies it; Claude never does. The guard runs from `main`
       (`pull_request_target`), so a PR's edits to the guard take effect only after it merges.
    5. **Merge:**
-      - **Checks already green:** GitHub offers only **Squash and merge**. Use it.
+      - **Checks already green:** use **Squash and merge**. The repo also allows merge commits
+        and rebase merges, so check the merge button's choice before you click.
       - **Checks still running** (e.g. right after a push or "Update branch"): GitHub shows
         **Enable auto-merge** (or `gh pr merge <N> --auto --squash`) and merges by itself once
         every required check passes. Because reading the review is step 1, auto-merge is only
@@ -306,11 +307,11 @@ or uncomment the contiguous commented block directly below the tag.
 Prefer `test.fail` over commented-out assertions: only `test.fail` produces the automatic
 "Expected to fail, but passed" signal.
 
-`main` is protected by the "main: PR + CI required" ruleset: PRs only, "Lint, build, test" and
-"E2E (Playwright)" must pass on a branch that is up to date with `main`, no bypass. Never try to
-push to `main` directly. When another PR merges first, the waiting PR needs **"Update branch"**
-on GitHub, after which CI reruns and auto-merge proceeds. Repo settings: auto-merge allowed;
-merged branches are deleted automatically.
+`main` is protected by the "main: PR + CI required" ruleset: PRs only, "Lint, build, test",
+"E2E (Playwright)" and "Core guard" must pass on a branch that is up to date with `main`, no
+bypass. Never try to push to `main` directly. When another PR merges first, the waiting PR needs
+**"Update branch"** on GitHub, after which CI reruns and auto-merge proceeds. Repo settings:
+auto-merge allowed; merged branches are deleted automatically.
 
 ## E2E tests (Playwright)
 
