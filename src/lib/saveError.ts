@@ -1,0 +1,48 @@
+// saveError — the message shown when a transaction save fails (#119).
+//
+// Before #119 a failed edit, add or void was caught and dropped, so the row
+// quietly kept its old values. The register now shows this message instead.
+// Kept here as a pure function so it can be unit-tested without the UI.
+
+export type SaveKind = 'edit' | 'add' | 'void'
+
+const MAX_DETAIL_LENGTH = 200
+
+/** Best-effort text from a thrown value (Error, a Supabase error object, or a string). */
+export function errorDetail(err: unknown): string {
+  let text = ''
+  if (err instanceof Error) text = err.message
+  else if (typeof err === 'string') text = err
+  else if (err && typeof err === 'object' && 'message' in err) {
+    const m = (err as { message: unknown }).message
+    if (typeof m === 'string') text = m
+  }
+  text = text.trim()
+  if (text.length > MAX_DETAIL_LENGTH) text = `${text.slice(0, MAX_DETAIL_LENGTH - 1)}…`
+  return text
+}
+
+/** The user-facing message for a failed save of one transaction. */
+export function describeSaveError(
+  kind: SaveKind,
+  err: unknown,
+  description?: string | null,
+): string {
+  const name = description?.trim() ? `"${description.trim()}"` : null
+  let lead: string
+  switch (kind) {
+    case 'edit':
+      lead = name
+        ? `Your change to ${name} wasn't saved, so the row still shows the last saved values.`
+        : `Your change wasn't saved, so the row still shows the last saved values.`
+      break
+    case 'add':
+      lead = name ? `The new transaction ${name} wasn't saved.` : `The new transaction wasn't saved.`
+      break
+    case 'void':
+      lead = name ? `${name} wasn't marked void.` : `The transaction wasn't marked void.`
+      break
+  }
+  const detail = errorDetail(err)
+  return detail ? `${lead} Details: ${detail}` : lead
+}

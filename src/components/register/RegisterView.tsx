@@ -40,6 +40,7 @@ import { MONTH_NAMES } from '@/types'
 import type { DbAccount, DbTransaction } from '@/types'
 import type { ReconciliationResult, ReconciliationSuggestion } from '@/types/reconciliation'
 import { ReconciliationParseError } from '@/types/reconciliation'
+import { describeSaveError } from '@/lib/saveError'
 
 interface RegisterViewProps {
   account: DbAccount
@@ -83,6 +84,9 @@ export function RegisterView({ account }: RegisterViewProps) {
   // AI Reconciliation session — SPEC §13 §14
   const [isReconciling, setIsReconciling] = useState(false)
   const [reconcileError, setReconcileError] = useState<string | null>(null)
+  // A failed transaction edit, add or void (#119): shown until dismissed, the next
+  // successful save, or a move to another month. Before #119 these failed silently.
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [reconciliationResult, setReconciliationResult] = useState<ReconciliationResult | null>(null)
   const [showReconciliationPanel, setShowReconciliationPanel] = useState(false)
   // Inline message shown inside the mismatch prompt when the update is blocked
@@ -268,6 +272,7 @@ export function RegisterView({ account }: RegisterViewProps) {
     setRelockError(null)
     setRelockSuccess(null)
     setRelockCascadeError(null)
+    setSaveError(null)
     setWasCorrupted(false)
     setMismatchArchivedBlocked(false)
   }, [activeMonth, activeYear])
@@ -780,9 +785,12 @@ export function RegisterView({ account }: RegisterViewProps) {
           currentStatus: tx.status,
           ...changes,
         })
-      } catch {
-        return // failure is kept in the mutation's error state; nothing to audit
+      } catch (err) {
+        // Nothing to audit; tell the user instead of failing silently (#119).
+        setSaveError(describeSaveError('edit', err, tx.description))
+        return
       }
+      setSaveError(null)
       await auditTransactionSave(tx, updated)
     },
     [register, transactions, updateTransaction, auditTransactionSave],
@@ -802,9 +810,11 @@ export function RegisterView({ account }: RegisterViewProps) {
       let voided: DbTransaction
       try {
         voided = await deleteTransaction.mutateAsync({ id, register_id: register.id })
-      } catch {
+      } catch (err) {
+        setSaveError(describeSaveError('void', err, tx.description))
         return
       }
+      setSaveError(null)
       await auditTransactionSave(tx, voided)
     },
     [register, transactions, deleteTransaction, auditTransactionSave],
@@ -812,7 +822,10 @@ export function RegisterView({ account }: RegisterViewProps) {
 
   const handleCreate = useCallback(
     (payload: Parameters<typeof addTransaction.mutate>[0]) => {
-      addTransaction.mutate(payload)
+      addTransaction.mutate(payload, {
+        onSuccess: () => setSaveError(null),
+        onError: (err) => setSaveError(describeSaveError('add', err, payload.description)),
+      })
     },
     [addTransaction],
   )
@@ -1020,6 +1033,23 @@ export function RegisterView({ account }: RegisterViewProps) {
 
       {/* Re-lock success (SPEC §12 step 9) — takes the lock bar's place briefly, then the
           locked bar returns on its own. */}
+      {/* Failed transaction save (#119) */}
+      {saveError && (
+        <div
+          role="alert"
+          className="px-4 py-2 bg-red-50 border-b border-red-300 flex items-center gap-3"
+        >
+          <span className="text-sm text-red-700">⚠️ {saveError}</span>
+          <button
+            type="button"
+            onClick={() => setSaveError(null)}
+            className="ml-auto text-xs text-red-700 underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {relockCascadeError && relockCascadeError.registerId === register.id && (
         <div
           role="alert"
