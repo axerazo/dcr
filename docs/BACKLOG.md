@@ -8,7 +8,7 @@
   - `src/hooks/useRegister.ts`: only `useMostRecentRegisterBefore` is core, but the guard matches the whole file, so any change to the other hooks there still trips the guard.
 
 - **Month adjacency helpers are duplicated and untested** (touches-core, plan)
-  - `nextMonthOf` / `prevMonthOf` in `RegisterView.tsx` and a copy in `src/hooks/relockCarryForwardData.ts` decide which register counts as next or prior month (including the December → January year boundary), which drives carry-forward and hard-close promotion. Neither file is core and neither copy has a test. Found by the #64 checker (2026-12-18); unchanged by #64.
+  - `nextMonthOf` / `prevMonthOf` in `RegisterView.tsx` and a copy of `nextMonthOf` in `src/hooks/relockCarryForwardData.ts` decide which register counts as next or prior month (including the December → January year boundary), which drives carry-forward and hard-close promotion. Neither file is core and neither copy has a test. Found by the #64 checker (2026-12-18); unchanged by #64.
   - Proposed: one shared helper in `src/lib/` with tests, used by both, added to the core path list.
 
 - **Core guard: an approval label survives later commits** (CI-only; no legend tag applies)
