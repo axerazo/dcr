@@ -135,7 +135,7 @@ describe('buildTransactionAuditEntries — field edits', () => {
     expect(entries).toEqual([])
   })
 
-  it('a status change keeps the confirmation number and audits only the transition (#63)', () => {
+  it('a status change with an unchanged confirmation number audits only the transition (#63)', () => {
     const entries = buildTransactionAuditEntries(
       tx({ status: 'scheduled', scheduled_date: '2099-01-01', confirmation_number: 'CONF-1' }),
       tx({ status: 'cleared', scheduled_date: '2099-01-01', confirmation_number: 'CONF-1' }),

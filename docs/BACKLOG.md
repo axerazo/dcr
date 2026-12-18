@@ -128,9 +128,9 @@
   - Once decided: a SPEC line (§16 UI or §17 Validation), then the code. The handlers live in `RegisterView.tsx`, which is on the core path list, so the fix goes through the Core guard. E2E would fake the failure with `page.route()`, so check it against the 12-CUJ cap before adding a journey for it.
 
 - **SPEC drift: the Confirmation # column (#63) isn't in the SPEC yet** (plan, needs-decision)
-  - #63 adds a Confirmation # column after Sched. Date (column K). SPEC §6's Transaction Row table stops at J, and its Notes row still says notes hold confirmation numbers. The Sched. Date field section gives the new-row tab order as Notes → Sched. Date → Save, with Tab or Enter on Sched. Date submitting the row.
-  - #63 keeps that order: in the add row, Tab on Sched. Date still saves, and Confirmation # is reached by click or Shift+Tab. In the edit row, Tab moves from Sched. Date on to Confirmation #, and autosave still runs on blur. The Notes placeholder still reads "Notes / Confirmation number..." because the E2E page object finds the field by that name.
-  - Decide: should Tab on Sched. Date move to Confirmation # in the add row (SPEC and add-row change), and should the Notes placeholder drop "Confirmation number" (E2E page object change)? Then add column K to SPEC §6.
+  - #63 adds a Confirmation # column after Sched. Date (column K, `transactions.confirmation_number`, migration 007). The SPEC doesn't have it in four places: §6's Transaction Row table stops at J and its Notes row says notes hold confirmation numbers; the `transactions` table in the data model has no such column and its `notes` comment says the same; the Sched. Date field section gives both tab orders ending at Sched. Date; and the "clearing Sched. Date" rule says confirmation numbers in notes are untouched.
+  - #63 keeps the add-row order: Tab or Enter on Sched. Date still saves, and Confirmation # is reached by click or Shift+Tab. In the edit row, Tab goes Sched. Date → × (when a date is set) → Confirmation #, and autosave still runs when focus leaves the row. The Notes placeholder still reads "Notes / Confirmation number...", because the E2E page object finds the field by that name. A future locator for the name "Confirmation" would match both fields.
+  - Decide: should Tab on Sched. Date move to Confirmation # in the add row (SPEC and add-row change), and should the Notes placeholder drop "Confirmation number" (E2E page object change)? Then update the four SPEC places.
 
 ## **Decisions**
 

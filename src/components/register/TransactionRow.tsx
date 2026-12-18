@@ -465,6 +465,10 @@ export function TransactionRow({ transaction: tx, rowIndex, isLocked, accountId,
                   e.preventDefault()
                   setEditing({ ...editing, scheduled_date: '' })
                 }}
+                // Tab passes through × on the way to Confirmation # (#63): keep the
+                // row in edit mode while it has focus, and autosave when focus leaves.
+                onFocus={handleFocus}
+                onBlur={handleBlur}
                 className="text-slate-400 hover:text-red-500 text-base leading-none shrink-0"
                 title="Clear scheduled date"
               >
