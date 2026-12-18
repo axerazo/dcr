@@ -54,7 +54,7 @@ skipped. The change takes effect once merged.
 ## 4. When the review runs
 
 Triggers: `ready_for_review` and `synchronize`, and the job runs only when the PR is not a draft
-(#53). Ready for review is the developer's "done" signal (CLAUDE.md "PR flow" step 4); QA's
+(#53). Ready for review is the "checked" signal that Alex sets (CLAUDE.md "PR flow" step 4); QA's
 sign-off starts after the review has posted.
 
 | Event | `claude-review` |
