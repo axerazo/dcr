@@ -61,6 +61,11 @@ describe('evaluate', () => {
     expect(r).toMatchObject({ ok: true, hits: [], message: 'No core paths touched.' })
   })
 
+  it('RegisterView.tsx alone is not core (#64) → passes without the label', () => {
+    const r = evaluate([file('src/components/register/RegisterView.tsx')], groups, [])
+    expect(r).toMatchObject({ ok: true, hits: [], message: 'No core paths touched.' })
+  })
+
   it('core code without the label → fails and names the file', () => {
     const r = evaluate([file('src/lib/rollover.ts'), file('docs/BACKLOG.md')], groups, [])
     expect(r.ok).toBe(false)

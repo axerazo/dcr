@@ -1,6 +1,6 @@
 // ============================================================
 // RegisterView — top-level register page for one account
-// Implements the month_status lifecycle: open → ready_to_close
+// Runs the month_status lifecycle: open → ready_to_close
 // → soft_closed → hard_closed. Auto-creates missing registers from
 // the most recent prior month (SPEC §11 auto-carry) and silently
 // carries the closing balance forward on every transaction change.
@@ -163,9 +163,8 @@ export function RegisterView({ account }: RegisterViewProps) {
 
   // Number of non-void, non-cleared transactions — used for corrupt-state detection
   // and re-lock validation. Stable number prevents referential array dependencies.
-  const unclearedCount = transactions.filter(
-    (tx) => tx.status !== 'void' && tx.status !== 'cleared',
-  ).length
+  // Same count as pendingCount (monthStatus.ts, core), kept under its own name.
+  const unclearedCount = pendingTransactionCount(transactions)
 
   // Is the close prompt in "happy path"? Decision: isHappyClose (rollover.ts).
   const isHappyClose = isHappyCloseFor({

@@ -71,8 +71,8 @@ it governs, and cite the section (e.g., "SPEC §9") in commit messages when rele
    with `useMostRecentRegisterBefore` in `src/hooks/useRegister.ts`; the golden fixtures are its
    expectations. `src/components/register/RegisterView.tsx` is not core (#64): it keeps only
    the effects and rendering, and asks `rollover.ts` what to do. Any new status or roll-over
-   decision goes in `rollover.ts` with tests, never inline in the view. **The core path list lives in one place: `.github/core-paths.txt`.** Change it
-   there, not here. Flag any change that touches core to the user immediately, before proceeding.
+   decision goes in `rollover.ts` with tests, never inline in the view. **The core path list
+   lives in one place: `.github/core-paths.txt`.** Change it there, not here. Flag any change that touches core to the user immediately, before proceeding.
    Every core change, however small, has its own GitHub issue (label `touches-core`) for
    traceability, filed before the code PR opens (decided by Alex, 2026-12-05).
    Everything else follows normal development. Nothing else is core (AI reconciliation

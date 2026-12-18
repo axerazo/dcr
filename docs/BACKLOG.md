@@ -7,6 +7,10 @@
   - Still open: whether to extract the effects too. Not needed for the guard; only if the view's size or testing calls for it.
   - `src/hooks/useRegister.ts`: only `useMostRecentRegisterBefore` is core, but the guard matches the whole file, so any change to the other hooks there still trips the guard.
 
+- **Month adjacency helpers are duplicated and untested** (touches-core, plan)
+  - `nextMonthOf` / `prevMonthOf` in `RegisterView.tsx` and a copy in `src/hooks/relockCarryForwardData.ts` decide which register counts as next or prior month (including the December → January year boundary), which drives carry-forward and hard-close promotion. Neither file is core and neither copy has a test. Found by the #64 checker (2026-12-18); unchanged by #64.
+  - Proposed: one shared helper in `src/lib/` with tests, used by both, added to the core path list.
+
 - **Core guard: an approval label survives later commits** (CI-only; no legend tag applies)
   - Today `core-change-approved` stays on a PR after new pushes, so commits made after approval are approved too. CLAUDE.md's PR flow covers this by process: apply the label only as the last step before merging, after the final commit.
   - Possible hardening: have the guard remove the label on `synchronize`, so every new commit needs fresh approval. That needs `pull-requests: write` (today the workflow has read only), and the label must then be re-applied after any "Update branch".
