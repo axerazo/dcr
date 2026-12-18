@@ -28,7 +28,7 @@
     "agent:stop": "node scripts/agent-stack.mjs stop"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.108.0",
+    "@anthropic-ai/sdk": "^1.21.0",
     "@supabase/supabase-js": "^2.120.0",
     "@tanstack/react-query": "^5.108.7",
     "react": "^18.3.1",
