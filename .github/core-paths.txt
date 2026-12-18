@@ -18,7 +18,8 @@
 src/lib/balance.ts
 src/lib/monthStatus.ts
 src/lib/rollover.ts
-src/components/register/RegisterView.tsx
+# RegisterView.tsx left the list in #64: it keeps only effects and rendering, and every
+# status and roll-over decision it uses lives in rollover.ts.
 # Whole file: the guard can't single out useMostRecentRegisterBefore (auto-carry source).
 src/hooks/useRegister.ts
 

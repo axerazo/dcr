@@ -65,12 +65,14 @@ it governs, and cite the section (e.g., "SPEC §9") in commit messages when rele
    the full test suite green BEFORE and AFTER, and new/updated tests covering the
    change.** These files are the product. Treat every edit as high-risk.
    **Core = the balance calculations and the monthly roll-over**, and it is protected at all
-   cost. Besides the two files above, the roll-over decisions live in `src/lib/rollover.ts`
-   (register auto-creation opening, carry-forward to next month's opening, mismatch prompt),
-   with the rest of the roll-over flow still in `src/components/register/RegisterView.tsx` and
-   `useMostRecentRegisterBefore` in `src/hooks/useRegister.ts`; the golden fixtures are its
-   expectations. **The core path list lives in one place: `.github/core-paths.txt`.** Change it
-   there, not here. Flag any change that touches core to the user immediately, before proceeding.
+   cost. Besides the two files above, the roll-over and month-status decisions live in
+   `src/lib/rollover.ts` (register auto-creation, carry-forward to next month's opening, the
+   mismatch and close prompts, Close & Archive, unlock, re-lock and the status transitions),
+   with `useMostRecentRegisterBefore` in `src/hooks/useRegister.ts`; the golden fixtures are its
+   expectations. `src/components/register/RegisterView.tsx` is not core (#64): it keeps only
+   the effects and rendering, and asks `rollover.ts` what to do. Any new status or roll-over
+   decision goes in `rollover.ts` with tests, never inline in the view. **The core path list
+   lives in one place: `.github/core-paths.txt`.** Change it there, not here. Flag any change that touches core to the user immediately, before proceeding.
    Every core change, however small, has its own GitHub issue (label `touches-core`) for
    traceability, filed before the code PR opens (decided by Alex, 2026-12-05).
    Everything else follows normal development. Nothing else is core (AI reconciliation

@@ -1,6 +1,6 @@
 // Characterization tests for the month roll-over decisions (SPEC §2, §11).
 // Written against the RegisterView.tsx behavior before the extraction
-// (#40) and kept unchanged through it. Two cases pin current behavior
+// (#40, and #64 for the sections marked #64) and kept unchanged through it. Two cases pin current behavior
 // that is logged in docs/BACKLOG.md as needs-decision — don't "fix" them
 // here without that decision.
 
@@ -11,6 +11,22 @@ import {
   shouldAutoUpdateNextOpening,
   shouldShowMismatchPrompt,
   relockCarryForward,
+  shouldAutoCreateRegister,
+  autoCarryApplies,
+  shouldRearmMismatchPrompt,
+  mismatchUpdateBlocked,
+  shouldShowClosePrompt,
+  isHappyClose,
+  closeUpdatesNextOpening,
+  shouldPromoteToHardClosed,
+  readyToCloseTransition,
+  isCorruptArchived,
+  isEditingClosedRegister,
+  statusAfterUnlock,
+  relockBlocked,
+  statusAfterRelock,
+  shouldShowAutoCarryNote,
+  shouldShowRelockCarryNote,
 } from './rollover'
 import type { DbRegister, DbTransaction, MonthStatus } from '@/types'
 
@@ -415,5 +431,332 @@ describe('relockCarryForward', () => {
     ])
     expect(result.updates.map((u) => u.registerId)).toEqual(['reg-11'])
     expect(result.stoppedAtManual).toBeNull()
+  })
+})
+
+// ═══ #64: decisions moved from RegisterView.tsx ═════════════════════════════
+// Each section pins the RegisterView behavior before #64, including two quirks
+// kept on purpose (isHappyClose's null-as-0, closeUpdatesNextOpening keying on
+// is_locked). Change them only with a decision, not as a "fix".
+
+const ALL_STATUSES: MonthStatus[] = ['open', 'ready_to_close', 'soft_closed', 'hard_closed']
+const ARCHIVED: MonthStatus[] = ['soft_closed', 'hard_closed']
+const NOT_ARCHIVED: MonthStatus[] = ['open', 'ready_to_close']
+
+// ── shouldAutoCreateRegister / autoCarryApplies ─────────────────────────────
+
+describe('shouldAutoCreateRegister', () => {
+  const ready = {
+    regLoading: false,
+    register: null,
+    carrySourceLoading: false,
+    carrySource: reg({ id: 'reg-src' }),
+    carryTxLoading: false,
+  }
+
+  it('no register, carry source loaded → creates', () => {
+    expect(shouldAutoCreateRegister(ready)).toBe(true)
+  })
+
+  it('register still loading → waits', () => {
+    expect(shouldAutoCreateRegister({ ...ready, regLoading: true })).toBe(false)
+  })
+
+  it('register already exists → no create', () => {
+    expect(shouldAutoCreateRegister({ ...ready, register: reg() })).toBe(false)
+  })
+
+  it('carry source or its transactions still loading → waits', () => {
+    expect(shouldAutoCreateRegister({ ...ready, carrySourceLoading: true })).toBe(false)
+    expect(shouldAutoCreateRegister({ ...ready, carryTxLoading: true })).toBe(false)
+  })
+
+  it('no prior register (first-ever or backfill) → no create', () => {
+    expect(shouldAutoCreateRegister({ ...ready, carrySource: null })).toBe(false)
+    expect(shouldAutoCreateRegister({ ...ready, carrySource: undefined })).toBe(false)
+  })
+})
+
+describe('autoCarryApplies', () => {
+  it('carry source exists → auto-carry ("Preparing…")', () => {
+    expect(autoCarryApplies(false, reg())).toBe(true)
+  })
+  it('carry source still loading → auto-carry, so the Initialize form never flashes', () => {
+    expect(autoCarryApplies(true, undefined)).toBe(true)
+  })
+  it('loaded and no prior register → Initialize form', () => {
+    expect(autoCarryApplies(false, null)).toBe(false)
+    expect(autoCarryApplies(false, undefined)).toBe(false)
+  })
+})
+
+// ── shouldRearmMismatchPrompt / mismatchUpdateBlocked ───────────────────────
+
+describe('shouldRearmMismatchPrompt', () => {
+  it('closing balance moved away from the dismissed balance → re-arms', () => {
+    expect(shouldRearmMismatchPrompt(1200, 1250)).toBe(true)
+  })
+  it('closing balance one cent away → re-arms', () => {
+    expect(shouldRearmMismatchPrompt(1200, 1200.01)).toBe(true)
+  })
+  it('same balance, or within currencyEq tolerance → stays dismissed', () => {
+    expect(shouldRearmMismatchPrompt(1200, 1200)).toBe(false)
+    expect(shouldRearmMismatchPrompt(1200, 1200.004)).toBe(false)
+  })
+  it('never dismissed → nothing to re-arm', () => {
+    expect(shouldRearmMismatchPrompt(null, 1200)).toBe(false)
+  })
+  it('closing balance still loading → no change', () => {
+    expect(shouldRearmMismatchPrompt(1200, null)).toBe(false)
+  })
+})
+
+describe('mismatchUpdateBlocked', () => {
+  it.each(ARCHIVED)('next month %s → blocked (inline message instead)', (s) => {
+    expect(mismatchUpdateBlocked(reg({ month_status: s }))).toBe(true)
+  })
+  it.each(NOT_ARCHIVED)('next month %s → not blocked', (s) => {
+    expect(mismatchUpdateBlocked(reg({ month_status: s }))).toBe(false)
+  })
+  it('next month locked but not archived → not blocked (archive status decides)', () => {
+    expect(mismatchUpdateBlocked(reg({ month_status: 'open', is_locked: true }))).toBe(false)
+  })
+})
+
+// ── Close & Archive ─────────────────────────────────────────────────────────
+
+describe('shouldShowClosePrompt', () => {
+  it('ready_to_close, never closed, not dismissed → shows', () => {
+    expect(shouldShowClosePrompt(reg({ month_status: 'ready_to_close' }), false)).toBe(true)
+  })
+  it('ready_to_close after a soft close → shows', () => {
+    expect(
+      shouldShowClosePrompt(reg({ month_status: 'ready_to_close', last_closed_type: 'soft' }), false),
+    ).toBe(true)
+  })
+  it('dismissed → hidden', () => {
+    expect(shouldShowClosePrompt(reg({ month_status: 'ready_to_close' }), true)).toBe(false)
+  })
+  it('previously hard closed → hidden (Re-lock instead)', () => {
+    expect(
+      shouldShowClosePrompt(reg({ month_status: 'ready_to_close', last_closed_type: 'hard' }), false),
+    ).toBe(false)
+  })
+  it.each<MonthStatus>(['open', 'soft_closed', 'hard_closed'])('month %s → hidden', (s) => {
+    expect(shouldShowClosePrompt(reg({ month_status: s }), false)).toBe(false)
+  })
+})
+
+describe('isHappyClose', () => {
+  const happy = { nextMonthReg: reg({ opening_balance: 1000 }), closingBalance: 1000, keepAcknowledged: false }
+
+  it('no next month → happy', () => {
+    expect(isHappyClose({ ...happy, nextMonthReg: null })).toBe(true)
+    expect(isHappyClose({ ...happy, nextMonthReg: undefined })).toBe(true)
+  })
+  it.each(ARCHIVED)('next month %s with a different opening → happy (opening cannot change)', (s) => {
+    expect(isHappyClose({ ...happy, nextMonthReg: reg({ month_status: s, opening_balance: 500 }) })).toBe(true)
+  })
+  it('balances match, or within currencyEq tolerance → happy', () => {
+    expect(isHappyClose(happy)).toBe(true)
+    expect(isHappyClose({ ...happy, closingBalance: 1000.004 })).toBe(true)
+  })
+  it('open next month with a different opening → unhappy', () => {
+    expect(isHappyClose({ ...happy, closingBalance: 1200 })).toBe(false)
+    expect(isHappyClose({ ...happy, closingBalance: 1000.01 })).toBe(false)
+  })
+  it('different opening but the user chose Keep with a reason → happy', () => {
+    expect(isHappyClose({ ...happy, closingBalance: 1200, keepAcknowledged: true })).toBe(true)
+  })
+  it('closing balance still loading is compared as 0 (current behavior)', () => {
+    expect(isHappyClose({ ...happy, closingBalance: null })).toBe(false)
+    expect(isHappyClose({ ...happy, nextMonthReg: reg({ opening_balance: 0 }), closingBalance: null })).toBe(true)
+  })
+})
+
+describe('closeUpdatesNextOpening', () => {
+  it('"use closing" path, next month exists and unlocked → updates', () => {
+    expect(closeUpdatesNextOpening(true, reg())).toBe(true)
+  })
+  it('"keep" path → never updates', () => {
+    expect(closeUpdatesNextOpening(false, reg())).toBe(false)
+  })
+  it('no next month → nothing to update', () => {
+    expect(closeUpdatesNextOpening(true, null)).toBe(false)
+    expect(closeUpdatesNextOpening(true, undefined)).toBe(false)
+  })
+  it('next month locked → no update', () => {
+    expect(closeUpdatesNextOpening(true, reg({ is_locked: true }))).toBe(false)
+  })
+  it('keys on is_locked, not archive status (current behavior)', () => {
+    expect(closeUpdatesNextOpening(true, reg({ month_status: 'soft_closed', is_locked: false }))).toBe(true)
+  })
+})
+
+describe('shouldPromoteToHardClosed', () => {
+  it.each(ARCHIVED)('soft_closed month, next month %s → promote', (s) => {
+    expect(shouldPromoteToHardClosed(reg({ month_status: 'soft_closed' }), reg({ month_status: s }))).toBe(true)
+  })
+  it.each(NOT_ARCHIVED)('soft_closed month, next month %s → stays soft_closed', (s) => {
+    expect(shouldPromoteToHardClosed(reg({ month_status: 'soft_closed' }), reg({ month_status: s }))).toBe(false)
+  })
+  it('soft_closed month, no next month → stays soft_closed', () => {
+    expect(shouldPromoteToHardClosed(reg({ month_status: 'soft_closed' }), null)).toBe(false)
+    expect(shouldPromoteToHardClosed(reg({ month_status: 'soft_closed' }), undefined)).toBe(false)
+  })
+  it.each<MonthStatus>(['open', 'ready_to_close', 'hard_closed'])('month %s → never promoted', (s) => {
+    for (const next of ALL_STATUSES) {
+      expect(shouldPromoteToHardClosed(reg({ month_status: s }), reg({ month_status: next }))).toBe(false)
+    }
+  })
+  it('no month (e.g. no prior register) → nothing to promote', () => {
+    expect(shouldPromoteToHardClosed(null, { month_status: 'soft_closed' })).toBe(false)
+    expect(shouldPromoteToHardClosed(undefined, { month_status: 'soft_closed' })).toBe(false)
+  })
+  it('Close & Archive, prior month: prior soft_closed + the month just soft closed → promote', () => {
+    expect(shouldPromoteToHardClosed(reg({ month_status: 'soft_closed' }), { month_status: 'soft_closed' })).toBe(true)
+  })
+  it('Close & Archive, this month: the month just soft closed + next month archived → promote', () => {
+    expect(shouldPromoteToHardClosed({ month_status: 'soft_closed' }, reg({ month_status: 'hard_closed' }))).toBe(true)
+  })
+})
+
+// ── Month status lifecycle ──────────────────────────────────────────────────
+
+describe('readyToCloseTransition', () => {
+  const cleared = [tx({ status: 'cleared', debit: 10 }), tx({ status: 'void', debit: 5 })]
+  const pending = [tx({ status: 'cleared', debit: 10 }), tx({ status: 'recorded', debit: 5 })]
+
+  it('open, every non-void row cleared → ready_to_close', () => {
+    expect(readyToCloseTransition(reg({ month_status: 'open' }), cleared)).toBe('ready_to_close')
+  })
+  it('ready_to_close, a row no longer cleared → back to open', () => {
+    expect(readyToCloseTransition(reg({ month_status: 'ready_to_close' }), pending)).toBe('open')
+  })
+  it('already in the right state → no move', () => {
+    expect(readyToCloseTransition(reg({ month_status: 'open' }), pending)).toBeNull()
+    expect(readyToCloseTransition(reg({ month_status: 'ready_to_close' }), cleared)).toBeNull()
+  })
+  it('no rows, or only void rows → not ready (stays open)', () => {
+    expect(readyToCloseTransition(reg({ month_status: 'open' }), [])).toBeNull()
+    expect(readyToCloseTransition(reg({ month_status: 'open' }), [tx({ status: 'void', debit: 5 })])).toBeNull()
+    expect(readyToCloseTransition(reg({ month_status: 'ready_to_close' }), [])).toBe('open')
+  })
+  it('previously hard closed → never moves (uses Re-lock)', () => {
+    expect(readyToCloseTransition(reg({ month_status: 'open', last_closed_type: 'hard' }), cleared)).toBeNull()
+    expect(readyToCloseTransition(reg({ month_status: 'ready_to_close', last_closed_type: 'hard' }), pending)).toBeNull()
+  })
+  it('previously soft closed and reopened → moves as usual', () => {
+    expect(readyToCloseTransition(reg({ month_status: 'open', last_closed_type: 'soft' }), cleared)).toBe('ready_to_close')
+  })
+  it.each(ARCHIVED)('%s month → never moves', (s) => {
+    expect(readyToCloseTransition(reg({ month_status: s }), cleared)).toBeNull()
+    expect(readyToCloseTransition(reg({ month_status: s }), pending)).toBeNull()
+  })
+  it('no register → no move', () => {
+    expect(readyToCloseTransition(null, cleared)).toBeNull()
+    expect(readyToCloseTransition(undefined, cleared)).toBeNull()
+  })
+})
+
+describe('isCorruptArchived', () => {
+  it.each(ARCHIVED)('%s month with uncleared rows → corrupt', (s) => {
+    expect(isCorruptArchived(reg({ month_status: s }), 1)).toBe(true)
+  })
+  it.each(ARCHIVED)('%s month with every row cleared → fine', (s) => {
+    expect(isCorruptArchived(reg({ month_status: s }), 0)).toBe(false)
+  })
+  it.each(NOT_ARCHIVED)('%s month with uncleared rows → fine', (s) => {
+    expect(isCorruptArchived(reg({ month_status: s }), 3)).toBe(false)
+  })
+  it('no register → fine', () => {
+    expect(isCorruptArchived(null, 3)).toBe(false)
+  })
+})
+
+describe('isEditingClosedRegister', () => {
+  it('open, unlocked, previously hard closed → editing (Relock bar up)', () => {
+    expect(isEditingClosedRegister(reg({ month_status: 'open', is_locked: false, last_closed_type: 'hard' }))).toBe(true)
+  })
+  it('previously soft closed or never closed → not editing a closed register', () => {
+    expect(isEditingClosedRegister(reg({ month_status: 'open', last_closed_type: 'soft' }))).toBe(false)
+    expect(isEditingClosedRegister(reg({ month_status: 'open', last_closed_type: null }))).toBe(false)
+  })
+  it('still locked → not editing', () => {
+    expect(isEditingClosedRegister(reg({ month_status: 'open', is_locked: true, last_closed_type: 'hard' }))).toBe(false)
+  })
+  it.each<MonthStatus>(['ready_to_close', 'soft_closed', 'hard_closed'])('month %s → not editing', (s) => {
+    expect(isEditingClosedRegister(reg({ month_status: s, is_locked: false, last_closed_type: 'hard' }))).toBe(false)
+  })
+  it('no register → not editing', () => {
+    expect(isEditingClosedRegister(null)).toBe(false)
+    expect(isEditingClosedRegister(undefined)).toBe(false)
+  })
+})
+
+describe('statusAfterUnlock', () => {
+  it.each(ARCHIVED)('%s month → returns to open', (s) => {
+    expect(statusAfterUnlock(reg({ month_status: s }))).toBe('open')
+  })
+  it.each(NOT_ARCHIVED)('%s month → keeps its status', (s) => {
+    expect(statusAfterUnlock(reg({ month_status: s }))).toBeNull()
+  })
+})
+
+describe('relockBlocked', () => {
+  it('uncleared rows → refused', () => {
+    expect(relockBlocked(1)).toBe(true)
+    expect(relockBlocked(4)).toBe(true)
+  })
+  it('every row cleared → allowed', () => {
+    expect(relockBlocked(0)).toBe(false)
+  })
+})
+
+describe('statusAfterRelock', () => {
+  it.each<'soft' | 'hard'>(['soft', 'hard'])('closed before (%s) → returns to soft_closed', (t) => {
+    expect(statusAfterRelock(reg({ last_closed_type: t }))).toBe('soft_closed')
+  })
+  it('never closed → keeps its status', () => {
+    expect(statusAfterRelock(reg({ last_closed_type: null }))).toBeNull()
+  })
+})
+
+// ── Roll-over notes ─────────────────────────────────────────────────────────
+
+describe('shouldShowAutoCarryNote', () => {
+  it.each(NOT_ARCHIVED)('%s, pending rows, next month exists → shown', (s) => {
+    expect(shouldShowAutoCarryNote(reg({ month_status: s }), 2, reg())).toBe(true)
+  })
+  it.each(ARCHIVED)('%s → hidden', (s) => {
+    expect(shouldShowAutoCarryNote(reg({ month_status: s }), 2, reg())).toBe(false)
+  })
+  it('no pending rows → hidden', () => {
+    expect(shouldShowAutoCarryNote(reg(), 0, reg())).toBe(false)
+  })
+  it('no next month → hidden', () => {
+    expect(shouldShowAutoCarryNote(reg(), 2, null)).toBe(false)
+    expect(shouldShowAutoCarryNote(reg(), 2, undefined)).toBe(false)
+  })
+})
+
+describe('shouldShowRelockCarryNote', () => {
+  const editing = reg({ month_status: 'open', is_locked: false, last_closed_type: 'hard' })
+
+  it.each(ARCHIVED)('editing a closed month, next month %s, opening carried → shown', (s) => {
+    expect(shouldShowRelockCarryNote(editing, reg({ month_status: s }))).toBe(true)
+  })
+  it('next month hand-entered → hidden (re-lock never changes it)', () => {
+    expect(shouldShowRelockCarryNote(editing, reg({ month_status: 'hard_closed', is_manual_opening: true }))).toBe(false)
+  })
+  it.each(NOT_ARCHIVED)('next month %s → hidden (live carry-forward applies)', (s) => {
+    expect(shouldShowRelockCarryNote(editing, reg({ month_status: s }))).toBe(false)
+  })
+  it('no next month → hidden', () => {
+    expect(shouldShowRelockCarryNote(editing, null)).toBe(false)
+  })
+  it('not editing a closed month → hidden', () => {
+    expect(shouldShowRelockCarryNote(reg({ month_status: 'open', last_closed_type: 'soft' }), reg({ month_status: 'hard_closed' }))).toBe(false)
+    expect(shouldShowRelockCarryNote(reg({ month_status: 'hard_closed', is_locked: true, last_closed_type: 'hard' }), reg({ month_status: 'hard_closed' }))).toBe(false)
   })
 })

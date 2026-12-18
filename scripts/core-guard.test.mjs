@@ -21,7 +21,6 @@ describe('core-paths.txt', () => {
       'src/lib/balance.ts',
       'src/lib/monthStatus.ts',
       'src/lib/rollover.ts',
-      'src/components/register/RegisterView.tsx',
       'src/hooks/useRegister.ts',
     ])
     expect(groups.expectations).toEqual(['src/lib/__fixtures__/golden/', 'src/lib/golden.test.ts'])
@@ -59,6 +58,11 @@ describe('matchCorePath', () => {
 describe('evaluate', () => {
   it('no core paths → passes, no hits', () => {
     const r = evaluate([file('docs/BACKLOG.md'), file('e2e/04-auto-carry.spec.ts')], groups, [])
+    expect(r).toMatchObject({ ok: true, hits: [], message: 'No core paths touched.' })
+  })
+
+  it('RegisterView.tsx alone is not core (#64) → passes without the label', () => {
+    const r = evaluate([file('src/components/register/RegisterView.tsx')], groups, [])
     expect(r).toMatchObject({ ok: true, hits: [], message: 'No core paths touched.' })
   })
 
@@ -116,7 +120,7 @@ describe('evaluate', () => {
     })
 
     it('a modified fixture together with a code change → combined failure, cleared by the label', () => {
-      const files = [file('src/components/register/RegisterView.tsx'), file(FIXTURE)]
+      const files = [file('src/lib/rollover.ts'), file(FIXTURE)]
       expect(evaluate(files, groups, [])).toMatchObject({ ok: false, combined: true })
       expect(evaluate(files, groups, [APPROVAL_LABEL])).toMatchObject({ ok: true, combined: true })
     })

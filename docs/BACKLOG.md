@@ -2,15 +2,14 @@
 
 ## **Updates/Improvements**
 
-- **Roll-over logic still in `RegisterView.tsx` keeps the whole file on the core path list** (touches-core)
-  - Done: the roll-over decisions moved to `src/lib/rollover.ts` ([#40](https://github.com/axerazo/dcr/issues/40)). The `Core guard` check ([#28](https://github.com/axerazo/dcr/issues/28)) guards paths listed in `.github/core-paths.txt`.
-  - **Still roll-over logic in `RegisterView.tsx`**, so the file stays on the list and every UI change to it trips the guard:
-    - `doSoftClose`: the next-month opening update on Close & Archive ("Use closing" path; skipped when next month `is_locked`).
-    - `handleMismatchUseClosing`: the archived-next-month block (shows the inline message instead of updating).
-    - Related close-flow decisions, also left in place: `isHappyClose` (happy vs unhappy close prompt) and the stale `soft_closed` → `hard_closed` auto-correction.
-  - Same for `src/hooks/useRegister.ts`: only `useMostRecentRegisterBefore` is core, but the guard matches the whole file.
-  - Tracked in [#64](https://github.com/axerazo/dcr/issues/64) (ready): move these decisions into `rollover.ts`, then drop `RegisterView.tsx` from the list. `useRegister.ts` stays on it. #64 blocks the grid spike ([#65](https://github.com/axerazo/dcr/issues/65)).
-  - Decisions only (see Decisions below): the effects (database updates, audit writes, prompts) stay in `RegisterView.tsx`. Whether to extract the effects later is still open.
+- **Roll-over effects still in `RegisterView.tsx`; `useRegister.ts` guarded as a whole file** (touches-core)
+  - Done: the roll-over decisions moved to `src/lib/rollover.ts` ([#40](https://github.com/axerazo/dcr/issues/40)), then every remaining status and roll-over decision ([#64](https://github.com/axerazo/dcr/issues/64)), and `RegisterView.tsx` left `.github/core-paths.txt`. The view keeps only the effects (database updates, audit writes, prompts) and rendering.
+  - Still open: whether to extract the effects too. Not needed for the guard; only if the view's size or testing calls for it.
+  - `src/hooks/useRegister.ts`: only `useMostRecentRegisterBefore` is core, but the guard matches the whole file, so any change to the other hooks there still trips the guard.
+
+- **Month adjacency helpers are duplicated and untested** (touches-core, plan)
+  - `nextMonthOf` / `prevMonthOf` in `RegisterView.tsx` and a copy of `nextMonthOf` in `src/hooks/relockCarryForwardData.ts` decide which register counts as next or prior month (including the December → January year boundary), which drives carry-forward and hard-close promotion. Neither file is core and neither copy has a test. Found by the #64 checker (2026-12-18); unchanged by #64.
+  - Proposed: one shared helper in `src/lib/` with tests, used by both, added to the core path list.
 
 - **Core guard: an approval label survives later commits** (CI-only; no legend tag applies)
   - Today `core-change-approved` stays on a PR after new pushes, so commits made after approval are approved too. CLAUDE.md's PR flow covers this by process: apply the label only as the last step before merging, after the final commit.
@@ -125,7 +124,7 @@
   - Raised by Alex on 2026-12-05 while revising CUJ-07's oracle. He left it out of CUJ-07 on purpose: it is a product decision for the whole app, not a re-lock detail, so discuss it first, then implement.
   - Today: register and transaction saves have no error handling for the user. `handleRelock`, `handleUnlockConfirm`, `handleReopen` and the close flow in `RegisterView.tsx` await the update with no `try`/`catch`, and the TanStack Query mutation hooks in `src/hooks/` define no `onError`. A failed save shows nothing, and `handleRelock` has already cleared the session unlock state before its write. Only account setup, the opening-balance modal, login and the AI reconciliation run show an error.
   - Decide before building: which failures count (network down, session expired, permission or RLS refusal, validation); what the user sees (inline message, banner, toast) and whether it needs a click; whether the screen rolls back to the last saved state or keeps the edit for a retry; and whether a failed write to a closed month still writes an audit entry.
-  - Once decided: a SPEC line (§16 UI or §17 Validation), then the code. The handlers live in `RegisterView.tsx`, which is on the core path list, so the fix goes through the Core guard. E2E would fake the failure with `page.route()`, so check it against the 12-CUJ cap before adding a journey for it.
+  - Once decided: a SPEC line (§16 UI or §17 Validation), then the code. The handlers live in `RegisterView.tsx`, which is no longer core (#64); a fix that changes a status or roll-over decision still goes in `rollover.ts` and through the Core guard. E2E would fake the failure with `page.route()`, so check it against the 12-CUJ cap before adding a journey for it.
 
 - **SPEC drift: the Confirmation # column (#63) isn't in the SPEC yet** (plan)
   - #63 adds a Confirmation # column between Notes and Sched. Date (`transactions.confirmation_number`, migration 007; position decided by Alex, 2026-12-18). The SPEC doesn't have it in four places: §6's Transaction Row table (Notes is I, Sched. Date is J) and its Notes row, which says notes hold confirmation numbers; the `transactions` table in the data model and its `notes` comment; the Sched. Date field section's tab orders; and the "clearing Sched. Date" rule, which says confirmation numbers in notes are untouched.
@@ -160,6 +159,7 @@
 
 - **#64 extracts roll-over decisions only** (decided by Alex, 2026-11-06)
   - [#64](https://github.com/axerazo/dcr/issues/64) moves the remaining roll-over decisions from `RegisterView.tsx` into `src/lib/rollover.ts`. The effects (database updates, audit writes, prompts) stay in the view. Extracting them would be a separate case, not yet decided.
+  - Widened by Alex on 2026-12-18 (planning comment on #64): every month-status rule moves too (the Close & Archive hard-close steps, ready-to-close transitions, the corrupt-state correction, unlock and re-lock status, and the roll-over prompts and notes), so nothing that decides a status change is left in a file outside the core path list.
 
 - **Issues are filed by Claude Code with `gh`** (decided by Alex, 2026-11-06)
   - On 2026-11-06 the GitHub connector's create call only opened an unreliable in-chat form, so Alex handed filing to Claude Code. This replaces the 2026-10-26 decision (planning chat files through the connector). The filing rules are `docs/PLANNING_HANDOFF.md` §5.
