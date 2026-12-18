@@ -21,7 +21,6 @@ describe('core-paths.txt', () => {
       'src/lib/balance.ts',
       'src/lib/monthStatus.ts',
       'src/lib/rollover.ts',
-      'src/components/register/RegisterView.tsx',
       'src/hooks/useRegister.ts',
     ])
     expect(groups.expectations).toEqual(['src/lib/__fixtures__/golden/', 'src/lib/golden.test.ts'])
@@ -116,7 +115,7 @@ describe('evaluate', () => {
     })
 
     it('a modified fixture together with a code change → combined failure, cleared by the label', () => {
-      const files = [file('src/components/register/RegisterView.tsx'), file(FIXTURE)]
+      const files = [file('src/lib/rollover.ts'), file(FIXTURE)]
       expect(evaluate(files, groups, [])).toMatchObject({ ok: false, combined: true })
       expect(evaluate(files, groups, [APPROVAL_LABEL])).toMatchObject({ ok: true, combined: true })
     })
