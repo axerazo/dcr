@@ -72,6 +72,7 @@ export function useAddTransaction() {
       check_number?: number | null
       notes?: string | null
       scheduled_date?: string | null
+      confirmation_number?: string | null
       status?: TransactionStatus
     }): Promise<DbTransaction> => {
       const scheduledDate = payload.scheduled_date ?? null

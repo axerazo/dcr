@@ -25,6 +25,7 @@ interface TransactionTableProps {
     check_number?: number | null
     notes?: string | null
     scheduled_date?: string | null
+    confirmation_number?: string | null
   }) => void
   onOpeningBalanceChange: (newBalance: number) => void
 }
@@ -100,6 +101,7 @@ export function TransactionTable({
             <th className="px-3 py-3 text-right w-32 whitespace-nowrap">Credit (+)</th>
             <th className="px-3 py-3 text-right w-36 whitespace-nowrap">Balance</th>
             <th className="px-3 py-3 text-left w-44 whitespace-nowrap">Notes</th>
+            <th className="px-3 py-3 text-left w-36 whitespace-nowrap">Confirmation #</th>
             <th className="px-3 py-3 text-left w-32 whitespace-nowrap">Sched. Date</th>
           </tr>
           {/* Opening balance row — sticky directly below column headers */}

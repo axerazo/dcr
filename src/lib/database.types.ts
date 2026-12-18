@@ -84,6 +84,7 @@ export interface Database {
           credit: number | null
           notes: string | null
           scheduled_date: string | null
+          confirmation_number: string | null
           created_at: string
           updated_at: string
         }
@@ -98,6 +99,7 @@ export interface Database {
           check_number?: number | null
           notes?: string | null
           scheduled_date?: string | null
+          confirmation_number?: string | null
         }
         Update: {
           row_order?: number
@@ -109,6 +111,7 @@ export interface Database {
           credit?: number | null
           notes?: string | null
           scheduled_date?: string | null
+          confirmation_number?: string | null
         }
       }
       audit_log: {

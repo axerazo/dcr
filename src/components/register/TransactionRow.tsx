@@ -48,6 +48,7 @@ interface EditState {
   credit: string
   notes: string
   scheduled_date: string  // '' when null; stored as YYYY-MM-DD
+  confirmation_number: string  // '' when null (#63)
 }
 
 function toEditState(tx: Transaction): EditState {
@@ -59,6 +60,7 @@ function toEditState(tx: Transaction): EditState {
     credit: tx.credit != null ? String(tx.credit) : '',
     notes: tx.notes ?? '',
     scheduled_date: tx.scheduled_date ?? '',
+    confirmation_number: tx.confirmation_number ?? '',
   }
 }
 
@@ -155,6 +157,7 @@ export function TransactionRow({ transaction: tx, rowIndex, isLocked, accountId,
         credit: credit ?? null,
         notes: state.notes.trim() || null,
         scheduled_date: state.scheduled_date || null,
+        confirmation_number: state.confirmation_number.trim() || null,
       })
 
       if (willAutoReset) {
@@ -435,10 +438,30 @@ export function TransactionRow({ transaction: tx, rowIndex, isLocked, accountId,
             suggestions={notesSuggestions}
             onAccept={(val) => setEditing((s) => s ? { ...s, notes: val } : s)}
             className="w-full bg-transparent border-b border-blue-400 outline-hidden text-xs text-slate-500"
-            placeholder="Notes / Confirmation number..."
+            placeholder="Notes..."
           />
         ) : (
           <span className="text-xs text-slate-400 truncate block">{tx.notes ?? ''}</span>
+        )}
+      </td>
+
+      {/* Confirmation # — between Notes and Sched. Date (#63). Independent of Sched. Date and status. */}
+      <td className="px-3 py-2 w-36">
+        {editing ? (
+          <input
+            type="text"
+            value={display.confirmation_number}
+            onChange={(e) => setEditing({ ...editing, confirmation_number: e.target.value })}
+            onBlur={handleBlur}
+            onFocus={handleFocus}
+            aria-label="Confirmation #"
+            className="w-full bg-transparent border-b border-blue-400 outline-hidden text-xs"
+            placeholder="Confirmation #"
+          />
+        ) : (
+          <span className="text-xs tabular-nums text-slate-500 truncate block">
+            {tx.confirmation_number ?? ''}
+          </span>
         )}
       </td>
 
@@ -519,12 +542,13 @@ interface NewTransactionRowProps {
     check_number?: number | null
     notes?: string | null
     scheduled_date?: string | null
+    confirmation_number?: string | null
     status?: TransactionStatus
   }) => void
 }
 
 function blankDraft(): EditState {
-  return { check_number: '', date: todayIso(), description: '', debit: '', credit: '', notes: '', scheduled_date: '' }
+  return { check_number: '', date: todayIso(), description: '', debit: '', credit: '', notes: '', scheduled_date: '', confirmation_number: '' }
 }
 
 export function NewTransactionRow({
@@ -547,6 +571,7 @@ export function NewTransactionRow({
   const debitRef        = useRef<HTMLInputElement>(null)
   const creditRef       = useRef<HTMLInputElement>(null)
   const notesRef        = useRef<HTMLInputElement>(null)
+  const confirmationRef = useRef<HTMLInputElement>(null)
   const schedDateRef    = useRef<HTMLInputElement>(null)
 
   // Bumped by activate() and resetAndContinue() to move focus to Date.
@@ -576,7 +601,8 @@ export function NewTransactionRow({
       !draft.description.trim() &&
       !draft.debit &&
       !draft.credit &&
-      !draft.notes.trim()
+      !draft.notes.trim() &&
+      !draft.confirmation_number.trim()
     )
   }
 
@@ -623,6 +649,7 @@ export function NewTransactionRow({
       check_number: draft.check_number ? parseInt(draft.check_number, 10) : null,
       notes: (notesVal ?? '').trim() || null,
       scheduled_date: draft.scheduled_date || null,
+      confirmation_number: draft.confirmation_number.trim() || null,
       status: draftStatus,
     })
     invalidateSuggestionCache(accountId)
@@ -832,7 +859,7 @@ export function NewTransactionRow({
       {/* Balance — excluded from tab order */}
       <td className="px-2 py-1.5 w-32 text-center text-slate-300 text-xs" tabIndex={-1}>computed</td>
 
-      {/* Notes — Tab advances to Sched. Date; Enter saves */}
+      {/* Notes — Tab advances to Confirmation #; Enter saves */}
       <td className="px-2 py-1.5 w-40">
         <AutocompleteInput
           ref={notesRef}
@@ -845,7 +872,7 @@ export function NewTransactionRow({
               handleSubmit()
             } else if (e.key === 'Tab' && !e.shiftKey) {
               e.preventDefault()
-              schedDateRef.current?.focus()
+              confirmationRef.current?.focus()
             } else if (e.key === 'Escape') {
               e.preventDefault()
               handleEscape()
@@ -856,7 +883,32 @@ export function NewTransactionRow({
             handleSubmit(val)
           }}
           className={`${base} border-slate-200`}
-          placeholder="Notes / Confirmation number..."
+          placeholder="Notes..."
+        />
+      </td>
+
+      {/* Confirmation # (#63) — Tab advances to Sched. Date; Enter saves */}
+      <td className="px-2 py-1.5 w-32">
+        <input
+          ref={confirmationRef}
+          type="text"
+          value={draft.confirmation_number}
+          onChange={(e) => setDraft((d) => ({ ...d, confirmation_number: e.target.value }))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              handleSubmit()
+            } else if (e.key === 'Tab' && !e.shiftKey) {
+              e.preventDefault()
+              schedDateRef.current?.focus()
+            } else if (e.key === 'Escape') {
+              e.preventDefault()
+              handleEscape()
+            }
+          }}
+          aria-label="Confirmation #"
+          className={`${base} border-slate-200`}
+          placeholder="Confirmation #"
         />
       </td>
 

@@ -127,6 +127,14 @@
   - Decide before building: which failures count (network down, session expired, permission or RLS refusal, validation); what the user sees (inline message, banner, toast) and whether it needs a click; whether the screen rolls back to the last saved state or keeps the edit for a retry; and whether a failed write to a closed month still writes an audit entry.
   - Once decided: a SPEC line (§16 UI or §17 Validation), then the code. The handlers live in `RegisterView.tsx`, which is on the core path list, so the fix goes through the Core guard. E2E would fake the failure with `page.route()`, so check it against the 12-CUJ cap before adding a journey for it.
 
+- **SPEC drift: the Confirmation # column (#63) isn't in the SPEC yet** (plan)
+  - #63 adds a Confirmation # column between Notes and Sched. Date (`transactions.confirmation_number`, migration 007; position decided by Alex, 2026-12-18). The SPEC doesn't have it in four places: §6's Transaction Row table (Notes is I, Sched. Date is J) and its Notes row, which says notes hold confirmation numbers; the `transactions` table in the data model and its `notes` comment; the Sched. Date field section's tab orders; and the "clearing Sched. Date" rule, which says confirmation numbers in notes are untouched.
+  - New tab orders: add row Notes → Confirmation # → Sched. Date → Save (Enter on Notes or Confirmation # saves; Tab or Enter on Sched. Date still submits). Edit row Notes → Confirmation # → Sched. Date, with autosave when focus leaves the row.
+  - The Notes placeholder is now "Notes..." (Alex, 2026-12-18).
+
+- **E2E page object: the Notes locator still uses the old placeholder** (test)
+  - `addTransaction` in `e2e/pages/RegisterPage.ts` finds the Notes field by the name "Notes / Confirmation number...", which #63 changed to "Notes...". No spec passes `notes` today, so nothing fails yet, but the first one that does will. Fix in a spec agent worktree: find the field by "Notes", add `confirmationNumber` to `addTransaction`, and add Confirmation # to the `COL` comment.
+
 ## **Decisions**
 
 - **Builder and checker agents replace the two fixed lanes** (decided by Alex, 2026-12-17)

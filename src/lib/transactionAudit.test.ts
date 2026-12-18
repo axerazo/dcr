@@ -21,6 +21,7 @@ function tx(overrides: Partial<DbTransaction> = {}): DbTransaction {
     credit: null,
     notes: null,
     scheduled_date: null,
+    confirmation_number: null,
     created_at: '2025-04-01T00:00:00Z',
     updated_at: '2025-04-01T00:00:00Z',
     ...overrides,
@@ -106,6 +107,43 @@ describe('buildTransactionAuditEntries — field edits', () => {
     ])
   })
 
+  it('a confirmation number edit is audited like any other field (#63)', () => {
+    const entries = buildTransactionAuditEntries(
+      tx({ confirmation_number: null }),
+      tx({ confirmation_number: 'CONF-12345' }),
+      editCtx,
+    )
+    expect(entries).toEqual([
+      { ...base, action: 'edited', field_changed: 'confirmation_number', value_before: null, value_after: 'CONF-12345' },
+    ])
+    const changed = buildTransactionAuditEntries(
+      tx({ confirmation_number: 'CONF-12345' }),
+      tx({ confirmation_number: 'CONF-12346' }),
+      editCtx,
+    )
+    expect(changed).toEqual([
+      { ...base, action: 'edited', field_changed: 'confirmation_number', value_before: 'CONF-12345', value_after: 'CONF-12346' },
+    ])
+  })
+
+  it('a confirmation number edit is not audited outside an unlocked closed month (#63)', () => {
+    const entries = buildTransactionAuditEntries(
+      tx({ confirmation_number: null }),
+      tx({ confirmation_number: 'CONF-12345' }),
+      ctx,
+    )
+    expect(entries).toEqual([])
+  })
+
+  it('a status change with an unchanged confirmation number audits only the transition (#63)', () => {
+    const entries = buildTransactionAuditEntries(
+      tx({ status: 'scheduled', scheduled_date: '2099-01-01', confirmation_number: 'CONF-1' }),
+      tx({ status: 'cleared', scheduled_date: '2099-01-01', confirmation_number: 'CONF-1' }),
+      editCtx,
+    )
+    expect(entries.map((e) => [e.action, e.field_changed])).toEqual([['status_changed', 'status']])
+  })
+
   it('currency within half a cent is not an edit (currencyEq, Hard rule 2)', () => {
     const entries = buildTransactionAuditEntries(tx({ debit: 0.1 + 0.2 }), tx({ debit: 0.3 }), editCtx)
     expect(entries).toEqual([])
@@ -126,6 +164,7 @@ describe('buildTransactionAuditEntries — field edits', () => {
   it('covers every editable column and never status or computed fields', () => {
     expect([...AUDITED_FIELDS]).toEqual([
       'check_number', 'date', 'description', 'debit', 'credit', 'notes', 'scheduled_date',
+      'confirmation_number',
     ])
   })
 })

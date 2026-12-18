@@ -35,6 +35,7 @@ export const AUDITED_FIELDS = [
   'credit',
   'notes',
   'scheduled_date',
+  'confirmation_number',
 ] as const
 
 type AuditedField = (typeof AUDITED_FIELDS)[number]
@@ -62,7 +63,7 @@ function fieldChanged(field: AuditedField, before: DbTransaction, after: DbTrans
   return a !== b
 }
 
-function serialize(value: string | number | null): string | null {
+function serialize(value: string | number | null | undefined): string | null {
   return value == null ? null : String(value)
 }
 
