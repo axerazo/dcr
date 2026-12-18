@@ -438,7 +438,7 @@ export function TransactionRow({ transaction: tx, rowIndex, isLocked, accountId,
             suggestions={notesSuggestions}
             onAccept={(val) => setEditing((s) => s ? { ...s, notes: val } : s)}
             className="w-full bg-transparent border-b border-blue-400 outline-hidden text-xs text-slate-500"
-            placeholder="Notes / Confirmation number..."
+            placeholder="Notes..."
           />
         ) : (
           <span className="text-xs text-slate-400 truncate block">{tx.notes ?? ''}</span>
@@ -883,7 +883,7 @@ export function NewTransactionRow({
             handleSubmit(val)
           }}
           className={`${base} border-slate-200`}
-          placeholder="Notes / Confirmation number..."
+          placeholder="Notes..."
         />
       </td>
 
