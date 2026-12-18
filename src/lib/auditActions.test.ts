@@ -29,24 +29,40 @@ const ALL_ACTIONS: Record<AuditAction, true> = {
   month_reopened: true,
 }
 
+// Values the hosted constraint allowed before #120. They stay allowed so no
+// existing hosted row fails the check.
+const KEPT_FROM_HOSTED = ['created', 'updated', 'month_unlocked', 'mismatch_resolved']
+
 const MIGRATIONS_DIR = join(process.cwd(), 'supabase', 'migrations')
 
-/** The values allowed by the newest migration that sets audit_log_action_check. */
+/**
+ * The values allowed by audit_log_action_check after all migrations run in
+ * order. Fails if the last migration to touch the constraint drops it
+ * without adding it back.
+ */
 function allowedActionsFromMigrations(dir = MIGRATIONS_DIR): Set<string> {
   const files = readdirSync(dir)
     .filter((f) => f.endsWith('.sql'))
     .sort()
   let latest: string | null = null
+  let droppedLast = false
   for (const f of files) {
-    const sql = readFileSync(join(dir, f), 'utf8')
-    if (/ADD\s+CONSTRAINT\s+audit_log_action_check/i.test(sql)) latest = sql
+    const sql = readFileSync(join(dir, f), 'utf8').replace(/--.*$/gm, '')
+    const ops = sql.matchAll(/(DROP|ADD)\s+CONSTRAINT\s+(?:IF\s+EXISTS\s+)?audit_log_action_check/gi)
+    for (const op of ops) {
+      if (op[1].toUpperCase() === 'ADD') {
+        latest = sql.slice(op.index)
+        droppedLast = false
+      } else {
+        droppedLast = true
+      }
+    }
   }
+  if (droppedLast) throw new Error('The last migration drops audit_log_action_check without adding it back')
   if (!latest) throw new Error('No migration sets audit_log_action_check')
-  const block = latest.slice(latest.search(/ADD\s+CONSTRAINT\s+audit_log_action_check/i))
-  const inList = block.match(/action\s+IN\s*\(([\s\S]*?)\)\s*\)/i)
+  const inList = latest.match(/action\s+IN\s*\(([\s\S]*?)\)\s*\)/i)
   if (!inList) throw new Error('Could not find the action IN (...) list')
-  const withoutComments = inList[1].replace(/--.*$/gm, '')
-  return new Set([...withoutComments.matchAll(/'([^']+)'/g)].map((m) => m[1]))
+  return new Set([...inList[1].matchAll(/'([^']+)'/g)].map((m) => m[1]))
 }
 
 describe('audit_log_action_check', () => {
@@ -56,7 +72,7 @@ describe('audit_log_action_check', () => {
     expect(allowed.has(action)).toBe(true)
   })
 
-  it('allows "edited", the value missing from the hosted database (#120)', () => {
-    expect(allowed.has('edited')).toBe(true)
+  it.each(KEPT_FROM_HOSTED)('still allows "%s", kept from the hosted list', (action) => {
+    expect(allowed.has(action)).toBe(true)
   })
 })
