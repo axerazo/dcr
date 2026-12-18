@@ -8,7 +8,8 @@ in CLAUDE.md ("Who builds, who checks", "PR flow"). Git and PR commands are in
 
 ## A. One-time setup (confirm each is done)
 
-- [ ] Archive the old DCR Desktop and DCR Planning projects. Plan in the DCR project in Claude Duet.
+- [x] Archive the old DCR Planning project. Plan in the DCR project, which Claude Desktop and
+      Claude Duet share. Done 2026-12-18.
 - [x] Retire `planning/PLAN.md` (the issues are the backlog) and make CLAUDE.md "Planning → issues"
       match. Done in #57; the contract is `docs/PLANNING_HANDOFF.md`.
 - [x] Core guard is listed as Required in the "main: PR + CI required" ruleset, with

@@ -99,7 +99,8 @@ gh pr create --draft --fill             # or open the compare URL GitHub prints 
 - QA's sign-off starts after the review has posted (CLAUDE.md "PR flow" step 5): read the review
   (`claude[bot]`) and address it on the same branch → manual steps, if any →
   `npm run test:e2e:flake` → `core-change-approved` last (core PRs only) → merge.
-- **Lint, build, test** and **E2E (Playwright)** must be green (required by the ruleset).
+- **Lint, build, test**, **E2E (Playwright)** and **Core guard** must be green (required by the
+  ruleset).
 - Your merge is the approval.
 - **Exception:** a PR that changes `.github/workflows/claude-code-review.yml` is skipped by
   the review action by design (workflow validation). It works once merged.
