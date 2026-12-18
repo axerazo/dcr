@@ -445,6 +445,26 @@ export function TransactionRow({ transaction: tx, rowIndex, isLocked, accountId,
         )}
       </td>
 
+      {/* Confirmation # — between Notes and Sched. Date (#63). Independent of Sched. Date and status. */}
+      <td className="px-3 py-2 w-36">
+        {editing ? (
+          <input
+            type="text"
+            value={display.confirmation_number}
+            onChange={(e) => setEditing({ ...editing, confirmation_number: e.target.value })}
+            onBlur={handleBlur}
+            onFocus={handleFocus}
+            aria-label="Confirmation #"
+            className="w-full bg-transparent border-b border-blue-400 outline-hidden text-xs"
+            placeholder="Confirmation #"
+          />
+        ) : (
+          <span className="text-xs tabular-nums text-slate-500 truncate block">
+            {tx.confirmation_number ?? ''}
+          </span>
+        )}
+      </td>
+
       {/* Sched. Date — Column J */}
       <td className="px-3 py-2 w-32">
         {editing ? (
@@ -465,10 +485,6 @@ export function TransactionRow({ transaction: tx, rowIndex, isLocked, accountId,
                   e.preventDefault()
                   setEditing({ ...editing, scheduled_date: '' })
                 }}
-                // Tab passes through × on the way to Confirmation # (#63): keep the
-                // row in edit mode while it has focus, and autosave when focus leaves.
-                onFocus={handleFocus}
-                onBlur={handleBlur}
                 className="text-slate-400 hover:text-red-500 text-base leading-none shrink-0"
                 title="Clear scheduled date"
               >
@@ -479,26 +495,6 @@ export function TransactionRow({ transaction: tx, rowIndex, isLocked, accountId,
         ) : (
           <span className="text-xs tabular-nums text-slate-500">
             {tx.scheduled_date ? formatDate(tx.scheduled_date) : ''}
-          </span>
-        )}
-      </td>
-
-      {/* Confirmation # — Column K (#63). Independent of Sched. Date and status. */}
-      <td className="px-3 py-2 w-36">
-        {editing ? (
-          <input
-            type="text"
-            value={display.confirmation_number}
-            onChange={(e) => setEditing({ ...editing, confirmation_number: e.target.value })}
-            onBlur={handleBlur}
-            onFocus={handleFocus}
-            aria-label="Confirmation #"
-            className="w-full bg-transparent border-b border-blue-400 outline-hidden text-xs"
-            placeholder="Confirmation #"
-          />
-        ) : (
-          <span className="text-xs tabular-nums text-slate-500 truncate block">
-            {tx.confirmation_number ?? ''}
           </span>
         )}
       </td>
@@ -575,6 +571,7 @@ export function NewTransactionRow({
   const debitRef        = useRef<HTMLInputElement>(null)
   const creditRef       = useRef<HTMLInputElement>(null)
   const notesRef        = useRef<HTMLInputElement>(null)
+  const confirmationRef = useRef<HTMLInputElement>(null)
   const schedDateRef    = useRef<HTMLInputElement>(null)
 
   // Bumped by activate() and resetAndContinue() to move focus to Date.
@@ -862,7 +859,7 @@ export function NewTransactionRow({
       {/* Balance — excluded from tab order */}
       <td className="px-2 py-1.5 w-32 text-center text-slate-300 text-xs" tabIndex={-1}>computed</td>
 
-      {/* Notes — Tab advances to Sched. Date; Enter saves */}
+      {/* Notes — Tab advances to Confirmation #; Enter saves */}
       <td className="px-2 py-1.5 w-40">
         <AutocompleteInput
           ref={notesRef}
@@ -875,7 +872,7 @@ export function NewTransactionRow({
               handleSubmit()
             } else if (e.key === 'Tab' && !e.shiftKey) {
               e.preventDefault()
-              schedDateRef.current?.focus()
+              confirmationRef.current?.focus()
             } else if (e.key === 'Escape') {
               e.preventDefault()
               handleEscape()
@@ -887,6 +884,31 @@ export function NewTransactionRow({
           }}
           className={`${base} border-slate-200`}
           placeholder="Notes / Confirmation number..."
+        />
+      </td>
+
+      {/* Confirmation # (#63) — Tab advances to Sched. Date; Enter saves */}
+      <td className="px-2 py-1.5 w-32">
+        <input
+          ref={confirmationRef}
+          type="text"
+          value={draft.confirmation_number}
+          onChange={(e) => setDraft((d) => ({ ...d, confirmation_number: e.target.value }))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              handleSubmit()
+            } else if (e.key === 'Tab' && !e.shiftKey) {
+              e.preventDefault()
+              schedDateRef.current?.focus()
+            } else if (e.key === 'Escape') {
+              e.preventDefault()
+              handleEscape()
+            }
+          }}
+          aria-label="Confirmation #"
+          className={`${base} border-slate-200`}
+          placeholder="Confirmation #"
         />
       </td>
 
@@ -907,28 +929,6 @@ export function NewTransactionRow({
             }
           }}
           className={`${base} border-slate-200`}
-        />
-      </td>
-
-      {/* Confirmation # (#63) — Tab/Enter saves. Reached by click or Shift+Tab: Tab on
-          Sched. Date still submits the row (SPEC tab order). */}
-      <td className="px-2 py-1.5 w-32">
-        <input
-          type="text"
-          value={draft.confirmation_number}
-          onChange={(e) => setDraft((d) => ({ ...d, confirmation_number: e.target.value }))}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
-              e.preventDefault()
-              handleSubmit()
-            } else if (e.key === 'Escape') {
-              e.preventDefault()
-              handleEscape()
-            }
-          }}
-          aria-label="Confirmation #"
-          className={`${base} border-slate-200`}
-          placeholder="Confirmation #"
         />
       </td>
 

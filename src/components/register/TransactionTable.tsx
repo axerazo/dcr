@@ -101,8 +101,8 @@ export function TransactionTable({
             <th className="px-3 py-3 text-right w-32 whitespace-nowrap">Credit (+)</th>
             <th className="px-3 py-3 text-right w-36 whitespace-nowrap">Balance</th>
             <th className="px-3 py-3 text-left w-44 whitespace-nowrap">Notes</th>
-            <th className="px-3 py-3 text-left w-32 whitespace-nowrap">Sched. Date</th>
             <th className="px-3 py-3 text-left w-36 whitespace-nowrap">Confirmation #</th>
+            <th className="px-3 py-3 text-left w-32 whitespace-nowrap">Sched. Date</th>
           </tr>
           {/* Opening balance row — sticky directly below column headers */}
           <tr className="group/ob bg-slate-200 border-b border-slate-300 text-xs text-slate-600 font-medium">
