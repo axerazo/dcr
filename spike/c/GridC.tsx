@@ -101,6 +101,11 @@ export function GridC({ store }: { store: RegisterStore }) {
     const field = prev.column.getColId() as Field
     if (!row || !EDIT_ORDER.includes(field)) return p.nextCellPosition ?? false
     const values = row.kind === 'tx' ? { debit: row.tx.debit, credit: row.tx.credit } : { debit: null, credit: null }
+    // Tab fires before the edit is saved, so read the value still in the editor
+    if (p.editing && (field === 'debit' || field === 'credit')) {
+      const typed = api.getCellEditorInstances()[0]?.getValue?.()
+      values[field] = typed == null || String(typed).trim() === '' ? null : Number(String(typed).replace(/[$,]/g, ''))
+    }
     let f: Field | null = field
     while ((f = nextField(f, values))) {
       if (isEditable(row, f, storeRef.current.locked)) {

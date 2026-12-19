@@ -35,6 +35,22 @@ function row(page: Page, id: string): Locator {
 function cell(page: Page, id: string, field: string): Locator {
   return row(page, id).locator(`[data-col="${field}"], [col-id="${field}"]`).first()
 }
+// AG Grid only keeps the rows near the viewport in the DOM, so a test must scroll a row
+// into the DOM before it can find it. Today's table renders every row.
+async function reveal(page: Page, id: string): Promise<void> {
+  if (proto() === 'a' || (await row(page, id).count()) > 0) return
+  const grid = page.locator('.ag-root-wrapper')
+  await grid.hover()
+  await page.mouse.wheel(0, -100000)
+  for (let i = 0; i < 60 && (await row(page, id).count()) === 0; i++) {
+    await page.mouse.wheel(0, 400)
+    await page.waitForTimeout(60)
+  }
+}
+async function at(page: Page, id: string, field: string): Promise<Locator> {
+  await reveal(page, id)
+  return cell(page, id, field)
+}
 function rowByText(page: Page, text: string): Locator {
   return page.locator(rowSel(), { hasText: text }).first()
 }
@@ -46,6 +62,7 @@ function money(s: string): number | null {
   return neg ? -n : n
 }
 async function balanceOf(page: Page, id: string): Promise<number | null> {
+  await reveal(page, id)
   return money(await cell(page, id, 'balance').innerText())
 }
 async function position(page: Page, id: string): Promise<number> {
@@ -55,7 +72,8 @@ async function position(page: Page, id: string): Promise<number> {
       id,
     )
   }
-  const v = await row(page, id).getAttribute('row-index')
+  await reveal(page, id)
+  const v = await row(page, id).first().getAttribute('row-index')
   return v == null ? -1 : Number(v)
 }
 async function focusedCol(page: Page): Promise<string | null> {
@@ -100,7 +118,7 @@ test.afterEach(async () => {
 test('1 spreadsheet entry: type into a blank row, smart Tab skips, autosave, engine balance', async ({ page }) => {
   await open(page)
   const before = await balanceOf(page, 'tx-60')
-  await cell(page, 'blank-0', 'description').click()
+  await (await at(page, 'blank-0', 'description')).click()
   await page.keyboard.type('Probe coffee')
   await page.keyboard.press('Tab')
   await page.waitForTimeout(200)
@@ -116,7 +134,7 @@ test('1 spreadsheet entry: type into a blank row, smart Tab skips, autosave, eng
 
   const created = rowByText(page, 'Probe coffee')
   await expect.soft(created).toBeVisible()
-  const newBalance = money(await created.locator('[data-col="balance"], [col-id="balance"]').first().innerText())
+  const newBalance = money(await created.locator('[data-col="balance"], [col-id="balance"]').first().innerText().catch(() => ''))
   record('entry', {
     tabAfterDescription: afterDescription, tabAfterStatus: afterStatus, tabAfterDebit: afterDebit,
     expected: 'status, debit, notes (Credit skipped because Debit has a value)',
@@ -133,9 +151,9 @@ test('2 move rows: cut and paste (and drag where offered), closing balance uncha
   await open(page)
   const final = await balanceOf(page, 'tx-60')
   const tx1Before = await balanceOf(page, 'tx-1')
-  await cell(page, 'tx-3', 'description').click()
+  await (await at(page, 'tx-3', 'description')).click()
   await page.keyboard.press('Control+x')
-  await cell(page, 'tx-1', 'description').click()
+  await (await at(page, 'tx-1', 'description')).click()
   await page.keyboard.press('Control+v')
   await page.waitForTimeout(300)
   const cutPaste = {
@@ -148,6 +166,7 @@ test('2 move rows: cut and paste (and drag where offered), closing balance uncha
   expect.soft(cutPaste.finalBalanceUnchanged).toBe(true)
 
   if (proto() === 'c') {
+    await reveal(page, 'tx-6')
     const handle = row(page, 'tx-6').locator('.ag-drag-handle, .ag-row-drag').first()
     const targetPos = await position(page, 'tx-2')
     let drag: Result = { offered: await handle.count() > 0 }
@@ -173,9 +192,9 @@ test('3 sort is a view: balances unchanged, moves blocked, blank rows return aft
   const notice = await page.getByText('Sort or filter is on').isVisible()
   const b10Sorted = await balanceOf(page, 'tx-10')
   const auditBefore = await auditCount(page)
-  await cell(page, 'tx-10', 'description').click()
+  await (await at(page, 'tx-10', 'description')).click()
   await page.keyboard.press('Control+x')
-  await cell(page, 'tx-20', 'description').click()
+  await (await at(page, 'tx-20', 'description')).click()
   await page.keyboard.press('Control+v')
   const moveBlocked = (await auditCount(page)) === auditBefore
   await header.click()
@@ -195,10 +214,10 @@ test('4 filter is a view: only matching rows, real balances', async ({ page }) =
   const before = id ? await balanceOf(page, id) : null
   const input = proto() === 'a'
     ? page.getByLabel('Filter Description')
-    : page.locator('.ag-floating-filter input').nth(2)
+    : page.getByLabel('Description Filter Input')
   await input.fill('Grocery')
   await page.waitForTimeout(800)
-  const texts = await page.locator(rowSel()).allInnerTexts()
+  const texts = (await page.locator(rowSel()).allInnerTexts()).filter((t) => t.trim() !== '')
   const allMatch = texts.length > 0 && texts.every((t) => t.includes('Grocery'))
   const after = id ? await balanceOf(page, id) : null
   record('filterView', { visibleRows: texts.length, allMatch, balanceUnchanged: before === after, blankRowsHidden: (await row(page, 'blank-0').count()) === 0 })
@@ -224,12 +243,12 @@ test('5 newest first (#62): order flips, blanks on top, same balances', async ({
 test('6 read-only: void rows and a locked month take no edits', async ({ page }) => {
   await open(page)
   const n = await auditCount(page)
-  await cell(page, 'tx-8', 'description').dblclick()
+  await (await at(page, 'tx-8', 'description')).dblclick()
   await page.keyboard.type('zz')
   await page.keyboard.press('Enter')
-  const voidReadOnly = (await auditCount(page)) === n && !(await cell(page, 'tx-8', 'description').innerText()).includes('zz')
+  const voidReadOnly = (await auditCount(page)) === n && !(await (await at(page, 'tx-8', 'description')).innerText()).includes('zz')
   await page.getByLabel('Locked month').check()
-  await cell(page, 'tx-5', 'description').dblclick()
+  await (await at(page, 'tx-5', 'description')).dblclick()
   await page.keyboard.type('zz')
   await page.keyboard.press('Enter')
   const lockedReadOnly = (await auditCount(page)) === n
@@ -240,7 +259,7 @@ test('6 read-only: void rows and a locked month take no edits', async ({ page })
 
 test('7 status menu saves through onSave', async ({ page }) => {
   await open(page)
-  const c = cell(page, 'tx-12', 'status')
+  const c = await at(page, 'tx-12', 'status')
   let opened = false
   if (proto() === 'a') {
     await c.click()
@@ -250,9 +269,10 @@ test('7 status menu saves through onSave', async ({ page }) => {
     if (opened) { await sel.selectOption('void'); await page.keyboard.press('Enter') }
   } else {
     await c.dblclick()
-    const opt = page.locator('.ag-list-item, [role="option"]', { hasText: /^void$/ }).first()
+    const opt = page.locator('.ag-list-item, .ag-select-list-item, [role="option"]', { hasText: /^void$/i }).first()
     opened = await opt.isVisible().catch(() => false)
     if (opened) await opt.click()
+    else console.log('STATUS EDITOR DIAG', await row(page, 'tx-12').first().innerHTML().catch(() => ''), await page.locator('.ag-popup').innerHTML().catch(() => 'no popup'))
     await page.keyboard.press('Enter')
   }
   await page.waitForTimeout(300)
@@ -289,7 +309,7 @@ test('10 performance at 220 entries (250 display rows), production build', async
     return Math.round(performance.now() - (m?.startTime ?? 0))
   })
   // Keystroke-to-next-frame while typing into a cell editor
-  await cell(page, 'tx-5', 'notes').click()
+  await (await at(page, 'tx-5', 'notes')).click()
   await page.keyboard.press('Enter')
   await page.evaluate(() => {
     const w = window as unknown as { __lat: number[] }
