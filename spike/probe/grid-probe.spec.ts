@@ -180,6 +180,21 @@ test('2 move rows: cut and paste (and drag where offered), closing balance uncha
   expect.soft(cutPaste.positions['tx-3']).toBe(0)
   expect.soft(cutPaste.finalBalanceUnchanged).toBe(true)
 
+  if (proto() === 'a') {
+    // Copy a whole row and paste it above another: one more entry, logged as a copy
+    await (await at(page, 'tx-5', 'description')).click()
+    await page.keyboard.press('Control+c')
+    await (await at(page, 'tx-1', 'description')).click()
+    await page.keyboard.press('Control+v')
+    await page.waitForTimeout(300)
+    const metaAfter = await page.locator('.meta').innerText()
+    const audit = await auditText(page)
+    record('copyPaste', { metaAfter, copyLogged: audit.includes('onCreate (copy)'), finalBalanceChanged: (await balanceOf(page, 'tx-60')) !== final })
+    expect.soft(metaAfter).toContain('61 entries')
+  } else {
+    record('copyPaste', { built: false })
+  }
+
   if (proto() === 'c') {
     await reveal(page, 'tx-6')
     const handle = row(page, 'tx-6').locator('.ag-drag-handle, .ag-row-drag').first()
