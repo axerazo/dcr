@@ -89,6 +89,14 @@ async function focusedCol(page: Page): Promise<string | null> {
     return el?.getAttribute('data-col') ?? el?.getAttribute('col-id') ?? null
   })
 }
+// The first blank display row's id, from the prototypes' test hook
+async function firstBlank(page: Page): Promise<string | null> {
+  return page.evaluate(() => {
+    const st = (window as unknown as { __spikeStore?: { displayRows: { kind: string; id: string }[] } }).__spikeStore
+    const blanks = st?.displayRows.filter((r) => r.kind === 'blank') ?? []
+    return blanks.length ? blanks[st && (st as unknown as { order: string }).order === 'newest' ? blanks.length - 1 : 0].id : null
+  })
+}
 const auditCount = (page: Page) => page.locator('.audit li').count()
 const auditText = (page: Page) => page.locator('.audit').innerText()
 
@@ -125,7 +133,7 @@ test.afterEach(async () => {
 test('1 spreadsheet entry: type into a blank row, smart Tab skips, autosave, engine balance', async ({ page }) => {
   await open(page)
   const before = await balanceOf(page, 'tx-60')
-  await (await at(page, 'blank-0', 'description')).click()
+  await (await at(page, (await firstBlank(page))!, 'description')).click()
   await page.keyboard.type('Probe coffee')
   await page.keyboard.press('Tab')
   await page.waitForTimeout(200)
@@ -208,7 +216,7 @@ test('3 sort is a view: balances unchanged, moves blocked, blank rows return aft
   await header.click()
   await page.waitForTimeout(300)
   const cleared = !(await page.getByText('Sort or filter is on').isVisible())
-  const blankBack = (await row(page, 'blank-0').count()) > 0
+  const blankBack = (await firstBlank(page)) != null
   record('sortView', { noticeShown: notice, balanceUnchanged: b10 === b10Sorted, moveBlocked, clearedAfterThreeClicks: cleared, blankRowsBack: blankBack })
   expect.soft(b10Sorted).toBe(b10)
   expect.soft(moveBlocked).toBe(true)
@@ -227,7 +235,7 @@ test('4 filter is a view: only matching rows, real balances', async ({ page }) =
   const texts = (await page.locator(rowSel()).allInnerTexts()).filter((t) => t.trim() !== '')
   const allMatch = texts.length > 0 && texts.every((t) => t.includes('Grocery'))
   const after = id ? await balanceOf(page, id) : null
-  record('filterView', { sample: texts.slice(0, 4).map((t) => t.replace(/\s+/g, ' ').slice(0, 80)), visibleRows: texts.length, allMatch, balanceUnchanged: before === after, blankRowsHidden: (await row(page, 'blank-0').count()) === 0 })
+  record('filterView', { sample: texts.slice(0, 4).map((t) => t.replace(/\s+/g, ' ').slice(0, 80)), visibleRows: texts.length, allMatch, balanceUnchanged: before === after, blankRowsHidden: (await firstBlank(page)) == null })
   expect.soft(allMatch).toBe(true)
   expect.soft(after).toBe(before)
 })
@@ -239,7 +247,7 @@ test('5 newest first (#62): order flips, blanks on top, same balances', async ({
   await page.waitForTimeout(300)
   const r = {
     tx60BeforeTx59: (await position(page, 'tx-60')) < (await position(page, 'tx-59')),
-    blankAboveEntries: (await position(page, 'blank-0')) < (await position(page, 'tx-60')),
+    blankAboveEntries: (await position(page, (await firstBlank(page))!)) < (await position(page, 'tx-60')),
     balanceUnchanged: (await balanceOf(page, 'tx-60')) === b,
   }
   record('newestFirst', r)

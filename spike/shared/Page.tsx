@@ -10,6 +10,8 @@ const ENTRIES = Math.max(0, Math.min(1000, Number(params.get('entries') ?? 60) |
 
 function Page({ title, Grid }: { title: string; Grid: ComponentType<{ store: RegisterStore }> }) {
   const store = useRegisterStore(ENTRIES)
+  // Test hook for the probe: which rows are entries and which are blank display rows
+  ;(window as unknown as { __spikeStore?: RegisterStore }).__spikeStore = store
   return (
     <div className="page">
       <div className="main">

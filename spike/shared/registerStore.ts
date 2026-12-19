@@ -57,6 +57,10 @@ export function useRegisterStore(initialCount = 60) {
   const [displayCount, setDisplayCount] = useState(DEFAULT_DISPLAY_ROWS)
   const [cutId, setCutId] = useState<string | null>(null)
   const [audit, setAudit] = useState<AuditEntry[]>([])
+  // Each blank display row has an id it hands to the entry typed into it, so the grid keeps
+  // treating that row as the same row (focus and editing stay put). In the app this would be
+  // a client-generated UUID sent with the insert.
+  const [createdFromBlank, setCreatedFromBlank] = useState(0)
 
   const log = useCallback((call: string, detail: string) => {
     setAudit((a) => [{ at: Date.now(), call, detail }, ...a].slice(0, 12))
@@ -80,11 +84,11 @@ export function useRegisterStore(initialCount = 60) {
     if (!viewActive) {
       // Display rows are never stored: blank slots up to the display count (at least one)
       const blanks = Math.max(1, displayCount - inRowOrder.length)
-      const blankRows: DisplayRow[] = Array.from({ length: blanks }, (_, i) => ({ kind: 'blank', id: `blank-${i}`, slot: i }))
+      const blankRows: DisplayRow[] = Array.from({ length: blanks }, (_, i) => ({ kind: 'blank', id: `b-${createdFromBlank + i}`, slot: i }))
       rows = order === 'newest' ? [...blankRows.reverse(), ...rows] : [...rows, ...blankRows]
     }
     return rows
-  }, [inRowOrder, balances, order, viewActive, displayCount])
+  }, [inRowOrder, balances, order, viewActive, displayCount, createdFromBlank])
 
   const onSave = useCallback((id: string, changes: Partial<DbTransaction>) => {
     setTransactions((txs) => txs.map((t) => (t.id === id ? { ...t, ...changes, updated_at: new Date().toISOString() } : t)))
@@ -96,8 +100,11 @@ export function useRegisterStore(initialCount = 60) {
     log('onVoid', id)
   }, [log])
 
+  // New entries always go right after the last entry, where the first blank row is, so they
+  // take that blank's id
   const onCreate = useCallback((payload: Partial<DbTransaction>): string => {
-    const id = `tx-new-${Date.now()}-${Math.floor(Math.random() * 1000)}`
+    const id = `b-${createdFromBlank}`
+    setCreatedFromBlank((c) => c + 1)
     setTransactions((txs) => {
       const nextOrder = txs.length ? Math.max(...txs.map((t) => t.row_order)) + 1 : 1
       const tx: DbTransaction = {
@@ -112,7 +119,7 @@ export function useRegisterStore(initialCount = 60) {
     })
     log('onCreate', JSON.stringify(payload))
     return id
-  }, [log])
+  }, [log, createdFromBlank])
 
   // Move a row to sit just before `beforeId` (or at the end) in register order. Renumbers
   // row_order; in the app this would save each changed row_order through onSave.
