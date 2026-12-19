@@ -25,12 +25,12 @@ test.afterAll(async ({}, info) => {
 })
 
 const proto = () => test.info().project.name as 'a' | 'c'
-const rowSel = () => (proto() === 'a' ? 'table.grid tbody tr' : '.ag-center-cols-container .ag-row')
+const rowSel = () => (proto() === 'a' ? 'table.grid tbody tr' : '.ag-row:not(.ag-row-pinned)')
 
 function row(page: Page, id: string): Locator {
   return proto() === 'a'
     ? page.locator(`table.grid tbody tr[data-row="${id}"]`)
-    : page.locator(`.ag-center-cols-container .ag-row[row-id="${id}"]`)
+    : page.locator(`.ag-row:not(.ag-row-pinned)[row-id="${id}"]`)
 }
 function cell(page: Page, id: string, field: string): Locator {
   return row(page, id).locator(`[data-col="${field}"], [col-id="${field}"]`).first()
@@ -73,8 +73,23 @@ async function open(page: Page, entries = 60) {
     const u = new URL(r.url())
     if (!['127.0.0.1', 'localhost'].includes(u.hostname) && u.protocol !== 'data:') externalRequests.push(r.url())
   })
+  const consoleErrors: string[] = []
+  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') consoleErrors.push(m.text().slice(0, 300)) })
+  page.on('pageerror', (e) => consoleErrors.push('pageerror: ' + e.message.slice(0, 300)))
   await page.goto(`/${proto()}/?entries=${entries}`)
-  await expect(cell(page, 'tx-1', 'description')).toBeVisible()
+  try {
+    await expect(cell(page, 'tx-1', 'description')).toBeVisible()
+  } catch (err) {
+    const diag = await page.evaluate(() => ({
+      agRows: document.querySelectorAll('.ag-row').length,
+      centerContainers: document.querySelectorAll('.ag-center-cols-container').length,
+      firstRow: document.querySelector('.ag-row')?.outerHTML.slice(0, 600) ?? null,
+      rootHeight: (document.querySelector('.ag-root-wrapper') as HTMLElement | null)?.offsetHeight ?? null,
+      body: document.body.innerText.slice(0, 400),
+    }))
+    console.log('OPEN DIAG', JSON.stringify({ diag, consoleErrors }, null, 2))
+    throw err
+  }
 }
 
 test.afterEach(async () => {
