@@ -21,16 +21,17 @@ every needed feature in the free tier (BACKLOG decision, 2026-11-06).
 
 ## Options considered
 
-- **A. Extend today's hand-built table**, with TanStack Table (MIT) for the sort and filter view.
+- **A. Extend today's hand-built table**, with TanStack Table (MIT) for the sort view.
 - **C. AG Grid Community** (MIT), Community modules only.
 - Screened out: react-data-grid (beta, needs React 19.2), Handsontable (proprietary licence),
   Glide Data Grid (canvas cells), jspreadsheet CE (no core release since 2025-08).
 
 ## Decision (proposed)
 
-Build the Excel-style register on **option A**. It scored 93 of 110 against C's 76 (a blind
-checker scored 87 against 68), passed all eight pass-or-fail probe checks, keeps every row in the page for Playwright, adds about 15 KB to the download instead
-of about 320 KB, and needs the least E2E rework.
+Build the Excel-style register on **option A**. It scored 83 of 100 against C's 72 (a blind
+checker scored 79 against 64 on the same criteria), passed all eight pass-or-fail probe checks,
+adds about 15 KB to the download instead of about 320 KB, and is the only option where typing into
+a new row and tabbing across it worked. Alex tried both prototypes on 2026-12-19 and agreed with A.
 
 Decided by: (Alex, date)
 
@@ -38,7 +39,13 @@ Decided by: (Alex, date)
 
 - We own the grid's keyboard model and ARIA attributes. The build must cover Shift+Tab, keyboard
   access to filters and accessible names, which AG Grid would have provided.
-- Drag to move rows is optional extra work; cut and paste meets Alex's need.
+- Rows move and duplicate by cut, copy and paste (Ctrl+X, Ctrl+C, Ctrl+V and a right-click
+  menu). A copy starts as Recorded and drops the check number, confirmation number and scheduled
+  date. No drag (Alex prefers cut and paste).
+- Sorting by column is in; filtering is left out of the build until Alex decides between a filter
+  dialog that works like a query, or none (BACKLOG).
+- Tests are built around the product, not the other way around (Alex, 2026-12-19), so E2E
+  rework is a cost to plan, not a reason to pick a grid.
 - The register follows `row_order` (SPEC §11) instead of date, so moves stick. Balances still come
   only from the engine; `balance.ts` and `rollover.ts` don't change.
 - The 220-row cap in SPEC §11 and `MAX_ROWS` is lifted (Alex, 2026-12-19); the SPEC edit goes in

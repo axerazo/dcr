@@ -7,7 +7,7 @@ Issue: [#65](https://github.com/axerazo/dcr/issues/65), with the planning commen
 ## Recommendation
 
 **Option A: extend today's hand-built table into a spreadsheet-style grid, with TanStack Table
-(MIT) for the sort and filter view only.** It scored 93 of 110 against AG Grid Community's 76. It
+(MIT) for the sort view.** It scored 83 of 100 against AG Grid Community's 72. It
 passed all eight pass-or-fail probe checks (the other two are measurements), keeps every row in the page so the Playwright suite stays simple,
 adds about 15 KB to the download instead of about 320 KB, and changes the least E2E code.
 AG Grid wins on built-in drag, filters and accessibility, but the one thing the register exists
@@ -15,7 +15,9 @@ for, typing into a new row and tabbing across it, never worked end to end in its
 
 Alex scores spreadsheet entry himself after trying both prototypes, and his score replaces the
 builder's on that row of the matrix. That row can't flip the result unless it goes very badly for
-A: even with C at 5, C reaches 85 against A's 93. Only A at 1 with C at 5 would flip it (84 against 85).
+A: even with C at 5, C reaches 81 against A's 83. Only A at 2 or lower with C at 5 would flip it.
+
+Alex tried prototype A on 2026-12-19 and agreed with it. His feedback is in "Alex's review" below.
 
 ## What a spike is
 
@@ -142,16 +144,17 @@ What the numbers mean:
 | More rows on demand | 1 | 5 | 5 | Both |
 | Today's register behaviours kept | 3 | 5 | 4 | A is the same markup family as today; C needs a pinned row for the opening balance, its scroll API for the #61 landing row, and a different status picker |
 | #62 sort order | 2 | 5 | 5 | Both passed |
-| Playwright testability | 2 | 5 | 2 | A: every row in the page, roles as today. C: virtualized rows, a test hook, detached-element retries |
+| Playwright testability | 0 | 5 | 2 | Not weighted (Alex, 2026-12-19: tests are built around the product, not the other way around). Kept for the record: A has every row in the page; C needed a test hook and scroll helpers |
 | Accessibility | 2 | 3 | 4 | C ships a mature ARIA grid; in A we own every role and attribute |
 | Migration effort and E2E rework | 2 | 4 | 2 | See the estimate below |
 | Performance | 1 | 4 | 5 | Both instant; A needs care with per-keystroke renders |
 | Bundle size | 1 | 5 | 2 | 15 KB against 320 KB |
 | Maintenance and vendor | 1 | 4 | 4 | TanStack Table is active (v9 is a new major); AG Grid is very active, but it's a company whose paid tier already holds clipboard and ranges |
-| **Total (of 110)** | | **93** | **76** | |
+| **Total (of 100)** | | **83** | **72** | |
 
-The separate checker scored the same evidence blind, before seeing this table: A 87, C 68, same
-pick. No criterion differed by 2 or more after the sort-and-filter score above was corrected.
+The separate checker scored the same evidence blind, before seeing this table: A 87, C 68 of 110
+(A 79, C 64 of 100 without testability), same pick. No criterion differed by 2 or more after the
+sort-and-filter score above was corrected.
 
 ## E2E rework estimate
 
@@ -198,6 +201,28 @@ Any oracle line change is Alex's to write (TEST_PLAN §4).
 - **What A still has to build:** drag to move (optional; cut and paste covers the need),
   Shift+Tab with smart skips, keyboard access to the filter row, and the accessible names that
   AG Grid would have given for free.
+
+## Alex's review (2026-12-19)
+
+Alex tried both prototypes and agreed with option A. His points, and what changed:
+
+- **Newest first showed every blank row on top.** Fixed in both prototypes: newest first shows
+  one entry row on top, oldest first keeps the blank rows below the entries.
+- **Cut, copy and paste whole rows.** Prototype A already had cut and paste (Ctrl+X, then Ctrl+V
+  on the row it should go above), but nothing on screen said so. It now also copies a whole row
+  (Ctrl+C, then Ctrl+V), shows a one-line hint above the grid, and has a right-click menu with
+  Cut row, Copy row and Paste above this row. A copy keeps the date, description, amounts and
+  notes, starts as Recorded, and drops the check number, confirmation number and scheduled date,
+  which belong to the original payment. Alex prefers cut and paste to drag, so drag stays out.
+- **Tests follow the product.** Alex's words: "We automate our tests around the product, not the
+  other way around." Playwright testability no longer counts in the score.
+- **Per-column filters.** Typing in a filter box was taken as typing into the grid in prototype A
+  (fixed: keys typed in the filter row now stay there). More important, Alex is unsure about a
+  filter row at all. He may want a filter dialog that runs like a query and shows the matching
+  entries, or no filter. So the build includes sorting and leaves filtering out; the filter idea
+  is in BACKLOG.
+- **Prototype C:** Tab moved between whole rows, in the wrong direction, instead of across fields.
+  One more sign of the glue AG Grid needs here.
 
 ## Try it yourself
 
