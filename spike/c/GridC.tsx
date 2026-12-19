@@ -84,7 +84,15 @@ export function GridC({ store }: { store: RegisterStore }) {
       if ((row.tx[field] ?? null) !== (changes[field as keyof DbTransaction] ?? null)) s.onSave(row.id, changes)
       return
     }
-    if (raw.trim() !== '') s.onCreate(parseField(field, raw))
+    if (raw.trim() !== '') {
+      s.onCreate(parseField(field, raw))
+      // The new entry replaces the blank row's data and the grid redraws that row, which
+      // drops keyboard focus. Put focus back on the cell the Tab or Enter moved to.
+      setTimeout(() => {
+        const f = e.api.getFocusedCell()
+        if (f) e.api.setFocusedCell(f.rowIndex, f.column)
+      }, 30)
+    }
   }, [])
 
   // Today's smart Tab skips, and past the last field on to the next row's first field
