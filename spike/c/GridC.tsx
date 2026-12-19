@@ -105,7 +105,7 @@ export function GridC({ store }: { store: RegisterStore }) {
     const values = row.kind === 'tx' ? { debit: row.tx.debit, credit: row.tx.credit } : { debit: null, credit: null }
     // Tab fires before the edit is saved, so read the value still in the editor
     if (p.editing && (field === 'debit' || field === 'credit')) {
-      const typed = api.getCellEditorInstances()[0]?.getValue?.()
+      const typed = api.getCellEditorInstances()[0]?.getValue?.() ?? (document.activeElement as HTMLInputElement | null)?.value
       values[field] = typed == null || String(typed).trim() === '' ? null : Number(String(typed).replace(/[$,]/g, ''))
     }
     let f: Field | null = field
@@ -185,7 +185,11 @@ export function GridC({ store }: { store: RegisterStore }) {
     return ''
   }, [])
 
-  const onGridReady = useCallback((e: GridReadyEvent<GridRow>) => { apiRef.current = e.api }, [])
+  const onGridReady = useCallback((e: GridReadyEvent<GridRow>) => {
+    apiRef.current = e.api
+    // Test hook: lets the probe scroll a row into view the way AG Grid's own docs suggest
+    ;(window as unknown as { __agGridApi?: GridApi<GridRow> }).__agGridApi = e.api
+  }, [])
 
   useEffect(() => { apiRef.current?.refreshCells({ force: true }) }, [locked, viewActive, store.cutId])
 

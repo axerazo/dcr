@@ -38,14 +38,14 @@ function cell(page: Page, id: string, field: string): Locator {
 // AG Grid only keeps the rows near the viewport in the DOM, so a test must scroll a row
 // into the DOM before it can find it. Today's table renders every row.
 async function reveal(page: Page, id: string): Promise<void> {
-  if (proto() === 'a' || (await row(page, id).count()) > 0) return
-  const grid = page.locator('.ag-root-wrapper')
-  await grid.hover()
-  await page.mouse.wheel(0, -100000)
-  for (let i = 0; i < 60 && (await row(page, id).count()) === 0; i++) {
-    await page.mouse.wheel(0, 400)
-    await page.waitForTimeout(60)
-  }
+  if (proto() === 'a') return
+  // A test hook in prototype C (window.__agGridApi) scrolls the row to the middle of the grid
+  await page.evaluate((rid) => {
+    const api = (window as unknown as { __agGridApi?: { getRowNode: (id: string) => unknown; ensureNodeVisible: (n: unknown, p: string) => void } }).__agGridApi
+    const node = api?.getRowNode(rid)
+    if (api && node) api.ensureNodeVisible(node, 'middle')
+  }, id)
+  await page.waitForTimeout(150)
 }
 async function at(page: Page, id: string, field: string): Promise<Locator> {
   await reveal(page, id)
