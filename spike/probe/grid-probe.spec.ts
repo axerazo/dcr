@@ -46,6 +46,13 @@ async function reveal(page: Page, id: string): Promise<void> {
     if (api && node) api.ensureNodeVisible(node, 'middle')
   }, id)
   await page.waitForTimeout(150)
+  if ((await row(page, id).count()) > 0) return
+  await page.locator('.ag-root-wrapper').hover()
+  await page.mouse.wheel(0, -100000)
+  for (let i = 0; i < 60 && (await row(page, id).count()) === 0; i++) {
+    await page.mouse.wheel(0, 400)
+    await page.waitForTimeout(60)
+  }
 }
 async function at(page: Page, id: string, field: string): Promise<Locator> {
   await reveal(page, id)

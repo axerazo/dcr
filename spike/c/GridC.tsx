@@ -7,7 +7,7 @@ import { AgGridReact } from 'ag-grid-react'
 import {
   ClientSideRowModelModule, ModuleRegistry, NumberFilterModule, PinnedRowModule, RowDragModule,
   RowStyleModule, SelectEditorModule, TextEditorModule, TextFilterModule, CellStyleModule,
-  themeQuartz,
+  RowApiModule, ScrollApiModule, themeQuartz,
 } from 'ag-grid-community'
 import type {
   CellEditRequestEvent, CellKeyDownEvent, ColDef, GridApi, GridReadyEvent, RowDragEndEvent,
@@ -21,6 +21,8 @@ import { EDIT_ORDER, isEditable, nextField, parseField, type DisplayRow, type Fi
 ModuleRegistry.registerModules([
   ClientSideRowModelModule, TextEditorModule, SelectEditorModule, TextFilterModule,
   NumberFilterModule, RowDragModule, PinnedRowModule, RowStyleModule, CellStyleModule,
+  // Only for the probe's scroll hook (getRowNode, ensureNodeVisible); AG Grid splits its API by module
+  RowApiModule, ScrollApiModule,
 ])
 
 type GridRow = DisplayRow & { opening?: true }
