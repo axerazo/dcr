@@ -15,7 +15,7 @@ for, typing into a new row and tabbing across it, never worked end to end in its
 
 Alex scores spreadsheet entry himself after trying both prototypes, and his score replaces the
 builder's on that row of the matrix. That row can't flip the result unless it goes very badly for
-A: even with C at 5, C reaches 81 against A's 83. Only A at 2 or lower with C at 5 would flip it.
+A: with C at 5 and A unchanged at 4, C reaches 81 against A's 83. It flips only if C gets a 5 and A a 3 or lower.
 
 Alex tried prototype A on 2026-12-19 and agreed with it. His feedback is in "Alex's review" below.
 
