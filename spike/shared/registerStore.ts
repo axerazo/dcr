@@ -82,8 +82,10 @@ export function useRegisterStore(initialCount = 60) {
     let rows: DisplayRow[] = inRowOrder.map((tx) => ({ kind: 'tx', id: tx.id, tx, balance: balances.get(tx.id) ?? null }))
     if (order === 'newest') rows = [...rows].reverse()
     if (!viewActive) {
-      // Display rows are never stored: blank slots up to the display count (at least one)
-      const blanks = Math.max(1, displayCount - inRowOrder.length)
+      // Display rows are never stored. Oldest first: blank slots up to the display count, below
+      // the entries, as in Excel. Newest first: one entry row on top, so the newest entries are
+      // in view right away (Alex, 2026-12-19)
+      const blanks = order === 'newest' ? 1 : Math.max(1, displayCount - inRowOrder.length)
       const blankRows: DisplayRow[] = Array.from({ length: blanks }, (_, i) => ({ kind: 'blank', id: `b-${createdFromBlank + i}`, slot: i }))
       rows = order === 'newest' ? [...blankRows.reverse(), ...rows] : [...rows, ...blankRows]
     }
