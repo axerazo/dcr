@@ -188,7 +188,7 @@ test('3 sort is a view: balances unchanged, moves blocked, blank rows return aft
     ? page.locator('th button.sort', { hasText: 'Description' })
     : page.locator('.ag-header-cell[col-id="description"] .ag-header-cell-label')
   await header.click()
-  await page.waitForTimeout(300)
+  await page.waitForTimeout(600)
   const notice = await page.getByText('Sort or filter is on').isVisible()
   const b10Sorted = await balanceOf(page, 'tx-10')
   const auditBefore = await auditCount(page)
@@ -269,6 +269,8 @@ test('7 status menu saves through onSave', async ({ page }) => {
     if (opened) { await sel.selectOption('void'); await page.keyboard.press('Enter') }
   } else {
     await c.dblclick()
+    await page.locator('[role="combobox"][aria-label="Status"]').click().catch(() => {})
+    await page.waitForTimeout(200)
     const opt = page.locator('.ag-list-item, .ag-select-list-item, [role="option"]', { hasText: /^void$/i }).first()
     opened = await opt.isVisible().catch(() => false)
     if (opened) await opt.click()

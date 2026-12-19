@@ -41,7 +41,7 @@ export function GridC({ store }: { store: RegisterStore }) {
   const columnDefs = useMemo<ColDef<GridRow>[]>(() => [
     {
       colId: 'drag', headerName: '', width: 36, sortable: false, filter: false,
-      rowDrag: (p) => p.data?.kind === 'tx' && !locked && !viewActive,
+      rowDrag: (p) => p.data?.kind === 'tx' && !storeRef.current.locked && !storeRef.current.viewActive,
     },
     ...COLUMNS.map((c): ColDef<GridRow> => ({
       colId: c.field,
@@ -59,19 +59,14 @@ export function GridC({ store }: { store: RegisterStore }) {
         return String(p.value)
       },
       editable: c.field === 'balance' ? false : (p: EditableCallbackParams<GridRow>) =>
-        !!p.data && !p.node.rowPinned && isEditable(p.data, c.field as Field, locked),
+        !!p.data && !p.node.rowPinned && isEditable(p.data, c.field as Field, storeRef.current.locked),
       cellEditor: c.field === 'status' ? 'agSelectCellEditor' : 'agTextCellEditor',
       cellEditorParams: c.field === 'status' ? { values: ['recorded', 'pending', 'cleared', 'void'] } : undefined,
-      cellClass: (p) => (p.data && c.field !== 'balance' && isEditable(p.data, c.field as Field, locked) ? '' : 'readonly'),
+      cellClass: (p) => (p.data && c.field !== 'balance' && isEditable(p.data, c.field as Field, storeRef.current.locked) ? '' : 'readonly'),
     })),
-  ], [locked, viewActive])
-
-  // Blank display rows always stay at the end (or the top, newest first), whatever the sort
-  const postSortRows = useCallback((p: { nodes: { data?: GridRow }[] }) => {
-    const tx = p.nodes.filter((n) => n.data?.kind === 'tx')
-    const blank = p.nodes.filter((n) => n.data?.kind !== 'tx')
-    p.nodes.splice(0, p.nodes.length, ...tx, ...blank)
-  }, [])
+  // Stable on purpose: new column definitions make the grid reapply column state, which
+  // dropped an active sort or filter in an earlier run of the probe.
+  ], [])
 
   const onCellEditRequest = useCallback((e: CellEditRequestEvent<GridRow>) => {
     const s = storeRef.current
@@ -97,9 +92,17 @@ export function GridC({ store }: { store: RegisterStore }) {
     const api = p.api
     const prev = p.previousCellPosition
     const node = api.getDisplayedRowAtIndex(prev.rowIndex)
-    const row = node?.data
     const field = prev.column.getColId() as Field
-    if (!row || !EDIT_ORDER.includes(field)) return p.nextCellPosition ?? false
+    if (!node?.data || !EDIT_ORDER.includes(field)) return p.nextCellPosition ?? false
+    let row: GridRow = node.data
+    // Typing into a blank row creates the entry only after this Tab, so treat a blank row
+    // with a value in its editor as the new entry it is about to become
+    if (row.kind === 'blank' && p.editing) {
+      const typed = api.getCellEditorInstances()[0]?.getValue?.()
+      if (typed != null && String(typed).trim() !== '') {
+        row = { kind: 'tx', id: row.id, balance: null, tx: { status: 'recorded', debit: null, credit: null } as DbTransaction }
+      }
+    }
     const values = row.kind === 'tx' ? { debit: row.tx.debit, credit: row.tx.credit } : { debit: null, credit: null }
     // Tab fires before the edit is saved, so read the value still in the editor
     if (p.editing && (field === 'debit' || field === 'credit')) {
@@ -174,7 +177,7 @@ export function GridC({ store }: { store: RegisterStore }) {
 
   const onGridReady = useCallback((e: GridReadyEvent<GridRow>) => { apiRef.current = e.api }, [])
 
-  useEffect(() => { apiRef.current?.refreshCells({ force: true }) }, [locked])
+  useEffect(() => { apiRef.current?.refreshCells({ force: true }) }, [locked, viewActive, store.cutId])
 
   const opening = useMemo(() => [{ kind: 'tx', id: 'opening', opening: true,
     tx: { description: 'Opening Balance' } as DbTransaction, balance: store.register.opening_balance } as GridRow],
@@ -196,7 +199,6 @@ export function GridC({ store }: { store: RegisterStore }) {
         onCellKeyDown={onCellKeyDown}
         onRowDragEnd={onRowDragEnd}
         suppressMoveWhenRowDragging
-        postSortRows={postSortRows}
         onSortChanged={syncView}
         onFilterChanged={syncView}
         onGridReady={onGridReady}
