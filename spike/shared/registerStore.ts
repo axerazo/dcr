@@ -55,7 +55,11 @@ export function useRegisterStore(initialCount = 60) {
   // blank display rows are hidden and rows can't be moved (moves follow register order only).
   const [viewActive, setViewActive] = useState(false)
   const [displayCount, setDisplayCount] = useState(DEFAULT_DISPLAY_ROWS)
-  const [cutId, setCutId] = useState<string | null>(null)
+  const [cutId, setCutIdRaw] = useState<string | null>(null)
+  const [copyId, setCopyIdRaw] = useState<string | null>(null)
+  // One row on the clipboard at a time, either cut (to move it) or copied (to duplicate it)
+  const setCutId = useCallback((id: string | null) => { setCutIdRaw(id); if (id) setCopyIdRaw(null) }, [])
+  const setCopyId = useCallback((id: string | null) => { setCopyIdRaw(id); if (id) setCutIdRaw(null) }, [])
   const [audit, setAudit] = useState<AuditEntry[]>([])
   // Each blank display row has an id it hands to the entry typed into it, so the grid keeps
   // treating that row as the same row (focus and editing stay put). In the app this would be
@@ -138,13 +142,35 @@ export function useRegisterStore(initialCount = 60) {
     log('onSave (row_order)', `${id} moved before ${beforeId ?? 'end'}`)
   }, [log])
 
+  // Paste a copy of a row just before `beforeId` (or at the end) in register order. The copy
+  // keeps date, description, amounts and notes, starts as Recorded, and drops the check number,
+  // confirmation number and scheduled date, which belong to the original payment. In the app this
+  // is one insert through onCreate plus the row_order saves.
+  const pasteCopy = useCallback((sourceId: string, beforeId: string | null): string | null => {
+    const src = transactions.find((t) => t.id === sourceId)
+    if (!src) return null
+    const id = `copy-${Date.now()}-${Math.floor(Math.random() * 1000)}`
+    setTransactions((txs) => {
+      const ordered = [...txs].sort((a, b) => a.row_order - b.row_order)
+      const copy: DbTransaction = {
+        ...src, id, status: 'recorded', check_number: null, confirmation_number: null,
+        scheduled_date: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+      }
+      const at = beforeId ? ordered.findIndex((t) => t.id === beforeId) : ordered.length
+      ordered.splice(at < 0 ? ordered.length : at, 0, copy)
+      return ordered.map((t, i) => ({ ...t, row_order: i + 1 }))
+    })
+    log('onCreate (copy)', `${src.description} copied before ${beforeId ?? 'end'}`)
+    return id
+  }, [transactions, log])
+
   const growRows = useCallback(() => setDisplayCount((c) => c + GROW_BY), [])
 
   return {
     register: REGISTER, transactions: inRowOrder, balances, displayRows, viewActive,
     locked, setLocked, order, setOrder, setViewActive,
-    displayCount, growRows, cutId, setCutId, audit,
-    onSave, onVoid, onCreate, moveRow,
+    displayCount, growRows, cutId, setCutId, copyId, setCopyId, audit,
+    onSave, onVoid, onCreate, moveRow, pasteCopy,
   }
 }
 

@@ -199,7 +199,39 @@ export function GridA({ store }: { store: RegisterStore }) {
     setActive({ rowId: active.rowId, field: f })
   }
 
+  // Where a paste lands: above the target row on screen. Newest first shows register order
+  // upside down, so "above" there means "after" in register order.
+  function beforeIdFor(targetId: string | null, excludeId: string | null): string | null {
+    if (store.order === 'newest' && targetId) {
+      const ordered = store.transactions.filter((t) => t.id !== excludeId)
+      const k = ordered.findIndex((t) => t.id === targetId)
+      return ordered[k + 1]?.id ?? null
+    }
+    return targetId
+  }
+
+  function paste(targetRow: DisplayRow | undefined) {
+    if (viewActive || store.locked) return
+    const target = targetRow?.kind === 'tx' ? targetRow.id : null
+    if (store.cutId) {
+      store.moveRow(store.cutId, beforeIdFor(target, store.cutId))
+      store.setCutId(null)
+    } else if (store.copyId) {
+      store.pasteCopy(store.copyId, beforeIdFor(target, null))
+    }
+  }
+
+  const [menu, setMenu] = useState<{ x: number; y: number; row: DisplayRow } | null>(null)
+  useEffect(() => {
+    if (!menu) return
+    const close = () => setMenu(null)
+    window.addEventListener('click', close)
+    return () => window.removeEventListener('click', close)
+  }, [menu])
+
   function onKeyDown(e: React.KeyboardEvent) {
+    // Keys typed in the filter boxes belong to the filters, not to the grid
+    if ((e.target as HTMLElement).closest('thead')) return
     if (!active || editing) return
     const row = byId.get(active.rowId)
     const ctrl = e.ctrlKey || e.metaKey
@@ -207,20 +239,12 @@ export function GridA({ store }: { store: RegisterStore }) {
       if (row?.kind === 'tx' && !viewActive && !store.locked) { store.setCutId(row.id); e.preventDefault() }
       return
     }
+    if (ctrl && e.key.toLowerCase() === 'c') {
+      if (row?.kind === 'tx' && !viewActive && !store.locked) { store.setCopyId(row.id); e.preventDefault() }
+      return
+    }
     if (ctrl && e.key.toLowerCase() === 'v') {
-      if (store.cutId && !viewActive && !store.locked) {
-        const target = row?.kind === 'tx' ? row.id : null
-        // Newest first shows register order upside down: "above" there is "after" in register order
-        let beforeId: string | null = target
-        if (store.order === 'newest' && target) {
-          const ordered = store.transactions.filter((t) => t.id !== store.cutId)
-          const k = ordered.findIndex((t) => t.id === target)
-          beforeId = ordered[k + 1]?.id ?? null
-        }
-        store.moveRow(store.cutId, beforeId)
-        store.setCutId(null)
-        e.preventDefault()
-      }
+      if (store.cutId || store.copyId) { paste(row); e.preventDefault() }
       return
     }
     switch (e.key) {
@@ -228,7 +252,7 @@ export function GridA({ store }: { store: RegisterStore }) {
       case 'ArrowUp': moveVertical(-1); e.preventDefault(); return
       case 'ArrowRight': moveHorizontal(1); e.preventDefault(); return
       case 'ArrowLeft': moveHorizontal(-1); e.preventDefault(); return
-      case 'Escape': store.setCutId(null); return
+      case 'Escape': store.setCutId(null); store.setCopyId(null); return
       case 'Enter': case 'F2': startEdit(); e.preventDefault(); return
       case 'Tab': {
         if (e.shiftKey) return
@@ -289,8 +313,13 @@ export function GridA({ store }: { store: RegisterStore }) {
           {visible.map((row) => {
             const isVoid = row.kind === 'tx' && row.tx.status === 'void'
             return (
-              <tr key={row.id} data-row={row.id} className={`${isVoid ? 'void' : ''} ${row.id === store.cutId ? 'cut' : ''}`}
-                aria-label={row.kind === 'blank' ? 'Blank row' : undefined}>
+              <tr key={row.id} data-row={row.id} className={`${isVoid ? 'void' : ''} ${row.id === store.cutId || row.id === store.copyId ? 'cut' : ''}`}
+                aria-label={row.kind === 'blank' ? 'Blank row' : undefined}
+                onContextMenu={(e) => {
+                  if (store.locked) return
+                  e.preventDefault()
+                  setMenu({ x: e.clientX, y: e.clientY, row })
+                }}>
                 {COLUMNS.map((c) => {
                   if (c.field === 'balance') {
                     const b = row.kind === 'tx' ? row.balance : null
@@ -347,6 +376,16 @@ export function GridA({ store }: { store: RegisterStore }) {
           {store.order === 'newest' && !viewActive && openingRow}
         </tbody>
       </table>
+      {menu && (
+        <div className="rowmenu" role="menu" aria-label="Row actions" style={{ left: menu.x, top: menu.y }}>
+          <button type="button" role="menuitem" disabled={menu.row.kind !== 'tx' || viewActive}
+            onClick={() => store.setCutId(menu.row.id)}>Cut row</button>
+          <button type="button" role="menuitem" disabled={menu.row.kind !== 'tx' || viewActive}
+            onClick={() => store.setCopyId(menu.row.id)}>Copy row</button>
+          <button type="button" role="menuitem" disabled={!(store.cutId || store.copyId) || viewActive}
+            onClick={() => paste(menu.row)}>Paste above this row</button>
+        </div>
+      )}
     </div>
   )
 }
