@@ -24,12 +24,12 @@ every needed feature in the free tier (BACKLOG decision, 2026-11-06).
 - **A. Extend today's hand-built table**, with TanStack Table (MIT) for the sort and filter view.
 - **C. AG Grid Community** (MIT), Community modules only.
 - Screened out: react-data-grid (beta, needs React 19.2), Handsontable (proprietary licence),
-  Glide Data Grid (canvas cells), jspreadsheet CE (no React component, no recent release).
+  Glide Data Grid (canvas cells), jspreadsheet CE (no core release since 2025-08).
 
 ## Decision (proposed)
 
-Build the Excel-style register on **option A**. It scored 93 of 110 against C's 78, passed all ten
-probe checks, keeps every row in the page for Playwright, adds about 15 KB to the download instead
+Build the Excel-style register on **option A**. It scored 93 of 110 against C's 76 (a blind
+checker scored 87 against 68), passed all eight pass-or-fail probe checks, keeps every row in the page for Playwright, adds about 15 KB to the download instead
 of about 320 KB, and needs the least E2E rework.
 
 Decided by: (Alex, date)

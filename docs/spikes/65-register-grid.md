@@ -7,14 +7,15 @@ Issue: [#65](https://github.com/axerazo/dcr/issues/65), with the planning commen
 ## Recommendation
 
 **Option A: extend today's hand-built table into a spreadsheet-style grid, with TanStack Table
-(MIT) for the sort and filter view only.** It scored 93 of 110 against AG Grid Community's 78. It
-passed all ten probe checks, keeps every row in the page so the Playwright suite stays simple,
+(MIT) for the sort and filter view only.** It scored 93 of 110 against AG Grid Community's 76. It
+passed all eight pass-or-fail probe checks (the other two are measurements), keeps every row in the page so the Playwright suite stays simple,
 adds about 15 KB to the download instead of about 320 KB, and changes the least E2E code.
 AG Grid wins on built-in drag, filters and accessibility, but the one thing the register exists
 for, typing into a new row and tabbing across it, never worked end to end in its prototype.
 
 Alex scores spreadsheet entry himself after trying both prototypes, and his score replaces the
-builder's on that row of the matrix.
+builder's on that row of the matrix. That row can't flip the result unless it goes very badly for
+A: even with C at 5, C reaches 85 against A's 93. Only A at 1 with C at 5 would flip it (84 against 85).
 
 ## What a spike is
 
@@ -54,7 +55,7 @@ performance, bundle size, maintenance and migration effort.
 | react-data-grid 7.0.0-beta.64 | MIT | Not prototyped: still a beta, and every release since beta.49 requires React 19 (beta.58 onward needs 19.2). DCR runs React 18.3.1, so it would need the React 19 upgrade first (Phase 2 dependency majors). The last React 18 release is beta.48. |
 | Handsontable 19.0.0 | Proprietary dual licence | Fails the licence gate: its `LICENSE.txt` allows only personal or evaluation use for free and needs a commercial licence otherwise. Not MIT-compatible. |
 | Glide Data Grid 6.0.3 | MIT | Not prototyped: draws cells on a canvas, so Playwright and screen readers can't see the cells; its peer range stops at React 18 and it pulls in `lodash`, `marked` and a carousel. |
-| jspreadsheet CE 5.0.4 | MIT | Not prototyped: no React component, and no release since 2025-08. |
+| jspreadsheet CE 5.0.4 | MIT (in its `LICENSE` file; the npm entry has no licence field) | Not prototyped: no core release since 2025-08, and its React wrapper (`@jspreadsheet-ce/react` 5.0.2) hasn't been updated since 2024-12. |
 
 Versions and licences were read from the npm registry and each package's own `LICENSE` file on
 2026-12-19.
@@ -76,14 +77,17 @@ Versions and licences were read from the npm registry and each package's own `LI
   Nothing under `src/`, `e2e/` or `supabase/` changed.
 - One Playwright spec (`spike/probe/grid-probe.spec.ts`) runs the same ten checks against both,
   on a production build, in GitHub Actions (workflow `Spike 65 probe`, branch-only). Results below
-  are from run 50503170927 unless noted.
+  are from run 50503170927 (commit 42c1b62) unless noted. Checks 1 to 8 pass or fail; checks 9
+  (axe) and 10 (speed) only measure.
+- The probe finds cells by data attributes (`data-col` in A, AG Grid's `col-id` in C). Both
+  prototypes expose `role="grid"` and `role="gridcell"`, but a lookup by role alone was not tested.
 - Bundle sizes from `vite build` (gzip), next to today's app.
 
 ## Probe results
 
 | Check | A | C |
 | --- | --- | --- |
-| 1. Type into a blank row, Tab with smart skips, autosave, engine balance | Pass: Tab went Description → Status → Debit → Notes; new row's balance correct | **Fail in all seven runs where the grid rendered.** The best run reached Status, then Debit, but the last Tab landed on Credit. After further fixes, focus jumped back to Description or was lost when the blank row turned into an entry. AG Grid fires Tab before the save, and the row is redrawn when its data changes. |
+| 1. Type into a blank row, Tab with smart skips, autosave, engine balance | Pass: Tab went Description → Status → Debit → Notes; new row's balance correct | **Fail in all eight runs where the grid rendered** (runs 50500974787, 50501447831, 50501775138, 50502031176, 50502307115, 50502706187, 50502947829, 50503170927). The best run reached Status, then Debit, but the last Tab landed on Credit. After further fixes, focus jumped back to Description or was lost when the blank row turned into an entry. AG Grid fires Tab before the save, and the row is redrawn when its data changes. |
 | 2. Move rows (cut and paste), closing balance unchanged | Pass. Drag not built (would be our own code) | Pass, and the built-in drag handle also works |
 | 3. Sort is a view: balances same, moves blocked, blank rows back after clearing | Pass | Pass on balances and blocked moves; the "view is on" notice lagged the sort in the last run |
 | 4. Filter is a view: only matching rows, real balances | Pass | Pass (needed stable callbacks; earlier runs lost the filter on each re-render) |
@@ -103,6 +107,23 @@ What the numbers mean:
   to find rows below the fold. Clicking rows in a sorted view first failed with "element was
   detached" until that hook existed. Every page-object helper in DCR's suite would need the same.
 
+## #65's listed behaviours, one by one
+
+| Behaviour | A | C | Probed? |
+| --- | --- | --- | --- |
+| Type directly into cells | Yes | Yes for existing rows; a new row broke focus | Yes (check 1) |
+| Tab across and on to the next row | Built; across tested | Built (`tabToNextCell`); across tested | On to the next row not probed |
+| Smart skip: Debit skips Credit when it has a value | Yes | Not reached in a passing run | Yes (check 1) |
+| Smart skip: Status skips to Notes when Credit is filled | Built (shared rule) | Built (shared rule) | No |
+| Autosave on Enter or blur | Built; save on Tab probed | Built (`stopEditingWhenCellsLoseFocus`); save on Tab probed | Enter and blur not probed |
+| 250 display rows, never stored | Yes | Yes | Yes (check 8; blank rows are display only by design) |
+| Locked and void rows read-only | Yes | Yes | Yes (check 6) |
+| Status menu | Native select | AG Grid picker | Yes (check 7) |
+| Saves through `onSave` / `onVoid` | Yes | Yes (`readOnlyEdit`) | Yes (every check reads the save log) |
+| Balances from the engine only | Yes | Yes | Yes (checks 1 to 5) |
+| Sticky header | Yes (CSS) | Yes (built in) | No (seen in the prototypes) |
+| Opening balance row | Table row | Pinned row | No (seen in the prototypes) |
+
 ## Bundle size (gzip, from `vite build`)
 
 | | JS added |
@@ -117,7 +138,7 @@ What the numbers mean:
 | --- | --- | --- | --- | --- |
 | Spreadsheet entry and keyboard | 3 | 4 | 2 | A passed every keyboard check; we own the keyboard code. C's navigation is mature, but typing into a new row and tabbing on never worked end to end |
 | Move rows (cut and paste, drag) | 2 | 3 | 4 | Both cut and paste; only C has drag built in |
-| Sort and filter as a view | 2 | 4 | 5 | Both correct; C's column filters are richer out of the box |
+| Sort and filter as a view | 2 | 4 | 4 | Both keep balances and block moves; C's column filters are richer, but its "view is on" notice lagged the sort in the last run |
 | More rows on demand | 1 | 5 | 5 | Both |
 | Today's register behaviours kept | 3 | 5 | 4 | A is the same markup family as today; C needs a pinned row for the opening balance, its scroll API for the #61 landing row, and a different status picker |
 | #62 sort order | 2 | 5 | 5 | Both passed |
@@ -127,11 +148,15 @@ What the numbers mean:
 | Performance | 1 | 4 | 5 | Both instant; A needs care with per-keystroke renders |
 | Bundle size | 1 | 5 | 2 | 15 KB against 320 KB |
 | Maintenance and vendor | 1 | 4 | 4 | TanStack Table is active (v9 is a new major); AG Grid is very active, but it's a company whose paid tier already holds clipboard and ranges |
-| **Total (of 110)** | | **93** | **78** | |
+| **Total (of 110)** | | **93** | **76** | |
+
+The separate checker scored the same evidence blind, before seeing this table: A 87, C 68, same
+pick. No criterion differed by 2 or more after the sort-and-filter score above was corrected.
 
 ## E2E rework estimate
 
-Eight of the nine spec files touch the register through `e2e/pages/RegisterPage.ts`. Six call
+Seven of the nine spec files (02 to 07) touch the register through `e2e/pages/RegisterPage.ts`;
+00 and 01 don't. Six call
 `addTransaction`, and CUJ-06 and CUJ-07 use the Add transaction button as their read-only check
 (BACKLOG decision, 2026-12-14).
 
@@ -143,7 +168,7 @@ Eight of the nine spec files touch the register through `e2e/pages/RegisterPage.
 - **C:** rewrite `RegisterPage` around AG Grid's markup (`col-id` attributes instead of column
   positions) and add scroll-into-view to every row lookup. CUJ-05's status-menu spec measures the
   register's own scroll container, which AG Grid replaces, so it needs new oracle lines, as do
-  CUJ-06 and CUJ-07. Estimate: a page-object rewrite and 3 to 4 specs, with all eight rechecked.
+  CUJ-06 and CUJ-07. Estimate: a page-object rewrite and 3 to 4 specs, with all seven rechecked.
 
 Any oracle line change is Alex's to write (TEST_PLAN §4).
 
@@ -162,6 +187,10 @@ Any oracle line change is Alex's to write (TEST_PLAN §4).
   The prototypes do this.
 - **Sort and filter never move rows.** Both prototypes block cut and paste while a sort or filter
   is on and say so on screen. Your order changes only by a move.
+- **Is C's entry failure a hard limit?** Probably not. It got about six fix attempts in the
+  spike's time. Untried routes include a pinned "new row" at the top or bottom, or editing blank
+  rows without `readOnlyEdit`. Either would move C away from "type into any blank row", and the
+  glue it already needed is part of the finding.
 - **What A still has to build:** drag to move (optional; cut and paste covers the need),
   Shift+Tab with smart skips, keyboard access to the filter row, and the accessible names that
   AG Grid would have given for free.
