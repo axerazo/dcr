@@ -40,7 +40,7 @@ export function nextField(
 
 export function isEditable(row: DisplayRow, field: Field, locked: boolean): boolean {
   if (locked) return false
-  if (row.kind === 'blank') return field !== 'status'
+  if (row.kind === 'blank') return true
   if (row.tx.status === 'void') return false
   if (field === 'debit' && row.tx.credit != null) return false
   if (field === 'credit' && row.tx.debit != null) return false

@@ -34,7 +34,6 @@ export function GridC({ store }: { store: RegisterStore }) {
   const apiRef = useRef<GridApi<GridRow> | null>(null)
   const { locked, viewActive } = store
 
-  const byId = useMemo(() => new Map(store.displayRows.map((r) => [r.id, r])), [store.displayRows])
   const storeRef = useRef(store)
   storeRef.current = store
 
@@ -175,6 +174,17 @@ export function GridC({ store }: { store: RegisterStore }) {
     storeRef.current.setViewActive(sorted || api.isAnyFilterPresent())
   }, [])
 
+  // Stable callbacks: a new function on every render makes the grid redraw its rows
+  const getRowId = useCallback((p: { data: GridRow }) => p.data.id, [])
+  const getRowClass = useCallback((p: RowClassParams<GridRow>) => {
+    const d = p.data
+    if (!d) return ''
+    if (d.opening) return 'opening'
+    if (d.kind === 'tx' && d.tx.status === 'void') return 'void'
+    if (d.id === storeRef.current.cutId) return 'cut'
+    return ''
+  }, [])
+
   const onGridReady = useCallback((e: GridReadyEvent<GridRow>) => { apiRef.current = e.api }, [])
 
   useEffect(() => { apiRef.current?.refreshCells({ force: true }) }, [locked, viewActive, store.cutId])
@@ -189,7 +199,7 @@ export function GridC({ store }: { store: RegisterStore }) {
         theme={themeQuartz}
         rowData={store.displayRows}
         columnDefs={columnDefs}
-        getRowId={(p) => p.data.id}
+        getRowId={getRowId}
         readOnlyEdit
         onCellEditRequest={onCellEditRequest}
         stopEditingWhenCellsLoseFocus
@@ -204,16 +214,8 @@ export function GridC({ store }: { store: RegisterStore }) {
         onGridReady={onGridReady}
         pinnedTopRowData={store.order === 'oldest' && !viewActive ? opening : undefined}
         pinnedBottomRowData={store.order === 'newest' && !viewActive ? opening : undefined}
-        getRowClass={(p: RowClassParams<GridRow>) => {
-          const d = p.data
-          if (!d) return ''
-          if (d.opening) return 'opening'
-          if (d.kind === 'tx' && d.tx.status === 'void') return 'void'
-          if (d.id === storeRef.current.cutId) return 'cut'
-          return ''
-        }}
-        rowClassRules={{ cut: (p) => p.data?.id === store.cutId }}
-        context={{ byId }}
+        getRowClass={getRowClass}
+        animateRows={false}
       />
     </div>
   )

@@ -220,7 +220,7 @@ test('4 filter is a view: only matching rows, real balances', async ({ page }) =
   const texts = (await page.locator(rowSel()).allInnerTexts()).filter((t) => t.trim() !== '')
   const allMatch = texts.length > 0 && texts.every((t) => t.includes('Grocery'))
   const after = id ? await balanceOf(page, id) : null
-  record('filterView', { visibleRows: texts.length, allMatch, balanceUnchanged: before === after, blankRowsHidden: (await row(page, 'blank-0').count()) === 0 })
+  record('filterView', { sample: texts.slice(0, 4).map((t) => t.replace(/\s+/g, ' ').slice(0, 80)), visibleRows: texts.length, allMatch, balanceUnchanged: before === after, blankRowsHidden: (await row(page, 'blank-0').count()) === 0 })
   expect.soft(allMatch).toBe(true)
   expect.soft(after).toBe(before)
 })
@@ -271,7 +271,7 @@ test('7 status menu saves through onSave', async ({ page }) => {
     await c.dblclick()
     await page.locator('[role="combobox"][aria-label="Status"]').click().catch(() => {})
     await page.waitForTimeout(200)
-    const opt = page.locator('.ag-list-item, .ag-select-list-item, [role="option"]', { hasText: /^void$/i }).first()
+    const opt = page.getByRole('option', { name: 'Void', exact: true })
     opened = await opt.isVisible().catch(() => false)
     if (opened) await opt.click()
     else console.log('STATUS EDITOR DIAG', await row(page, 'tx-12').first().innerHTML().catch(() => ''), await page.locator('.ag-popup').innerHTML().catch(() => 'no popup'))
