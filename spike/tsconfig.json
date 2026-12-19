@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "../node_modules/.tmp/tsconfig.spike.tsbuildinfo",
+    "baseUrl": "..",
+    "paths": { "@/*": ["./src/*"] },
+    "types": ["node"]
+  },
+  "include": ["a", "c", "shared", "probe", "vite.config.ts", "playwright.config.ts", "../src/vite-env.d.ts"]
+}

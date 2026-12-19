@@ -1,0 +1,28 @@
+# Throwaway: runs the #65 grid spike probe on the never-merged prototype branch only.
+name: Spike 65 probe
+
+on:
+  push:
+    branches: [agent/65-grid-prototype]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --config spike/playwright.config.ts
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: spike-65-probe-results
+          path: spike/probe-results/
