@@ -45,6 +45,7 @@ Decided by: (Alex, date)
   the build issue.
 - E2E: `RegisterPage` helpers are rewritten for typing into blank rows, and CUJ-06 and CUJ-07 need
   new read-only oracle lines from Alex.
-- #62 (newest or oldest first) builds on this grid; both prototypes showed it fits.
+- #62 (newest or oldest first) builds on this grid; both prototypes showed it fits. Newest first
+  shows a single entry row on top, not the full set of blank rows (Alex, 2026-12-19).
 - Revisit if the register ever needs thousands of rows on screen at once, where a virtualizing grid
   such as AG Grid earns its size.

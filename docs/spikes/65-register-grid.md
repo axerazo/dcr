@@ -185,6 +185,10 @@ Any oracle line change is Alex's to write (TEST_PLAN §4).
 - **New rows keep their identity.** A blank row should hand its id to the entry typed into it (in
   the app, a client-generated UUID sent with the insert), so focus and editing stay on that row.
   The prototypes do this.
+- **Newest first shows one entry row on top.** In oldest first, the blank rows sit below the
+  entries as in Excel. In newest first, a single blank row sits at the top and the newest entries
+  follow right under it, instead of every blank row pushing the entries out of view (Alex's
+  feedback on prototype A, 2026-12-19; the prototype now does this).
 - **Sort and filter never move rows.** Both prototypes block cut and paste while a sort or filter
   is on and say so on screen. Your order changes only by a move.
 - **Is C's entry failure a hard limit?** Probably not. It got about six fix attempts in the
