@@ -126,6 +126,10 @@
   - Decide before building: which failures count (network down, session expired, permission or RLS refusal, validation); what the user sees (inline message, banner, toast) and whether it needs a click; whether the screen rolls back to the last saved state or keeps the edit for a retry; and whether a failed write to a closed month still writes an audit entry.
   - Once decided: a SPEC line (§16 UI or §17 Validation), then the code. The handlers live in `RegisterView.tsx`, which is no longer core (#64); a fix that changes a status or roll-over decision still goes in `rollover.ts` and through the Core guard. E2E would fake the failure with `page.route()`, so check it against the 12-CUJ cap before adding a journey for it.
 
+- **SPEC wording: carry-forward says "in `row_order` sequence"** (plan)
+  - SPEC §9 Formula E and §11's opening-balance formula describe the carry as the running balance at the last amount-bearing, non-void row "in `row_order` sequence". Since #126 the register order is date, then `row_order` within a date. The value doesn't change (`computeClosingBalance` is a plain sum, so order can't affect it); only the wording is stale. Found by the #126 checker (2026-12-20).
+  - Proposed: say "in register order (date, then `row_order`)" in both places.
+
 - **SPEC drift: the Confirmation # column (#63) isn't in the SPEC yet** (plan)
   - #63 adds a Confirmation # column between Notes and Sched. Date (`transactions.confirmation_number`, migration 007; position decided by Alex, 2026-12-18). The SPEC doesn't have it in four places: §6's Transaction Row table (Notes is I, Sched. Date is J) and its Notes row, which says notes hold confirmation numbers; the `transactions` table in the data model and its `notes` comment; the Sched. Date field section's tab orders; and the "clearing Sched. Date" rule, which says confirmation numbers in notes are untouched.
   - New tab orders: add row Notes → Confirmation # → Sched. Date → Save (Enter on Notes or Confirmation # saves; Tab or Enter on Sched. Date still submits). Edit row Notes → Confirmation # → Sched. Date, with autosave when focus leaves the row.

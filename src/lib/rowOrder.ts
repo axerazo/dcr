@@ -16,6 +16,8 @@
 // Kept free of Supabase so it can be unit-tested.
 // ============================================================
 
+import type { DbTransaction } from '@/types'
+
 type OrderedRow = { date: string; row_order: number; created_at?: string }
 
 /**
@@ -55,4 +57,17 @@ export function rowOrderForDateChange(
 ): number | null {
   if (newDate === undefined || newDate === row.date) return null
   return nextRowOrder(monthRows)
+}
+
+/**
+ * The update a row save sends: the user's changes, plus the new row_order when
+ * the save changes the row's Date (so the row lands last on its new date).
+ */
+export function withRowOrderForDateChange<C extends Partial<DbTransaction>>(
+  row: { date: string },
+  changes: C,
+  monthRows: ReadonlyArray<{ row_order: number }>,
+): C & { row_order?: number } {
+  const moved = rowOrderForDateChange(row, changes.date, monthRows)
+  return moved === null ? changes : { ...changes, row_order: moved }
 }

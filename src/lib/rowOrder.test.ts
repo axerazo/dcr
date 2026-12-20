@@ -5,6 +5,7 @@ import {
   nextRowOrder,
   rowOrderForDateChange,
   sortRegisterRows,
+  withRowOrderForDateChange,
 } from './rowOrder'
 import type { DbTransaction } from '@/types'
 
@@ -156,5 +157,28 @@ describe('rowOrderForDateChange (#126)', () => {
     const newOrder = rowOrderForDateChange(edited, '2026-11-05', month) as number
     const after = month.map((r) => (r.id === 'd' ? { ...r, date: '2026-11-05', row_order: newOrder } : r))
     expect(sortRegisterRows(after).map((r) => r.id)).toEqual(['a', 'moving', 'd', 'b', 'c'])
+  })
+})
+
+describe('withRowOrderForDateChange (#126, the save payload)', () => {
+  const month = [tx('a', '2026-11-05', 1), tx('b', '2026-11-10', 2), tx('c', '2026-11-20', 3)]
+
+  it('adds row_order = highest + 1 when the save changes Date, keeping the other changes', () => {
+    const changes = { date: '2026-11-20', description: 'Edited' }
+    expect(withRowOrderForDateChange(month[0], changes, month)).toEqual({
+      date: '2026-11-20',
+      description: 'Edited',
+      row_order: 4,
+    })
+  })
+
+  it('sends the changes as they are when Date is saved unchanged', () => {
+    const changes = { date: '2026-11-05', description: 'Edited' }
+    expect(withRowOrderForDateChange(month[0], changes, month)).toEqual(changes)
+  })
+
+  it('sends the changes as they are when the save has no Date (e.g. a status change)', () => {
+    const changes = { status: 'cleared' as const }
+    expect(withRowOrderForDateChange(month[0], changes, month)).toEqual(changes)
   })
 })
