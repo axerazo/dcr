@@ -1,14 +1,13 @@
 # ADR 0001: The register grid is built by extending today's table
 
-- Status: **Proposed** (waiting on Alex's decision)
-- Date: 2026-12-19
+- Status: **Accepted** (Alex, 2026-12-20)
+- Date: 2026-12-19, accepted 2026-12-20
 - Issue: [#65](https://github.com/axerazo/dcr/issues/65)
 - Evidence: [Spike #65 write-up](../spikes/65-register-grid.md)
 
 An ADR (architecture decision record) is a short file that states the context, the options, the
 decision and what follows from it, so later sessions and agents can see why the register is built
-the way it is. When Alex decides, the status changes to Accepted (or the decision line changes to
-his pick), with his name and the date.
+the way it is.
 
 ## Context
 
@@ -26,14 +25,16 @@ every needed feature in the free tier (BACKLOG decision, 2026-11-06).
 - Screened out: react-data-grid (beta, needs React 19.2), Handsontable (proprietary licence),
   Glide Data Grid (canvas cells), jspreadsheet CE (no core release since 2025-08).
 
-## Decision (proposed)
+## Decision
 
 Build the Excel-style register on **option A**. It scored 83 of 100 against C's 72 (a blind
 checker scored 79 against 64 on the same criteria), passed all eight pass-or-fail probe checks,
 adds about 15 KB to the download instead of about 320 KB, and is the only option where typing into
 a new row and tabbing across it worked. Alex tried both prototypes on 2026-12-19 and agreed with A.
 
-Decided by: (Alex, date)
+Decided by: Alex, 2026-12-20, after trying both prototypes by hand over two days. His review
+(newest-first layout, cut, copy and paste of whole rows, row numbers, filtering parked, tests built
+around the product) shaped the consequences below.
 
 ## Consequences
 

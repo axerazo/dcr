@@ -1,6 +1,6 @@
 # Spike #65: what the Excel-style register is built on
 
-Status: done, recommendation ready for Alex's decision (2026-12-19)
+Status: decided. Alex chose option A on 2026-12-20.
 Decision record: [ADR 0001](../adr/0001-register-grid.md)
 Issue: [#65](https://github.com/axerazo/dcr/issues/65), with the planning comment of 2026-12-19 (it supersedes the body)
 
@@ -17,7 +17,9 @@ Alex scores spreadsheet entry himself after trying both prototypes, and his scor
 builder's on that row of the matrix. That row can't flip the result unless it goes very badly for
 A: with C at 5 and A unchanged at 4, C reaches 81 against A's 83. It flips only if C gets a 5 and A a 3 or lower.
 
-Alex tried prototype A on 2026-12-19 and agreed with it. His feedback is in "Alex's review" below.
+Alex tried both prototypes on 2026-12-19 and 2026-12-20 and chose option A on 2026-12-20. He
+decided from his hands-on review rather than a separate number, so the builder's entry score
+stands. His feedback is in "Alex's review" below.
 
 ## What a spike is
 
