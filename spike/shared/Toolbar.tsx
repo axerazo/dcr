@@ -31,7 +31,7 @@ export function Toolbar({ store, title }: { store: RegisterStore; title: string 
       {store.viewActive && (
         <p className="notice" role="status">Sort or filter is on. It's a view only: your order and every balance stay as they are. Rows can't be moved until you clear it.</p>
       )}
-      <p className="hint">Rows: select any cell in a row, then Ctrl+X to cut it or Ctrl+C to copy it. Select the row it should go above and press Ctrl+V. Right-click a row for the same choices.</p>
+      <p className="hint">Rows: click a row number to select the whole row (or press Shift+Space in a cell), then Ctrl+X to cut it or Ctrl+C to copy it. Select the row it should go above and press Ctrl+V. Right-click a row for the same choices.</p>
       {copied && (
         <p className="notice" role="status">
           Copied: “{copied.description}”. Select a row and press Ctrl+V to paste a copy above it, or Escape to cancel.

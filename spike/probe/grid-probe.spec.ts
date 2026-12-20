@@ -181,15 +181,16 @@ test('2 move rows: cut and paste (and drag where offered), closing balance uncha
   expect.soft(cutPaste.finalBalanceUnchanged).toBe(true)
 
   if (proto() === 'a') {
-    // Copy a whole row and paste it above another: one more entry, logged as a copy
-    await (await at(page, 'tx-5', 'description')).click()
+    // Select a whole row by its row number, copy it and paste it above another
+    await row(page, 'tx-5').locator('th.gutter button').click()
+    const rowSelected = ((await row(page, 'tx-5').getAttribute('class')) ?? '').includes('selected')
     await page.keyboard.press('Control+c')
     await (await at(page, 'tx-1', 'description')).click()
     await page.keyboard.press('Control+v')
     await page.waitForTimeout(300)
     const metaAfter = await page.locator('.meta').innerText()
     const audit = await auditText(page)
-    record('copyPaste', { metaAfter, copyLogged: audit.includes('onCreate (copy)'), finalBalanceChanged: (await balanceOf(page, 'tx-60')) !== final })
+    record('copyPaste', { rowSelectedByNumber: rowSelected, metaAfter, copyLogged: audit.includes('onCreate (copy)'), finalBalanceChanged: (await balanceOf(page, 'tx-60')) !== final })
     expect.soft(metaAfter).toContain('61 entries')
   } else {
     record('copyPaste', { built: false })

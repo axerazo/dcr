@@ -87,9 +87,21 @@ export function GridA({ store }: { store: RegisterStore }) {
 
   const rowIndex = (id: string) => visible.findIndex((r) => r.id === id)
 
+  // Excel-style row selection: click a row number (or press Shift+Space) to select the whole
+  // row. Clicking a cell selects just that cell again.
+  const [selectedRowId, setSelectedRowId] = useState<string | null>(null)
+
   function focusCell(a: Active | null) {
     setActive(a)
     setEditing(null)
+    setSelectedRowId(null)
+  }
+
+  function selectRow(row: DisplayRow) {
+    const first = EDIT_ORDER.find((f) => isEditable(row, f, store.locked)) ?? 'date'
+    setActive({ rowId: row.id, field: first })
+    setEditing(null)
+    setSelectedRowId(row.id)
   }
 
   // Keep DOM focus on the active cell so the keyboard keeps working after each re-render
@@ -187,6 +199,7 @@ export function GridA({ store }: { store: RegisterStore }) {
 
   function moveVertical(delta: number) {
     if (!active) return
+    setSelectedRowId(null)
     const i = rowIndex(active.rowId)
     const next = visible[Math.min(visible.length - 1, Math.max(0, i + delta))]
     if (next) setActive({ rowId: next.id, field: active.field })
@@ -194,6 +207,7 @@ export function GridA({ store }: { store: RegisterStore }) {
 
   function moveHorizontal(delta: number) {
     if (!active) return
+    setSelectedRowId(null)
     const i = EDIT_ORDER.indexOf(active.field)
     const f = EDIT_ORDER[Math.min(EDIT_ORDER.length - 1, Math.max(0, i + delta))]
     setActive({ rowId: active.rowId, field: f })
@@ -236,23 +250,24 @@ export function GridA({ store }: { store: RegisterStore }) {
     const row = byId.get(active.rowId)
     const ctrl = e.ctrlKey || e.metaKey
     if (ctrl && e.key.toLowerCase() === 'x') {
-      if (row?.kind === 'tx' && !viewActive && !store.locked) { store.setCutId(row.id); e.preventDefault() }
+      if (row?.kind === 'tx' && !viewActive && !store.locked) { store.setCutId(row.id); setSelectedRowId(row.id); e.preventDefault() }
       return
     }
     if (ctrl && e.key.toLowerCase() === 'c') {
-      if (row?.kind === 'tx' && !viewActive && !store.locked) { store.setCopyId(row.id); e.preventDefault() }
+      if (row?.kind === 'tx' && !viewActive && !store.locked) { store.setCopyId(row.id); setSelectedRowId(row.id); e.preventDefault() }
       return
     }
     if (ctrl && e.key.toLowerCase() === 'v') {
-      if (store.cutId || store.copyId) { paste(row); e.preventDefault() }
+      if (store.cutId || store.copyId) { paste(row); setSelectedRowId(null); e.preventDefault() }
       return
     }
+    if (e.key === ' ' && e.shiftKey && row) { selectRow(row); e.preventDefault(); return }
     switch (e.key) {
       case 'ArrowDown': moveVertical(1); e.preventDefault(); return
       case 'ArrowUp': moveVertical(-1); e.preventDefault(); return
       case 'ArrowRight': moveHorizontal(1); e.preventDefault(); return
       case 'ArrowLeft': moveHorizontal(-1); e.preventDefault(); return
-      case 'Escape': store.setCutId(null); store.setCopyId(null); return
+      case 'Escape': store.setCutId(null); store.setCopyId(null); setSelectedRowId(null); return
       case 'Enter': case 'F2': startEdit(); e.preventDefault(); return
       case 'Tab': {
         if (e.shiftKey) return
@@ -277,6 +292,7 @@ export function GridA({ store }: { store: RegisterStore }) {
 
   const openingRow = (
     <tr className="opening" key="opening" data-row="opening">
+      <th scope="row" className="gutter" aria-hidden="true" />
       <td colSpan={6}>Opening Balance</td>
       <td className="num">{formatCurrency(store.register.opening_balance)}</td>
       <td colSpan={3} />
@@ -288,6 +304,7 @@ export function GridA({ store }: { store: RegisterStore }) {
       <table className="grid" role="grid" aria-label="Register" ref={gridRef} onKeyDown={onKeyDown}>
         <thead>
           <tr>
+            <th className="gutter" aria-label="Row number">#</th>
             {table.getHeaderGroups()[0].headers.map((h) => {
               const dir = h.column.getIsSorted()
               return (
@@ -301,6 +318,7 @@ export function GridA({ store }: { store: RegisterStore }) {
             })}
           </tr>
           <tr className="filters">
+            <th className="gutter" />
             {COLUMNS.map((c) => (
               <th key={c.field}>
                 <input aria-label={`Filter ${c.label}`} value={filterValue(c.field)} onChange={(e) => setFilter(c.field, e.target.value)} />
@@ -310,16 +328,22 @@ export function GridA({ store }: { store: RegisterStore }) {
         </thead>
         <tbody>
           {store.order === 'oldest' && !viewActive && openingRow}
-          {visible.map((row) => {
+          {visible.map((row, i) => {
             const isVoid = row.kind === 'tx' && row.tx.status === 'void'
+            const clip = row.id === store.cutId ? 'cut' : row.id === store.copyId ? 'copied' : ''
             return (
-              <tr key={row.id} data-row={row.id} className={`${isVoid ? 'void' : ''} ${row.id === store.cutId || row.id === store.copyId ? 'cut' : ''}`}
+              <tr key={row.id} data-row={row.id} className={`${isVoid ? 'void' : ''} ${clip} ${row.id === selectedRowId ? 'selected' : ''}`}
+                aria-selected={row.id === selectedRowId || undefined}
                 aria-label={row.kind === 'blank' ? 'Blank row' : undefined}
                 onContextMenu={(e) => {
                   if (store.locked) return
                   e.preventDefault()
                   setMenu({ x: e.clientX, y: e.clientY, row })
                 }}>
+                <th scope="row" role="rowheader" className="gutter">
+                  <button type="button" tabIndex={-1} aria-label={`Select row ${i + 1}`}
+                    onMouseDown={(e) => { e.preventDefault(); selectRow(row) }}>{i + 1}</button>
+                </th>
                 {COLUMNS.map((c) => {
                   if (c.field === 'balance') {
                     const b = row.kind === 'tx' ? row.balance : null
@@ -379,9 +403,9 @@ export function GridA({ store }: { store: RegisterStore }) {
       {menu && (
         <div className="rowmenu" role="menu" aria-label="Row actions" style={{ left: menu.x, top: menu.y }}>
           <button type="button" role="menuitem" disabled={menu.row.kind !== 'tx' || viewActive}
-            onClick={() => store.setCutId(menu.row.id)}>Cut row</button>
+            onClick={() => { store.setCutId(menu.row.id); setSelectedRowId(menu.row.id) }}>Cut row</button>
           <button type="button" role="menuitem" disabled={menu.row.kind !== 'tx' || viewActive}
-            onClick={() => store.setCopyId(menu.row.id)}>Copy row</button>
+            onClick={() => { store.setCopyId(menu.row.id); setSelectedRowId(menu.row.id) }}>Copy row</button>
           <button type="button" role="menuitem" disabled={!(store.cutId || store.copyId) || viewActive}
             onClick={() => paste(menu.row)}>Paste above this row</button>
         </div>
