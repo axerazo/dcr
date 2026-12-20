@@ -177,6 +177,11 @@
   - The #65 prototypes had a filter box under each column. Alex, 2026-12-19: unsure about per-column filters; maybe a filter dialog that works like a query and shows the matching entries, or no filtering at all. Sorting by column is in the grid build; filtering is left out until he decides.
   - Guardrail if built: a filter is a view only. Balances still come from the engine over every row, never from the visible rows.
 
+- **"Put this month in date order" button** (touches-data, plan)
+  - Raised 2026-12-20 while filing the grid build (#126 to #129). Once the register follows `row_order` (#126), rows stay where the user puts them, and a backdated entry lands at the end of the month, not at its date. Alex keeps his rows in bank order by cut and paste; another user who expects date order could lose track.
+  - Idea: a one-click action that renumbers the shown month's `row_order` by date, then `created_at` (a real, saved reorder, unlike the sort view in #129). Cut and paste stay as they are.
+  - Decide before building: whether it asks for confirmation (it overwrites a hand-set order), whether a locked month offers it, and whether an unlocked closed month audits it. Revisit after #128 lands (Alex, 2026-12-20: "revisit in the near future").
+
 - **Option to hide voided rows** (UI-only if session-scoped; touches-data if persisted per user)
   - Today voided rows always render struck-through (SPEC section 10). The SPEC defines no hide option.
   - **The default must stay "shown".** CUJ-03's oracle (TEST_PLAN section 4) asserts the voided row is visible, struck-through, with an empty balance cell. If the default ever becomes "hidden", CUJ-03 and every void-matrix case need a precondition that switches voided rows to shown.
