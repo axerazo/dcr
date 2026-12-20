@@ -108,7 +108,11 @@ export function GridA({ store }: { store: RegisterStore }) {
   useLayoutEffect(() => {
     if (!active || editing) return
     const el = gridRef.current?.querySelector<HTMLElement>(`[data-cell="${active.rowId}:${active.field}"]`)
-    if (el && document.activeElement !== el) el.focus()
+    // Only take focus back when it is already in the grid's rows (or nowhere). A filter box, the
+    // toolbar or any other control keeps its focus, so typing there stays there.
+    const current = document.activeElement
+    const focusIsFree = !current || current === document.body || !!current.closest('table.grid tbody')
+    if (el && current !== el && focusIsFree) el.focus()
   }, [active, editing, visible])
 
   // A just-created row replaces the blank it was typed into: move the active cell onto it

@@ -246,14 +246,20 @@ test('4 filter is a view: only matching rows, real balances', async ({ page }) =
   const input = proto() === 'a'
     ? page.getByLabel('Filter Description')
     : page.getByLabel('Description Filter Input')
-  await input.fill('Grocery')
+  // Start from a selected cell, then type into the filter one key at a time, the way a person does
+  await (await at(page, 'tx-3', 'description')).click()
+  await input.click()
+  await page.keyboard.type('Grocery', { delay: 40 })
   await page.waitForTimeout(800)
+  const filterValueKept = (await input.inputValue()) === 'Grocery'
+  const noSaves = !(await auditText(page)).includes('onSave')
   const texts = (await page.locator(rowSel()).allInnerTexts()).filter((t) => t.trim() !== '')
   const allMatch = texts.length > 0 && texts.every((t) => t.includes('Grocery'))
   const after = id ? await balanceOf(page, id) : null
-  record('filterView', { sample: texts.slice(0, 4).map((t) => t.replace(/\s+/g, ' ').slice(0, 80)), visibleRows: texts.length, allMatch, balanceUnchanged: before === after, blankRowsHidden: (await firstBlank(page)) == null })
+  record('filterView', { filterValueKept, noSaves, sample: texts.slice(0, 4).map((t) => t.replace(/\s+/g, ' ').slice(0, 80)), visibleRows: texts.length, allMatch, balanceUnchanged: before === after, blankRowsHidden: (await firstBlank(page)) == null })
   expect.soft(allMatch).toBe(true)
   expect.soft(after).toBe(before)
+  expect.soft(filterValueKept).toBe(true)
 })
 
 test('5 newest first (#62): order flips, blanks on top, same balances', async ({ page }) => {
