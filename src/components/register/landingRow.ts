@@ -13,9 +13,9 @@ export function todayIso(now: Date = new Date()): string {
  * Returns the id of the most recent entry dated on or before `today`, or null when
  * there is none (empty month, or only future-dated entries).
  *
- * Expects the register's display order: date ascending, then created_at ascending
- * (see useTransactions). So the landing entry is the last one with date <= today,
- * and on a same-day tie the last-created entry wins.
+ * Expects the register's display order: date ascending, then row_order within a date
+ * (see useTransactions and rowOrder.ts). So the landing entry is the last one with
+ * date <= today, and on a same-day tie the last row of that day wins.
  */
 export function findLandingTransactionId(
   transactions: ReadonlyArray<{ id: string; date: string }>,

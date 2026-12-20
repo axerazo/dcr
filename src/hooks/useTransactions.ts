@@ -5,6 +5,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { isInFlight } from '@/lib/balance'
+import { sortRegisterRows } from '@/lib/rowOrder'
 import type { DbTransaction, TransactionStatus } from '@/types'
 
 export function useTransactions(registerId: string | null | undefined) {
@@ -18,7 +19,7 @@ export function useTransactions(registerId: string | null | undefined) {
         .select('*')
         .eq('register_id', registerId)
         .order('date', { ascending: true })
-        .order('created_at', { ascending: true })
+        .order('row_order', { ascending: true })
       if (error) throw error
       const rows = (data ?? []) as DbTransaction[]
       // Normalize scheduled ↔ in_flight at read time.
@@ -48,13 +49,9 @@ export function useTransactions(registerId: string | null | undefined) {
         }
         return tx
       })
-      // Sort chronologically: date ascending, then created_at ascending for same-day ties.
-      // Running balance is computed on this sorted order in computeRunningBalance().
-      return normalized.sort((a, b) => {
-        if (a.date < b.date) return -1
-        if (a.date > b.date) return 1
-        return a.created_at < b.created_at ? -1 : 1
-      })
+      // Register order (SPEC §11, #126): date ascending, then row_order within a date.
+      // Running balance is computed on this order in computeRunningBalance().
+      return sortRegisterRows(normalized)
     },
   })
 }

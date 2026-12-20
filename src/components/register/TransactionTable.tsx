@@ -7,6 +7,7 @@ import { useState, useRef, useLayoutEffect } from 'react'
 import { computeRunningBalance, formatCurrency } from '@/lib/balance'
 import { TransactionRow, NewTransactionRow } from './TransactionRow'
 import { findLandingTransactionId, todayIso } from './landingRow'
+import { nextRowOrder as nextRowOrderFor } from '@/lib/rowOrder'
 import type { DbTransaction, DbRegister } from '@/types'
 
 interface TransactionTableProps {
@@ -76,9 +77,8 @@ export function TransactionTable({
   }, [register.id, transactions])
 
   const withBalances = computeRunningBalance(register.opening_balance, transactions)
-  const nextRowOrder = transactions.length > 0
-    ? Math.max(...transactions.map((t) => t.row_order)) + 1
-    : 1
+  // New entries land last on their own date (SPEC §11, #126)
+  const nextRowOrder = nextRowOrderFor(transactions)
   const atLimit = transactions.length >= MAX_ROWS
 
   function handleOpeningBalanceSave() {

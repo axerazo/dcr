@@ -15,6 +15,7 @@ import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useRegister, useCreateRegister, useUpdateRegister, useMostRecentRegisterBefore } from '@/hooks/useRegister'
 import { useTransactions, useAddTransaction, useUpdateTransaction, useUpdateTransactionStatus, useDeleteTransaction } from '@/hooks/useTransactions'
 import { computeBalanceSummary, computeClosingBalance, formatCurrency } from '@/lib/balance'
+import { rowOrderForDateChange } from '@/lib/rowOrder'
 import { pendingTransactionCount } from '@/lib/monthStatus'
 import {
   autoCreateOpeningBalance,
@@ -780,6 +781,9 @@ export function RegisterView({ account }: RegisterViewProps) {
       if (!register) return
       const tx = transactions.find((t) => t.id === id)
       if (!tx) return
+      // A changed Date moves the row to the last place on its new date, in the same save
+      // (SPEC §11, #126).
+      const movedRowOrder = rowOrderForDateChange(tx, changes.date, transactions)
       let updated: DbTransaction
       try {
         updated = await updateTransaction.mutateAsync({
@@ -787,6 +791,7 @@ export function RegisterView({ account }: RegisterViewProps) {
           register_id: register.id,
           currentStatus: tx.status,
           ...changes,
+          ...(movedRowOrder !== null ? { row_order: movedRowOrder } : {}),
         })
       } catch (err) {
         // Nothing to audit; tell the user instead of failing silently (#119).
