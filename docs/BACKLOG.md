@@ -134,11 +134,10 @@
 - **E2E page object: the Notes locator still uses the old placeholder** (test)
   - `addTransaction` in `e2e/pages/RegisterPage.ts` finds the Notes field by the name "Notes / Confirmation number...", which #63 changed to "Notes...". No spec passes `notes` today, so nothing fails yet, but the first one that does will. Fix in a spec agent worktree: find the field by "Notes", add `confirmationNumber` to `addTransaction`, and add Confirmation # to the `COL` comment.
 
-- **SPEC drift: the register lists rows by date, the SPEC says entry order** (plan)
-  - SPEC §11: "Rows are ordered by entry sequence within the month (not auto-sorted by date)". `useTransactions` (`src/hooks/useTransactions.ts`) orders by `date`, then `created_at`; `row_order` is set on insert but not used for display. Found in the #65 spike (2026-12-19).
-  - Alex's move-rows need (2026-12-19: reorder across dates to match the bank, and within a day) requires the register to follow `row_order`. Moving a row changes the running balance only on rows between its old and new place; the closing balance and next month's opening don't change. No core file changes. Belongs to the grid build issue that follows #65.
-
 ## **Decisions**
+
+- **Rows stay in date order; cut and paste works within a day** (decided by Alex, 2026-12-20)
+  - Within a month the register lists rows by date, then by `row_order` within a date. Cut and paste reorders rows only within the same date (to show how the day went); a wrong date is fixed by editing it. The register never follows the bank's order. Replaces the 2026-12-19 note about moving rows across dates. ADR 0001 and SPEC §11 updated; built in #126 and #128.
 
 - **Lift the 220-transaction cap per month** (decided by Alex, 2026-12-19)
   - SPEC §11 and `MAX_ROWS` in `TransactionTable.tsx` cap a month at 220 transactions to match the Excel workbook. Alex decided the Excel-style register grows past 250 display rows when needed, so the cap goes. The SPEC edit and code change belong to the grid build issue that follows [#65](https://github.com/axerazo/dcr/issues/65).
@@ -176,11 +175,6 @@
 - **Filtering the register** (UI-only, needs-decision)
   - The #65 prototypes had a filter box under each column. Alex, 2026-12-19: unsure about per-column filters; maybe a filter dialog that works like a query and shows the matching entries, or no filtering at all. Sorting by column is in the grid build; filtering is left out until he decides.
   - Guardrail if built: a filter is a view only. Balances still come from the engine over every row, never from the visible rows.
-
-- **"Put this month in date order" button** (touches-data, plan)
-  - Raised 2026-12-20 while filing the grid build (#126 to #129). Once the register follows `row_order` (#126), rows stay where the user puts them, and a backdated entry lands at the end of the month, not at its date. Alex keeps his rows in bank order by cut and paste; another user who expects date order could lose track.
-  - Idea: a one-click action that renumbers the shown month's `row_order` by date, then `created_at` (a real, saved reorder, unlike the sort view in #129). Cut and paste stay as they are.
-  - Decide before building: whether it asks for confirmation (it overwrites a hand-set order), whether a locked month offers it, and whether an unlocked closed month audits it. Revisit after #128 lands (Alex, 2026-12-20: "revisit in the near future").
 
 - **Option to hide voided rows** (UI-only if session-scoped; touches-data if persisted per user)
   - Today voided rows always render struck-through (SPEC section 10). The SPEC defines no hide option.

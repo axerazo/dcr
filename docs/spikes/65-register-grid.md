@@ -1,6 +1,7 @@
 # Spike #65: what the Excel-style register is built on
 
 Status: decided. Alex chose option A on 2026-12-20.
+Amended 2026-12-20: rows stay in date order and move only within a day; the register never follows the bank's order (ADR 0001). Notes below about moving rows across dates are superseded.
 Decision record: [ADR 0001](../adr/0001-register-grid.md)
 Issue: [#65](https://github.com/axerazo/dcr/issues/65), with the planning comment of 2026-12-19 (it supersedes the body)
 
