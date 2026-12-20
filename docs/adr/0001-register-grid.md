@@ -1,7 +1,7 @@
 # ADR 0001: The register grid is built by extending today's table
 
 - Status: **Accepted** (Alex, 2026-12-20)
-- Date: 2026-12-19, accepted 2026-12-20
+- Date: 2026-12-19, accepted 2026-12-20, amended 2026-12-20 (rows stay in date order)
 - Issue: [#65](https://github.com/axerazo/dcr/issues/65)
 - Evidence: [Spike #65 write-up](../spikes/65-register-grid.md)
 
@@ -13,9 +13,11 @@ the way it is.
 
 Alex decided on 2026-11-06 that the register becomes Excel-style: type directly into cells, Tab
 across columns, finishing a row continues to the next, and each register starts with 250 rows. On
-2026-12-19 he added four needs: move rows by cut and paste (across dates and within a day), sort
+2026-12-19 he added four needs: move rows by cut and paste, sort
 and filter by column as a view, more rows than 250, and editing any row with the core logic
-unchanged. Every dependency must be free and open source under an MIT-compatible licence, with
+unchanged. On 2026-12-20 he narrowed the first need: within a month, rows are always in date order,
+and cut and paste reorders rows only within the same date (to show how the day went). The
+register never follows the bank's order. Every dependency must be free and open source under an MIT-compatible licence, with
 every needed feature in the free tier (BACKLOG decision, 2026-11-06).
 
 ## Options considered
@@ -41,15 +43,18 @@ around the product) shaped the consequences below.
 - We own the grid's keyboard model and ARIA attributes. The build must cover Shift+Tab, keyboard
   access to filters and accessible names, which AG Grid would have provided.
 - Rows move and duplicate by cut, copy and paste (Ctrl+X, Ctrl+C, Ctrl+V and a right-click
-  menu). A copy starts as Recorded and drops the check number, confirmation number and scheduled
+  menu), only within the same date: a paste onto a row with another date is refused, so a move
+  never changes a date. A wrong date is fixed by editing the Date cell. A copy starts as Recorded and drops the check number, confirmation number and scheduled
   date. No drag (Alex prefers cut and paste). A row-number column selects whole rows, as in Excel;
   the numbers are screen positions, never stored.
 - Sorting by column is in; filtering is left out of the build until Alex decides between a filter
   dialog that works like a query, or none (BACKLOG).
 - Tests are built around the product, not the other way around (Alex, 2026-12-19), so E2E
   rework is a cost to plan, not a reason to pick a grid.
-- The register follows `row_order` (SPEC §11) instead of date, so moves stick. Balances still come
-  only from the engine; `balance.ts` and `rollover.ts` don't change.
+- The register lists rows by date, then by `row_order` within a date (SPEC §11), so moves inside
+  a day stick and the date order never changes. It never follows the bank's order (Alex,
+  2026-12-20). Balances still come only from the engine; `balance.ts` and `rollover.ts` don't
+  change.
 - The 220-row cap in SPEC §11 and `MAX_ROWS` is lifted (Alex, 2026-12-19); the SPEC edit goes in
   the build issue.
 - E2E: `RegisterPage` helpers are rewritten for typing into blank rows, and CUJ-06 and CUJ-07 need
