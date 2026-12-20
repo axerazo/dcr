@@ -400,6 +400,7 @@ Audit entry created for every status transition
 ### Row Behavior
 - Each row represents one transaction
 - Rows are ordered by date within the month; rows with the same date keep the order the user sets (`row_order`), which cut and paste can change within that date only. The register never follows the bank's order
+- A new entry goes last among the rows of its date. Changing a row's Date moves it to the last place on its new date (#126)
 - Inline editing — click any editable cell to edit
 - Autosave — changes save automatically on cell blur or Enter key
 - Row limit: 220 transaction rows per month (matching Excel system capacity)

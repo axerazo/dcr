@@ -3,7 +3,7 @@ import { findLandingTransactionId, todayIso } from './landingRow'
 
 const TODAY = '2026-11-15'
 
-// In display order: date ascending, then created_at ascending
+// In display order: date ascending, then row_order within a date
 type Row = { id: string; date: string; status?: string; scheduled_date?: string | null }
 
 describe('findLandingTransactionId (#61)', () => {
@@ -25,7 +25,7 @@ describe('findLandingTransactionId (#61)', () => {
     expect(findLandingTransactionId(rows, TODAY)).toBe('b')
   })
 
-  it('on a same-day tie picks the last-created entry (last in display order)', () => {
+  it('on a same-day tie picks the last row of that day (last in display order)', () => {
     const rows: Row[] = [
       { id: 'first', date: '2026-11-12' },
       { id: 'second', date: '2026-11-12' },
