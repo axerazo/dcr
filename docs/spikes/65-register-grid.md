@@ -214,6 +214,11 @@ Alex tried both prototypes and agreed with option A. His points, and what change
   Cut row, Copy row and Paste above this row. A copy keeps the date, description, amounts and
   notes, starts as Recorded, and drops the check number, confirmation number and scheduled date,
   which belong to the original payment. Alex prefers cut and paste to drag, so drag stays out.
+- **Row numbers select whole rows** (2026-12-20). Alex could cut and paste from a single cell,
+  but wanted to see that the whole row was selected, as in Excel. Prototype A now has a row-number
+  column: clicking a number (or Shift+Space in a cell) highlights the whole row, and a cut or
+  copied row gets a dashed outline until it's pasted. Row numbers are screen positions only; they
+  are never stored and are not `row_order`.
 - **Tests follow the product.** Alex's words: "We automate our tests around the product, not the
   other way around." Playwright testability no longer counts in the score.
 - **Per-column filters.** Typing in a filter box was taken as typing into the grid in prototype A

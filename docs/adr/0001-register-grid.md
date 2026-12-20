@@ -41,7 +41,8 @@ Decided by: (Alex, date)
   access to filters and accessible names, which AG Grid would have provided.
 - Rows move and duplicate by cut, copy and paste (Ctrl+X, Ctrl+C, Ctrl+V and a right-click
   menu). A copy starts as Recorded and drops the check number, confirmation number and scheduled
-  date. No drag (Alex prefers cut and paste).
+  date. No drag (Alex prefers cut and paste). A row-number column selects whole rows, as in Excel;
+  the numbers are screen positions, never stored.
 - Sorting by column is in; filtering is left out of the build until Alex decides between a filter
   dialog that works like a query, or none (BACKLOG).
 - Tests are built around the product, not the other way around (Alex, 2026-12-19), so E2E
