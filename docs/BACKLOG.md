@@ -134,7 +134,14 @@
 - **E2E page object: the Notes locator still uses the old placeholder** (test)
   - `addTransaction` in `e2e/pages/RegisterPage.ts` finds the Notes field by the name "Notes / Confirmation number...", which #63 changed to "Notes...". No spec passes `notes` today, so nothing fails yet, but the first one that does will. Fix in a spec agent worktree: find the field by "Notes", add `confirmationNumber` to `addTransaction`, and add Confirmation # to the `COL` comment.
 
+- **SPEC drift: the register lists rows by date, the SPEC says entry order** (plan)
+  - SPEC §11: "Rows are ordered by entry sequence within the month (not auto-sorted by date)". `useTransactions` (`src/hooks/useTransactions.ts`) orders by `date`, then `created_at`; `row_order` is set on insert but not used for display. Found in the #65 spike (2026-12-19).
+  - Alex's move-rows need (2026-12-19: reorder across dates to match the bank, and within a day) requires the register to follow `row_order`. Moving a row changes the running balance only on rows between its old and new place; the closing balance and next month's opening don't change. No core file changes. Belongs to the grid build issue that follows #65.
+
 ## **Decisions**
+
+- **Lift the 220-transaction cap per month** (decided by Alex, 2026-12-19)
+  - SPEC §11 and `MAX_ROWS` in `TransactionTable.tsx` cap a month at 220 transactions to match the Excel workbook. Alex decided the Excel-style register grows past 250 display rows when needed, so the cap goes. The SPEC edit and code change belong to the grid build issue that follows [#65](https://github.com/axerazo/dcr/issues/65).
 
 - **Builder and checker agents replace the two fixed lanes** (decided by Alex, 2026-12-17)
   - A Claude Code cloud session builds each issue on an `agent/<issue>-<slug>` branch and opens a draft PR; a separate checker session with a fresh context reviews it; Alex marks ready and merges. `dcr-dev` is retired; local agent worktrees stay for work that needs local E2E runs. Piloted on #99 (PR #103). Rules in CLAUDE.md, "Who builds, who checks"; reasoning in Brief §4 item 10.
@@ -165,6 +172,10 @@
   - On 2026-11-06 the GitHub connector's create call only opened an unreliable in-chat form, so Alex handed filing to Claude Code. This replaces the 2026-10-26 decision (planning chat files through the connector). The filing rules are `docs/PLANNING_HANDOFF.md` §5.
 
 ## **New Features**
+
+- **Filtering the register** (UI-only, needs-decision)
+  - The #65 prototypes had a filter box under each column. Alex, 2026-12-19: unsure about per-column filters; maybe a filter dialog that works like a query and shows the matching entries, or no filtering at all. Sorting by column is in the grid build; filtering is left out until he decides.
+  - Guardrail if built: a filter is a view only. Balances still come from the engine over every row, never from the visible rows.
 
 - **Option to hide voided rows** (UI-only if session-scoped; touches-data if persisted per user)
   - Today voided rows always render struck-through (SPEC section 10). The SPEC defines no hide option.
