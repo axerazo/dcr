@@ -198,6 +198,12 @@ Any oracle line change is Alex's to write (TEST_PLAN §4).
   spike's time. Untried routes include a pinned "new row" at the top or bottom, or editing blank
   rows without `readOnlyEdit`. Either would move C away from "type into any blank row", and the
   glue it already needed is part of the finding.
+- **Styling is not part of the spike.** The prototypes use plain throwaway CSS on purpose. The build
+  styles the grid with the app's own Tailwind classes, keeps SPEC §16's row visual states (status
+  tints, struck-through void rows) and styles the new pieces (row numbers, row selection, the cut or
+  copied outline) to match. Because option A is our own markup, the look stays fully ours; AG Grid
+  would have meant working inside its theme system. The prototype's grey read-only text also failed
+  axe's contrast check, so the build checks contrast too.
 - **What A still has to build:** drag to move (optional; cut and paste covers the need),
   Shift+Tab with smart skips, keyboard access to the filter row, and the accessible names that
   AG Grid would have given for free.
