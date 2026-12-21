@@ -3,7 +3,9 @@ import { test, expect } from './fixtures/register'
 // Fixed viewport, so the seeded rows always overflow the register's scroll area
 test.use({ viewport: { width: 1280, height: 720 } })
 
-const ROW_COUNT = 40
+// A full month: SPEC §11 shows blank rows up to 250 rows in all, so with 250 entries there are none. With blank rows
+// under the last entry, a menu that opens downward would cover those instead of growing the register, and M1 could never fail.
+const ROW_COUNT = 250
 const LAST_ROW = 'Last row'
 
 test.describe('CUJ-05: Status menu stays in view (#60)', () => {
@@ -37,7 +39,8 @@ test.describe('CUJ-05: Status menu stays in view (#60)', () => {
         await page.reload()     // the register fixture loaded the page before the rows existed
 
         await register.row(LAST_ROW).locator.waitFor()
-        await register.scrollRegisterToBottom()
+        await register.scrollRowToBottomEdge(LAST_ROW)
+        const spaceBelow = await register.spaceBelowRow(LAST_ROW)
 
         const scrollHeightBefore = await register.registerScroll.evaluate((el) => el.scrollHeight)
         const clientHeight = await register.registerScroll.evaluate((el) => el.clientHeight)
@@ -53,6 +56,9 @@ test.describe('CUJ-05: Status menu stays in view (#60)', () => {
         const headerBox = await register.tableHeader.boundingBox()
         if (!menuBox || !containerBox || !headerBox) {
             throw new Error('Could not measure the status menu, the register or its header')
+        }
+        if (spaceBelow >= menuBox.height) {
+            throw new Error(`Precondition failed: the menu (${menuBox.height}px) fits below the last row (${spaceBelow}px), so M1 can't fail`)
         }
 
         // oracle: CUJ-05 M1

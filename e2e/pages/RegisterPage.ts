@@ -1,8 +1,19 @@
 import { expect } from '@playwright/test'
 import type { Page, Locator } from '@playwright/test'
 
-// 0-based; order: check#, date, description, status, debit, credit, balance, notes, sched. date
-const COL = { date: 1, balance: 6 } as const
+// 0-based; order: check#, date, description, status, debit, credit, balance, notes, confirmation#, sched. date
+const COL = {
+    date: 1,
+    description: 2,
+    status: 3,
+    debit: 4,
+    credit: 5,
+    balance: 6,
+    notes: 7,
+    confirmationNumber: 8,
+    scheduledDate: 9,
+} as const
+type Column = keyof typeof COL
 
 // Local YYYY-MM-DD (never toISOString: it shifts to UTC)
 function toLocalISODate(d: Date): string {
@@ -12,25 +23,24 @@ function toLocalISODate(d: Date): string {
     return `${y}-${m}-${day}`
 }
 
-// Only the fields addTransaction fills; the add row offers no Void status
+// Only the fields addTransaction fills; a new row's Status offers no Void
 type NewTransaction = {
-    transactionDate?: Date
+    transactionDate?: Date      // may be left out only in the month that contains today, where a new row starts as today
     description: string
     status?: 'Recorded' | 'Cleared' | 'Pending'
     debit?: number
     credit?: number
     notes?: string
+    confirmationNumber?: string
 }
 
 export class RegisterPage {
     readonly signOutButton: Locator
     readonly actualBalance: Locator
     readonly availableBalance: Locator
-    readonly addTransactionButton: Locator
-    readonly editBalanceButton: Locator
-    readonly saveButton: Locator
     readonly cancelButton: Locator
     readonly openingBalance: Locator
+    readonly openingBalanceControls: Locator
     readonly initializeContainer: Locator
     readonly archiveBanner: Locator
     readonly fullyReconciledBanner: Locator
@@ -53,16 +63,21 @@ export class RegisterPage {
     readonly relockSuccess: Locator
     readonly registerScroll: Locator
     readonly tableHeader: Locator
+    readonly bodyRows: Locator
+    readonly entryRows: Locator
+    readonly blankRows: Locator
+    readonly cellEditors: Locator
+    readonly statusButtons: Locator
 
     constructor(private readonly page: Page) {
         this.signOutButton = this.page.getByRole('button', { name: 'Sign out' })
         this.actualBalance = this.page.getByText('Actual Balance', { exact: true }).locator('xpath=preceding-sibling::span')
         this.availableBalance = this.page.getByText('Available Balance', { exact: true }).locator('xpath=preceding-sibling::span')
-        this.addTransactionButton = this.page.getByRole('button', { name: '+ Add transaction' })
-        this.editBalanceButton = this.page.getByRole('button', { name: 'Edit opening balance' })
-        this.saveButton = this.page.getByRole('button', { name: 'Save' })
         this.cancelButton = this.page.getByRole('button', { name: 'Cancel' })
-        this.openingBalance = this.page.getByRole('row').filter({ hasText: 'Opening Balance' }).getByRole('cell', { name: /\$/})
+        const openingBalanceRow = this.page.getByRole('row').filter({ hasText: 'Opening Balance' })
+        this.openingBalance = openingBalanceRow.getByRole('gridcell', { name: /\$/})
+        // The edit control is transparent until hover, so check that it doesn't exist, not that it can't be seen
+        this.openingBalanceControls = openingBalanceRow.getByRole('button').or(openingBalanceRow.getByRole('textbox'))
         this.initializeContainer = this.page.getByRole('heading', { name: /^Initialize / })
         this.archiveBanner = this.page.getByText(/ is archived — read-only\.$/)
         this.fullyReconciledBanner = this.page.getByText('✅ Fully reconciled — all')
@@ -88,6 +103,17 @@ export class RegisterPage {
         this.registerScroll = this.page.locator('[data-register-scroll]')
         // Column headers plus the sticky opening-balance row
         this.tableHeader = this.registerScroll.locator('thead')
+        // The month's rows, without the headers and the opening balance: the entries, then any blank rows
+        this.bodyRows = this.registerScroll.locator('tbody').getByRole('row')
+        // Only a stored entry has data-tx-id; a row still being typed in has none
+        this.entryRows = this.registerScroll.locator('tbody tr[data-tx-id]')
+        this.blankRows = this.registerScroll.locator('tbody tr:not([data-tx-id])')
+        // Whatever is open for typing, anywhere in the register (a date input is a textbox too)
+        this.cellEditors = this.registerScroll.getByRole('textbox')
+            .or(this.registerScroll.getByRole('combobox'))
+            .or(this.registerScroll.getByRole('spinbutton'))
+        // Every row's status button; it opens the status menu
+        this.statusButtons = this.bodyRows.getByTitle(/^Status: /)
     }
 
     // The open status menu has no role (BACKLOG UI-only), so it is found as the parent of one of its options
@@ -95,8 +121,18 @@ export class RegisterPage {
         return this.row(description).locator.getByRole('button', { name: 'Cleared Cleared' }).locator('xpath=..')
     }
 
-    async scrollRegisterToBottom(): Promise<void> {
-        await this.registerScroll.evaluate((el) => { el.scrollTop = el.scrollHeight })
+    // Puts the row on the bottom edge of the register's visible part
+    async scrollRowToBottomEdge(description: string): Promise<void> {
+        await this.row(description).locator.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+    }
+
+    // Pixels of register content under the row, on screen or not
+    async spaceBelowRow(description: string): Promise<number> {
+        const rowBottom = await this.row(description).locator.evaluate((el) => el.getBoundingClientRect().bottom)
+        return this.registerScroll.evaluate(
+            (el, bottom) => el.scrollHeight - el.scrollTop - (bottom - el.getBoundingClientRect().top),
+            rowBottom,
+        )
     }
 
     // Opens the menu and waits for it; never picks an option (a click would scroll it into view)
@@ -109,8 +145,29 @@ export class RegisterPage {
         const row = this.page.getByRole('row', { name: description })
         return {
             locator: row,
-            balance: row.getByRole('cell').nth(COL.balance),
+            balance: row.getByRole('gridcell').nth(COL.balance),
         }
+    }
+
+    cell(description: string, column: Column): Locator {
+        return this.row(description).locator.getByRole('gridcell').nth(COL[column])
+    }
+
+    firstBlankCell(column: Column): Locator {
+        return this.blankRows.first().getByRole('gridcell').nth(COL[column])
+    }
+
+    // What a user does to edit a cell: click it and type. Whether an editor opens is for the spec to check.
+    async clickAndType(cell: Locator, text: string): Promise<void> {
+        await cell.click()
+        await this.page.keyboard.type(text)
+    }
+
+    // Escape drops what was typed. A description that starts like an earlier one opens the suggestion list, and
+    // the first Escape only closes that, so type something new before calling this.
+    async cancelTyping(): Promise<void> {
+        await this.page.keyboard.press('Escape')
+        await this.cellEditors.waitFor({ state: 'detached' })
     }
 
     private readonly monthNav = () => this.page.getByRole('navigation', { name: 'Month navigation' })
@@ -129,45 +186,65 @@ export class RegisterPage {
         }
         await expect(this.shownYear()).toHaveText(String(target.getFullYear()))
         if (delta <= 0) await monthButton.click()
+        // The view switches as a whole, so from here on no locator can match the month just left
+        await expect(monthButton).toHaveAttribute('aria-current', 'page')
     }
 
+    // Types the transaction into the first blank row, from the keyboard, Tabbing from cell to cell
     async addTransaction(tx: NewTransaction): Promise<void> {
-        const addRow = this.page.getByRole('row').filter({
-            has: this.page.getByRole('textbox', { name: 'Description *' }),
-        })
+        const keyboard = this.page.keyboard
 
-        await this.addTransactionButton.click()
+        // Entries come first, so their count is the first blank row's place. blankRows.first() won't do here: it
+        // moves on to the next row as soon as this one is stored, while its last cells are still being typed.
+        await this.blankRows.first().waitFor()
+        const row = this.bodyRows.nth(await this.entryRows.count())
+        const cell = (column: Column) => row.getByRole('gridcell').nth(COL[column])
 
-        // Fill in the add transaction row
+        // Waiting for the focus keeps the next keys from landing in the cell being left
+        const tabTo = async (column: Column) => {
+            await keyboard.press('Tab')
+            await expect(cell(column)).toBeFocused()
+        }
+
+        await cell('date').click()
         if (tx.transactionDate !== undefined) {
-            await addRow
-                .getByRole('cell')
-                .nth(COL.date)
-                .getByRole('textbox')
-                .fill(toLocalISODate(tx.transactionDate))
+            await cell('date').getByRole('textbox').fill(toLocalISODate(tx.transactionDate))
         }
 
-        await this.page.getByRole('textbox', { name: 'Description *' }).fill(tx.description)
+        await tabTo('description')
+        await keyboard.type(tx.description)
 
+        await tabTo('status')
         if (tx.status !== undefined) {
-            await addRow.getByRole('combobox').selectOption(tx.status)
+            await keyboard.press('Enter')
+            await cell('status').getByRole('combobox').selectOption(tx.status)
         }
 
+        // The row is stored once it has an amount. Tab skips Credit when there is a Debit.
+        await tabTo('debit')
         if (tx.debit !== undefined) {
-            await this.page.getByRole('textbox', { name: 'Debit' }).fill(String(tx.debit))
+            await keyboard.type(String(tx.debit))
+        } else {
+            await tabTo('credit')
+            if (tx.credit !== undefined) await keyboard.type(String(tx.credit))
         }
 
-        if (tx.credit !== undefined) {
-            await this.page.getByRole('textbox', { name: 'Credit' }).fill(String(tx.credit))
-        }
+        await tabTo('notes')
+        if (tx.notes !== undefined) await keyboard.type(tx.notes)
 
-        if (tx.notes !== undefined) {
-            await this.page.getByRole('textbox', { name: 'Notes / Confirmation number...' }).fill(tx.notes)
-        }
+        await tabTo('confirmationNumber')
+        if (tx.confirmationNumber !== undefined) await keyboard.type(tx.confirmationNumber)
 
-        await this.saveButton.click()
-        await this.page.getByRole('row', { name: tx.description }).waitFor() // saved row has appeared
-        await this.cancelButton.click() // Close the add transaction row
+        await tabTo('scheduledDate')
+
+        // Escape, then Tab, leaves the register; the row then takes its place by date
+        await keyboard.press('Escape')
+        await keyboard.press('Tab')
+
+        // The typed text shows before the row is stored, so wait for the stored row with no save on its way
+        await this.row(tx.description).locator
+            .and(this.page.locator('[data-tx-id]:not([aria-busy])'))
+            .waitFor()
     }
 
     async voidTransaction(description: string): Promise<string> {
