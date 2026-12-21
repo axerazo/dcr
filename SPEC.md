@@ -405,7 +405,8 @@ Audit entry created for every status transition
 - Inline editing — click any editable cell, or type into it, to edit (§16)
 - Autosave — changes save automatically on cell blur or Enter key
 - An open month shows its entries, then blank rows to type into, up to 250 rows in all. "Add 50 rows" adds 50 more blank rows. There is no limit on the entries in a month (#127)
-- Blank rows are display only. A row is stored once it has a Date, a Description and a Debit or Credit; until then it shows "Not saved yet"
+- Blank rows are display only. A new row is stored when you press Enter in it or leave it, once it has a Date, a Description and a Debit or Credit; until then it shows "Not saved yet"
+- Close & Archive and Re-lock wait for any row still saving, so the row counts
 - A new row's Date starts as today when today is in the month shown; in any other month it is entered by hand
 - The row being worked on stays where it is while focus is in it, then takes its place by date
 - A locked month (soft_closed or hard_closed, not unlocked for editing) shows its entries only, with no blank rows
@@ -908,9 +909,10 @@ When reconciled (all non-void transactions cleared):
 - The register is a grid of cells, blank rows included. Click a cell to edit it, or move to it and type: typing replaces its text. Enter or F2 opens a cell with its text
 - Tab saves the cell and moves on: Check # → Date → Description → Status → Debit → Credit → Notes → Confirmation # → Sched. Date, then the next row's Check #. Shift+Tab goes back the same way
 - Smart skips, both ways: with a Debit entered, Tab skips Credit; with a Credit entered, it skips Debit and Credit (Status ↔ Notes)
-- Enter key saves current cell and stays on it
+- Enter key saves current cell and stays on it; on a new row it also stores the row
+- Delete or Backspace on a cell opens it empty; pasting into a cell opens it with the pasted text (dates are typed or picked)
 - Escape key cancels edit and reverts to prior value
-- Autosave on blur (clicking away from cell)
+- Autosave on blur (clicking away from cell). Switching to another window doesn't count: the cell stays open
 - Arrow keys move between cells when none is being edited
 - Debit and credit fields disable each other reactively; clearing one frees the other
 - A value that breaks a §17 rule isn't saved, and a message under the cell says why

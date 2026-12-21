@@ -122,13 +122,11 @@ export const TransactionRow = memo(function TransactionRow({
   function balanceContent() {
     if (isStarted) {
       if (isSaving) return <span className="text-xs font-normal text-slate-600">Saving…</span>
-      // While the user is still filling the row in, say nothing. A complete row that isn't
-      // saving is one whose save failed (RegisterView shows why).
-      if (missing && hasFocus) return null
+      if (missing && hasFocus) return null // still being filled in
       return (
         <span
           className="text-xs font-normal text-amber-800"
-          title={missing ? `Needs ${missing}` : 'To try again, press Enter twice on a cell in this row'}
+          title={missing ? `Needs ${missing}` : 'Saves when you press Enter on a cell or leave the row'}
         >
           Not saved yet
         </span>

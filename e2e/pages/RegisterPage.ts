@@ -195,7 +195,7 @@ export class RegisterPage {
         const keyboard = this.page.keyboard
 
         // Entries come first, so their count is the first blank row's place. blankRows.first() won't do here: it
-        // moves on to the next row as soon as this one is stored, while its last cells are still being typed.
+        // moves on to the next row once this one is stored.
         await this.blankRows.first().waitFor()
         const row = this.bodyRows.nth(await this.entryRows.count())
         const cell = (column: Column) => row.getByRole('gridcell').nth(COL[column])
@@ -220,7 +220,7 @@ export class RegisterPage {
             await cell('status').getByRole('combobox').selectOption(tx.status)
         }
 
-        // The row is stored once it has an amount. Tab skips Credit when there is a Debit.
+        // Tab skips Credit when there is a Debit
         await tabTo('debit')
         if (tx.debit !== undefined) {
             await keyboard.type(String(tx.debit))
@@ -237,7 +237,7 @@ export class RegisterPage {
 
         await tabTo('scheduledDate')
 
-        // Escape, then Tab, leaves the register; the row then takes its place by date
+        // Escape, then Tab, leaves the register; the row is then stored and takes its place by date
         await keyboard.press('Escape')
         await keyboard.press('Tab')
 

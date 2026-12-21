@@ -130,6 +130,10 @@
   - SPEC §9 Formula E and §11's opening-balance formula describe the carry as the running balance at the last amount-bearing, non-void row "in `row_order` sequence". Since #126 the register order is date, then `row_order` within a date. The value doesn't change (`computeClosingBalance` is a plain sum, so order can't affect it); only the wording is stale. Found by the #126 checker (2026-12-20).
   - Proposed: say "in register order (date, then `row_order`)" in both places.
 
+- **The register grid has no component tests** (test, needs-decision)
+  - #127 unit-tests the grid's rules (`gridModel.ts`) and saves (`rowSaver.ts`), and the E2E suite covers the main path. Focus, Escape, window switching, pasting and leaving a month mid-save were checked only by a throwaway jsdom test outside the repo, because Vitest runs in `node` here. Found by the #127 checker (2026-12-21).
+  - Decide: add `jsdom` and Testing Library (both MIT, dev only) and commit those tests, or leave it to E2E.
+
 ## **Decisions**
 
 - **Rows stay in date order; cut and paste works within a day** (decided by Alex, 2026-12-20)

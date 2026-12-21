@@ -1,17 +1,17 @@
 // ============================================================
 // rowSaver — holds what the user typed until the register shows it (#127)
 //
-// Cells save one at a time, faster than a save makes the round trip. For each row this keeps
-// the values typed but not yet back from the database, and sends one save at a time:
+// Cells save faster than a save makes the round trip. For each row this keeps the values typed
+// but not on the loaded register yet, and sends one save at a time:
 //
-//   Blank row   Nothing is sent until it has a Date, a Description and a Debit or Credit.
-//               Then onCreate, with the row's own id, so it stays the same row on screen.
+//   New row     Stored in one insert, on Enter or when focus leaves the row, once it has a
+//               Date, a Description and a Debit or Credit. So filling in a new row is never
+//               logged as edits, and its status follows from its Sched. Date in any typing order.
 //   Entry       Each changed cell goes through onSave.
-//   Meanwhile   Anything typed while a save is on its way waits, and goes out as the next
-//               save once the register has the first one. So no save is built from old values,
-//               and an edit in an unlocked month is never logged twice.
-//   Failure     An entry goes back to its saved values. A new row keeps what was typed, so
-//               nothing is lost, and tries again on the next save.
+//   Meanwhile   Anything typed while a save is on its way goes out as the next one, built on the
+//               row the database returned. It doesn't need the grid, so it survives a month change.
+//   Failure     An entry goes back to its saved values. A new row keeps what was typed and is
+//               tried again the next time it is submitted.
 //
 // Kept free of React and Supabase so it can be unit-tested.
 // ============================================================
@@ -29,16 +29,19 @@ export type NewEntry = Omit<RowValues, 'status'> & {
 export interface SaveHandlers {
   /** Resolves to the stored row, or null when the save failed */
   onCreate: (entry: NewEntry) => Promise<DbTransaction | null>
-  onSave: (id: string, changes: Partial<DbTransaction>) => Promise<DbTransaction | null>
+  /** `before`: the row as last stored */
+  onSave: (before: DbTransaction, changes: Partial<DbTransaction>) => Promise<DbTransaction | null>
 }
 
 interface RowWork {
-  /** Typed values the register doesn't show yet */
+  /** Typed values not stored yet */
   edits: Partial<RowValues>
   /** The part of `edits` on its way to the database, or null when nothing is */
   sent: Partial<RowValues> | null
-  /** updated_at of the stored row, once the save came back */
-  savedAt: string | null
+  /** The row as the database last returned it, until the loaded register has caught up */
+  stored: DbTransaction | null
+  /** What the row shows on top of the loaded register. Kept, so an unchanged row isn't redrawn. */
+  overlay: Partial<RowValues>
 }
 
 const FIELDS = Object.keys(BLANK_VALUES) as (keyof RowValues)[]
@@ -49,7 +52,7 @@ function pick(source: Partial<RowValues>, keep: (f: keyof RowValues) => boolean)
 
 export class RowSaver {
   private work = new Map<string, RowWork>()
-  private entries = new Map<string, DbTransaction>()
+  private loaded = new Map<string, DbTransaction>()
   private lastRowOrder = 0
   private version = 0
   private listeners = new Set<() => void>()
@@ -62,7 +65,22 @@ export class RowSaver {
     return () => void this.listeners.delete(listener)
   }
   getVersion = () => this.version
-  private changed() {
+
+  /** Tidies up after any change to a row, then redraws */
+  private changed(id: string) {
+    const row = this.work.get(id)
+    if (row) {
+      const loaded = this.loaded.get(id)
+      if (row.stored && loaded && Date.parse(loaded.updated_at) >= Date.parse(row.stored.updated_at)) {
+        row.stored = null
+      }
+      if (!row.sent && !row.stored && Object.keys(row.edits).length === 0) this.work.delete(id)
+      else {
+        const base = loaded ? valuesOf(loaded) : BLANK_VALUES
+        const shown = { ...(row.stored ? valuesOf(row.stored) : {}), ...row.edits }
+        row.overlay = pick(shown, (f) => shown[f] !== base[f])
+      }
+    }
     this.version++
     this.listeners.forEach((l) => l())
   }
@@ -73,69 +91,90 @@ export class RowSaver {
 
   /** The register's rows, whenever they are loaded again */
   setEntries(rows: readonly DbTransaction[]) {
-    this.entries = new Map(rows.map((r) => [r.id, r]))
-    if (this.work.size === 0) return
-    for (const id of [...this.work.keys()]) this.settle(id)
-    this.changed()
+    const known = this.loaded
+    this.loaded = new Map(rows.map((r) => [r.id, r]))
+    for (const [id, row] of [...this.work]) {
+      // An insert that looked failed but did reach the database: the rest is an edit now
+      if (!row.sent && !row.stored && !known.has(id) && this.loaded.has(id)) this.flush(id)
+      this.changed(id)
+    }
   }
 
-  /** Typed values not in the register yet; undefined when there are none */
+  /** The row as last stored: undefined for a blank or unsaved row */
+  private latest(id: string): DbTransaction | undefined {
+    return this.work.get(id)?.stored ?? this.loaded.get(id)
+  }
+
+  /** What the row shows on top of the loaded register; undefined when there is nothing */
   editsOf(id: string): Partial<RowValues> | undefined {
-    return this.work.get(id)?.edits
+    return this.work.get(id)?.overlay
   }
 
+  /** On its way to the database, or stored but not on the loaded register yet */
   isSaving(id: string): boolean {
-    return this.work.get(id)?.sent != null
+    const row = this.work.get(id)
+    return !!row && (row.sent !== null || row.stored !== null)
+  }
+
+  anySaving(): boolean {
+    return [...this.work.keys()].some((id) => this.isSaving(id))
   }
 
   /** The row as the user sees it: stored values with the typed ones on top */
   valuesOf(id: string): RowValues {
-    const stored = this.entries.get(id)
+    const stored = this.latest(id)
     return { ...(stored ? valuesOf(stored) : BLANK_VALUES), ...this.work.get(id)?.edits }
   }
 
-  /** The user finished a cell. Saves the row if it can be saved. */
+  /** The user finished a cell. An entry saves; a new row waits for submit or leave. */
   edit(id: string, changes: Partial<RowValues>) {
-    const row = this.work.get(id) ?? { edits: {}, sent: null, savedAt: null }
+    const row = this.work.get(id) ?? { edits: {}, sent: null, stored: null, overlay: {} }
     row.edits = { ...row.edits, ...changes }
     this.work.set(id, row)
+    if (this.latest(id)) this.flush(id)
+    this.changed(id)
+  }
+
+  /** Store a new row if it has all it needs */
+  submit(id: string) {
+    if (!this.work.has(id)) return
     this.flush(id)
-    this.changed()
+    this.changed(id)
   }
 
   /** Forget a new row that was never sent (the user emptied it) */
   discard(id: string) {
-    if (this.isSaving(id) || this.entries.has(id)) return
-    if (this.work.delete(id)) this.changed()
+    if (this.isSaving(id) || this.loaded.has(id)) return
+    if (this.work.delete(id)) this.changed(id)
   }
 
   /**
-   * Focus left the row. An entry whose only amount was cleared and not replaced gets it back:
-   * an entry always has a debit or a credit (SPEC §17).
+   * Focus left the row: a new row is stored if it can be. An entry whose only amount was
+   * cleared and not replaced gets it back: an entry always has a debit or a credit (SPEC §17).
    */
   leave(id: string) {
     const row = this.work.get(id)
-    if (!row || hasAmount(this.valuesOf(id))) return
-    if (this.entries.has(id)) {
-      row.edits = pick(row.edits, (f) => f !== 'debit' && f !== 'credit')
-      this.flush(id)
-    } else if (row.sent) {
-      row.edits = { ...row.edits, debit: row.sent.debit ?? null, credit: row.sent.credit ?? null }
-    } else return // a new row still being filled in
-    this.changed()
+    if (!row) return
+    if (!hasAmount(this.valuesOf(id))) {
+      const isAmount = (f: keyof RowValues) => f === 'debit' || f === 'credit'
+      if (row.sent) row.edits = { ...pick(row.edits, (f) => !isAmount(f)), ...pick(row.sent, isAmount) }
+      else if (this.latest(id)) row.edits = pick(row.edits, (f) => !isAmount(f))
+    }
+    this.flush(id)
+    this.changed(id)
   }
 
   private flush(id: string) {
     const row = this.work.get(id)
     if (!row || row.sent) return
-    const stored = this.entries.get(id)
+    const stored = this.latest(id)
     const values = this.valuesOf(id)
 
     if (!stored) {
       if (!isComplete(values)) return
       row.sent = { ...row.edits }
       // Two rows can be created before the register reloads; never give both the same place
-      this.lastRowOrder = Math.max(nextRowOrder([...this.entries.values()]), this.lastRowOrder + 1)
+      this.lastRowOrder = Math.max(nextRowOrder([...this.loaded.values()]), this.lastRowOrder + 1)
       this.track(id, this.handlers.onCreate({ id, row_order: this.lastRowOrder, ...values }))
       return
     }
@@ -143,15 +182,12 @@ export class RowSaver {
     const before = valuesOf(stored)
     row.edits = pick(row.edits, (f) => row.edits[f] !== before[f])
     const changed = FIELDS.filter((f) => f in row.edits)
-    if (changed.length === 0) {
-      this.work.delete(id)
-      return
-    }
+    if (changed.length === 0) return
     if (!hasAmount(values)) return // cleared one amount, hasn't typed the other yet
 
     if (changed.length === 1 && changed[0] === 'status') {
       row.sent = { status: values.status }
-      this.track(id, this.handlers.onSave(id, { status: values.status }))
+      this.track(id, this.handlers.onSave(stored, { status: values.status }))
       return
     }
     // Every field but status, as the row has always saved: the status that follows from
@@ -159,40 +195,23 @@ export class RowSaver {
     // records only the fields that really changed.
     const { status: _status, ...fields } = values
     row.sent = pick(row.edits, (f) => f !== 'status')
-    this.track(id, this.handlers.onSave(id, fields))
+    this.track(id, this.handlers.onSave(stored, fields))
   }
 
   private track(id: string, save: Promise<DbTransaction | null>) {
     save.catch(() => null).then((stored) => {
       const row = this.work.get(id)
-      if (!row) return
-      if (stored) {
-        row.savedAt = stored.updated_at
-        this.settle(id)
-      } else {
-        // An entry drops the values that failed (typing done since still goes out)
-        const failed = row.sent ?? {}
-        row.sent = null
-        if (this.entries.has(id)) {
-          row.edits = pick(row.edits, (f) => !(f in failed) || row.edits[f] !== failed[f])
-          this.flush(id)
-        }
+      if (!row?.sent) return
+      const sent = row.sent
+      row.sent = null
+      if (stored) row.stored = stored
+      // Stored values are done with, and so are an entry's failed ones. What was typed since goes
+      // out now. A new row that failed keeps everything and waits for the next submit.
+      if (this.latest(id)) {
+        row.edits = pick(row.edits, (f) => !(f in sent) || row.edits[f] !== sent[f])
+        this.flush(id)
       }
-      this.changed()
+      this.changed(id)
     })
-  }
-
-  /** Once the register shows a finished save, drop those values and send what was typed since */
-  private settle(id: string) {
-    const row = this.work.get(id)
-    const stored = this.entries.get(id)
-    if (!row?.sent || !row.savedAt || !stored) return
-    if (Date.parse(stored.updated_at) < Date.parse(row.savedAt)) return
-    const sent = row.sent
-    row.edits = pick(row.edits, (f) => !(f in sent) || row.edits[f] !== sent[f])
-    row.sent = null
-    row.savedAt = null
-    if (Object.keys(row.edits).length === 0) this.work.delete(id)
-    else this.flush(id)
   }
 }

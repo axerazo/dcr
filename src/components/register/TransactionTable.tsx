@@ -22,6 +22,7 @@ export function TransactionTable({
   onSave,
   onVoid,
   onCreate,
+  onSavingChange,
   onOpeningBalanceChange,
 }: TransactionTableProps) {
   const [editingOpeningBalance, setEditingOpeningBalance] = useState(false)
@@ -149,6 +150,7 @@ export function TransactionTable({
           isLocked={isLocked}
           onSave={onSave}
           onVoid={onVoid}
+          onSavingChange={onSavingChange}
           onCreate={(entry) => onCreate({ register_id: register.id, ...entry })}
         />
       </table>

@@ -7,7 +7,7 @@
 //   Enter             saves the cell, or opens it when it isn't being edited
 //   Escape            puts the cell back as it was; pressed again, lets Tab leave the grid
 //   Arrow keys        move between cells when none is being edited
-//   Leaving a cell    saves it
+//   Leaving a cell    saves it; a new row is stored on Enter or when focus leaves the row
 // The rules are in gridModel.ts and the saves in rowSaver.ts; both are unit-tested.
 // ============================================================
 
@@ -46,6 +46,8 @@ export interface RegisterGridProps {
   onCreate: SaveHandlers['onCreate']
   onSave: SaveHandlers['onSave']
   onVoid: (id: string) => void
+  /** True from the moment a row is sent until the register shows it */
+  onSavingChange: (saving: boolean) => void
 }
 
 interface Cell {
@@ -63,7 +65,7 @@ function isEmptied(v: RowValues, startDate: string): boolean {
   )
 }
 
-export function RegisterGrid({ register, transactions, isLocked, onCreate, onSave, onVoid }: RegisterGridProps) {
+export function RegisterGrid({ register, transactions, isLocked, onCreate, onSave, onVoid, onSavingChange }: RegisterGridProps) {
   const bodyRef = useRef<HTMLTableSectionElement>(null)
 
   // ---- Saves ----
@@ -71,6 +73,11 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
   useSyncExternalStore(saver.subscribe, saver.getVersion)
   useLayoutEffect(() => saver.setHandlers({ onCreate, onSave }), [saver, onCreate, onSave])
   useLayoutEffect(() => saver.setEntries(transactions), [saver, transactions])
+  const anySaving = saver.anySaving()
+  useLayoutEffect(() => {
+    onSavingChange(anySaving)
+    return () => onSavingChange(false)
+  }, [anySaving, onSavingChange])
 
   // ---- Rows ----
   const [displayRows, setDisplayRows] = useState(DEFAULT_DISPLAY_ROWS)
@@ -180,8 +187,11 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
     return !entry || (entry.status !== 'void' && cell.field !== 'status')
   }
 
-  /** `text`: what the editor opens with; left out, the cell's current value */
-  function startEdit(cell: Cell, text?: string) {
+  /**
+   * `text`: what the editor opens with; left out, the cell's current value.
+   * `clear`: open it empty (Delete), dates included.
+   */
+  function startEdit(cell: Cell, text?: string, clear = false) {
     if (!canType(cell)) return
     const values = saver.valuesOf(cell.rowId)
     if ((cell.field === 'debit' && values.credit != null) || (cell.field === 'credit' && values.debit != null)) {
@@ -190,9 +200,9 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
     }
     // Typing replaces a cell's text, but a date is typed over part by part and a status is
     // picked, so those open with their value. A new row's Date opens on its starting date.
-    const keepsValue = ['date', 'scheduled_date', 'status'].includes(cell.field)
+    const keepsValue = !clear && ['date', 'scheduled_date', 'status'].includes(cell.field)
     let initial = keepsValue || text === undefined ? editText(cell.field, values) : text
-    if (cell.field === 'date' && initial === '') initial = startingDate(register, todayIso())
+    if (cell.field === 'date' && initial === '' && !clear) initial = startingDate(register, todayIso())
     typed.current = { text: initial, incomplete: false }
     setEditing(initial)
   }
@@ -228,9 +238,7 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
       saver.discard(rowId)
       return
     }
-    // A new row that couldn't be saved is tried again even when the cell didn't change
-    const isUnsaved = !entry && saver.editsOf(rowId) !== undefined
-    if (!isUnsaved && (Object.keys(changes) as (keyof RowValues)[]).every((f) => after[f] === before[f])) return
+    if ((Object.keys(changes) as (keyof RowValues)[]).every((f) => after[f] === before[f])) return
 
     if (!entry || 'date' in changes) setHeld({ id: rowId, index: rowIds.indexOf(rowId) })
     if (!entry && after.date === '' && !('date' in changes)) changes = { ...changes, date: startDate }
@@ -268,7 +276,10 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
       return true
     }
     if (!commitEditor(how !== 'blur')) return true
-    if (how === 'enter') moveTo(active)
+    if (how === 'enter') {
+      saver.submit(active.rowId) // Enter stores a new row without leaving it, as the Add row did
+      moveTo(active)
+    }
     if (how === 'tab') return tabFrom(active, 1)
     if (how === 'shift-tab') return tabFrom(active, -1)
     return true
@@ -314,11 +325,28 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
         startEdit(active)
         e.preventDefault()
         return
+      case 'Delete':
+      case 'Backspace':
+        if (active.field !== 'status') startEdit(active, '', true)
+        e.preventDefault()
+        return
       default:
         // Typing starts editing. The editor has to be on screen and focused before this event
         // ends, because the browser then puts the typed character into it.
         if (e.key.length === 1 && e.key !== ' ' && canType(active)) flushSync(() => startEdit(active, ''))
     }
+  }
+
+  // Pasting into a cell that isn't open yet types the text over it. A date has to be typed or
+  // picked. (Whole-row cut, copy and paste is #128.)
+  function handlePaste(e: React.ClipboardEvent) {
+    if (!active || typed.current || !canType(active)) return
+    if (['date', 'scheduled_date', 'status'].includes(active.field)) return
+    const text = e.clipboardData.getData('text/plain').trim().replace(/\s+/g, ' ')
+    if (!text) return
+    e.preventDefault()
+    setMessage(null)
+    startEdit(active, text)
   }
 
   // ---- Mouse and focus ----
@@ -381,6 +409,7 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
       <tbody
         ref={bodyRef}
         onKeyDown={handleKeyDown}
+        onPaste={handlePaste}
         onMouseDown={handleMouseDown}
         onFocus={handleFocus}
         onBlur={handleBlur}

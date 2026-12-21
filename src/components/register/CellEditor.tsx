@@ -53,11 +53,16 @@ export function CellEditor({ field, accountId, initial, label, onType, onFinish 
       : null
     if (!how) return
     // A date with only some parts typed fires no change event, so read it here
-    onType({ text, incomplete: dateRef.current?.validity.badInput ?? false })
+    const incomplete = dateRef.current?.validity.badInput ?? false
+    // Tab goes on to the date's next part (the browser does that) until the date is whole
+    if (incomplete && e.key === 'Tab') return
+    onType({ text, incomplete })
     if (onFinish(how)) e.preventDefault()
   }
 
   function onBlur() {
+    // Another window took the focus. The browser gives it back to this input, so keep typing.
+    if (!document.hasFocus()) return
     onType({ text, incomplete: dateRef.current?.validity.badInput ?? false })
     onFinish('blur')
   }
