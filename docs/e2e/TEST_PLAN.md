@@ -115,6 +115,14 @@ Each journey below lists goal, preconditions, the essential path, and the oracle
 test asserts to declare success. Steps are outlines, not scripts; the spec files are the
 executable source of truth.
 
+### Read-only month
+A month that is soft_closed or hard_closed and not unlocked for editing:
+- R1: The month shows its entries and no blank rows.
+- R2: Clicking into one entry's cell and typing opens no editor, and the value stays the same.
+- R3: No row has a status menu, so nothing can be voided.
+- R4: The opening balance has no edit control.
+**Traceability:** SPEC §11 (month status table, Row Behavior), §12 Locking Rules
+
 ### CUJ-01 — Sign in and land on the current month's register (P0)
 **Goal:** An existing user authenticates and arrives at their account's register for the
 current calendar month.
@@ -184,11 +192,17 @@ appears (bridging into CUJ-06).
 ### CUJ-06 — Close & Archive (P1)
 **Goal:** User closes a fully reconciled month; the register locks and the lifecycle cascades.
 **Preconditions:** Register with all transactions cleared (ready_to_close); next-month
-register exists.
-**Path:** Accept the close prompt → Close & Archive.
-**Oracle:** Month shows the closed/locked banner; editing affordances disabled; next month's
-opening balance equals the closing balance and is frozen from this month's perspective; if a
-prior soft-closed month existed, it is promoted to hard_closed (Direction A).
+register exists. The previous month is soft closed.
+**Path:** Accept the close prompt → Close & Archive → click an entry's cell and type → go to next
+month → go back to the previous month
+**Oracle:**
+- L1: the close prompt shows the all-cleared line, the final balance, and Not Yet and Close &
+  Archive [Month].
+- L2: after Close & Archive, the archived bar and Reopen [Month] show.
+- L3: the month is read-only. See Read-only month in §4.
+- L4: next month's opening equals this month's closing balance.
+- L5: the prior archived month becomes locked: lock bar and Unlock to Edit, with no archived bar
+  and no Reopen.
 **Traceability:** SPEC §11–§12 close flow.
 
 ### CUJ-07 — Unlock, edit, re-lock (P2)
@@ -197,17 +211,18 @@ is refused while any transaction in that month is uncleared.
 **Preconditions:** Three consecutive months, with the current month last: two months back
 (e.g. Oct) is hard_closed and all its transactions are cleared; the previous month (e.g. Nov)
 is soft_closed; the current month (e.g. Dec) is open.
-**Path:** Navigate to the hard-closed month → Unlock to Edit → Cancel → Unlock to Edit →
-Unlock & Edit → add up to 4 transactions, at least one left uncleared → Relock (with an
-uncleared row present) → clear or void the remaining uncleared rows → Relock.
+**Path:** Navigate to the hard-closed month → click an entry's cell and type → Unlock to Edit →
+Cancel → Unlock to Edit → Unlock & Edit → add up to 4 transactions, at least one left uncleared →
+Relock (with an uncleared row present) → clear or void the remaining uncleared rows → Relock.
 **Oracle:**
 - L1: Before unlocking, the month shows the lock bar "🔒 Locked — This register is closed" with
-  an Unlock to Edit button, and the month is read-only.
+  an Unlock to Edit button, and the month is read-only. See Read-only month in §4.
 - L2: Clicking Unlock to Edit shows the confirmation dialog "You are about to edit a closed
   register. All changes will be logged with a timestamp. Continue?" with Cancel and Unlock & Edit.
 - L3: After Cancel, the dialog closes and the month is unchanged (L1's state).
 - L4: After Unlock & Edit, the month is editable and shows "⚠️ Editing a closed register. All
-  changes are logged." with a Relock Register button.
+  changes are logged." with a Relock Register button. Blank rows show below the entries and take
+  typing.
 - L5: Relock with an uncleared row present is refused. The user sees "Cannot re-lock while
   uncleared transactions exist. Please clear or void all transactions before re-locking.", and
   the month stays editable (L4's state).
