@@ -115,6 +115,14 @@ Each journey below lists goal, preconditions, the essential path, and the oracle
 test asserts to declare success. Steps are outlines, not scripts; the spec files are the
 executable source of truth.
 
+### Read-only month
+A month that is soft_closed or hard_closed and not unlocked for editing:
+- R1: The month shows its entries and no blank rows.
+- R2: Clicking into one entry's cell and typing opens no editor, and the value stays the same.
+- R3: No row has a status menu, so nothing can be voided.
+- R4: The opening balance has no edit control.
+**Traceability:** SPEC §11 (month status table, Row Behavior), §12 Locking Rules
+
 ### CUJ-01 — Sign in and land on the current month's register (P0)
 **Goal:** An existing user authenticates and arrives at their account's register for the
 current calendar month.
