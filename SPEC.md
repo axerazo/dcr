@@ -403,6 +403,7 @@ Audit entry created for every status transition
 - A new entry goes last among the rows of its date. Changing a row's Date moves it to the last place on its new date (#126)
 - Inline editing — click any editable cell to edit
 - Autosave — changes save automatically on cell blur or Enter key
+- A locked month (soft_closed or hard_closed, not unlocked for editing) shows its entries only, with no blank rows
 - Row limit: 220 transaction rows per month (matching Excel system capacity)
 
 ### Visual Row States
