@@ -1,0 +1,112 @@
+# Throwaway: proof for PR #139 (#127). Lives only on agent/127-proof; never merged.
+name: 127 proof
+on:
+  push:
+    branches: [agent/127-proof]
+permissions:
+  contents: read
+env:
+  E2E_TARGET: preview
+  FORCE_COLOR: 0
+jobs:
+  flake:
+    name: Every spec 3x, no retries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e:flake
+
+  mutant:
+    name: "Mutant: ${{ matrix.name }}"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: locked month shows blank rows
+            file: src/components/register/RegisterGrid.tsx
+            find: 'const blankIds = isLocked'
+            replace: 'const blankIds = (isLocked \&\& false)'
+            spec: '06-close 07-unlock'
+            expect: 'CUJ-06 L3 R1|CUJ-07 L1 R1'
+          - name: locked cells open an editor
+            file: src/components/register/RegisterGrid.tsx
+            find: 'if (isLocked || cell.field'
+            replace: 'if (cell.field'
+            spec: '06-close 07-unlock'
+            expect: 'CUJ-06 L3 R2|CUJ-07 L1 R2'
+          - name: locked rows keep their status menu
+            file: src/components/register/TransactionRow.tsx
+            find: 'readOnly={isLocked || isVoid}'
+            replace: 'readOnly={isVoid}'
+            spec: '06-close 07-unlock'
+            expect: 'CUJ-06 L3 R3|CUJ-07 L1 R3'
+          - name: locked month keeps the opening balance pencil
+            file: src/components/register/TransactionTable.tsx
+            find: '{!isLocked \&\& !editingOpeningBalance'
+            replace: '{!editingOpeningBalance'
+            spec: '06-close 07-unlock'
+            expect: 'CUJ-06 L3 R4|CUJ-07 L1 R4'
+          - name: blank rows take no typing
+            file: src/components/register/RegisterGrid.tsx
+            find: 'return !entry || (entry'
+            replace: 'return !!entry \&\& (entry'
+            spec: '07-unlock'
+            expect: 'CUJ-07 L4'
+          - name: re-lock ignores uncleared rows
+            file: src/lib/rollover.ts
+            find: 'return unclearedCount > 0'
+            replace: 'return unclearedCount < 0'
+            spec: '07-unlock'
+            expect: 'CUJ-07 L5'
+          - name: status menu always opens downward
+            file: src/components/register/StatusCell.tsx
+            find: 'setPlacement(chooseMenuPlacement('
+            replace: "setPlacement('down'); void (chooseMenuPlacement("
+            spec: '05-status-menu'
+            expect: 'expect\(scrollHeightOpen\)' # the CUJ-05 M1 assertion
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - name: Plant the bug
+        env:
+          FIND: ${{ matrix.find }}
+          REPLACE: ${{ matrix.replace }}
+          FILE: ${{ matrix.file }}
+        run: |
+          node -e '
+            const fs = require("fs"), { FILE, FIND, REPLACE } = process.env
+            const un = (s) => s.replaceAll("\\&", "&")
+            const src = fs.readFileSync(FILE, "utf8")
+            if (src.split(un(FIND)).length !== 2) throw new Error("planted bug must match exactly once")
+            fs.writeFileSync(FILE, src.replace(un(FIND), () => un(REPLACE)))'
+          git diff
+      - name: The specs must catch it, on the right oracle line
+        env:
+          EXPECT: ${{ matrix.expect }}
+        run: |
+          set +e
+          npx playwright test ${{ matrix.spec }} --retries=0 --workers=1 --reporter=list > out.txt 2>&1
+          code=$?
+          cat out.txt
+          [ $code -ne 0 ] || { echo "SURVIVED: no spec failed"; exit 1; }
+          echo "---- failing lines"
+          grep -E '^ *> +[0-9]+ \|' out.txt
+          # every failing line must be one of the expected ones
+          grep -E '^ *> +[0-9]+ \|' out.txt | grep -qvE "$EXPECT" && { echo "WRONG LINE"; exit 1; }
+          grep -E '^ *> +[0-9]+ \|' out.txt | grep -qE "$EXPECT" && echo "KILLED on the expected line"
