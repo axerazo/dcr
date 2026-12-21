@@ -776,11 +776,13 @@ export function RegisterView({ account }: RegisterViewProps) {
     [register, user, account.id],
   )
 
+  // handleSave and handleCreate hand back the stored row, or null when the save failed: the
+  // grid keeps showing what was typed until then (rowSaver, #127).
   const handleSave = useCallback(
-    async (id: string, changes: Partial<DbTransaction>) => {
-      if (!register) return
+    async (id: string, changes: Partial<DbTransaction>): Promise<DbTransaction | null> => {
+      if (!register) return null
       const tx = transactions.find((t) => t.id === id)
-      if (!tx) return
+      if (!tx) return null
       let updated: DbTransaction
       try {
         updated = await updateTransaction.mutateAsync({
@@ -794,10 +796,11 @@ export function RegisterView({ account }: RegisterViewProps) {
       } catch (err) {
         // Nothing to audit; tell the user instead of failing silently (#119).
         setSaveError({ key: id, message: describeSaveError('edit', err, tx.description) })
-        return
+        return null
       }
       clearSaveError(id)
       await auditTransactionSave(tx, updated)
+      return updated
     },
     [register, transactions, updateTransaction, auditTransactionSave, clearSaveError],
   )
@@ -827,16 +830,18 @@ export function RegisterView({ account }: RegisterViewProps) {
   )
 
   const handleCreate = useCallback(
-    async (payload: Parameters<typeof addTransaction.mutate>[0]) => {
+    async (payload: Parameters<typeof addTransaction.mutate>[0]): Promise<DbTransaction | null> => {
+      let created: DbTransaction
       // mutateAsync, not mutate with per-call callbacks: TanStack only runs those for the
       // latest call, so a failed add followed quickly by another could lose its message.
       try {
-        await addTransaction.mutateAsync(payload)
+        created = await addTransaction.mutateAsync(payload)
       } catch (err) {
         setSaveError({ key: 'add', message: describeSaveError('add', err, payload.description) })
-        return
+        return null
       }
       clearSaveError('add')
+      return created
     },
     [addTransaction, clearSaveError],
   )

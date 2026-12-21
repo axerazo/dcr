@@ -60,6 +60,8 @@ export function useAddTransaction() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (payload: {
+      /** Client-generated, so a blank row keeps its identity as it becomes an entry (#127) */
+      id?: string
       register_id: string
       row_order: number
       date: string

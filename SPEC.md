@@ -170,7 +170,8 @@ Users can manage one or more bank accounts. Each account has its own independent
 | F | Debit (–) | Decimal(2) | Conditional | Positive numbers only; mutually exclusive with G |
 | G | Credit (+) | Decimal(2) | Conditional | Positive numbers only; mutually exclusive with F |
 | H | Balance | Decimal(2) | — | **COMPUTED — never stored, never editable** |
-| I | Notes / Memos | String | No | Free text only; confirmation numbers, descriptions, user notes |
+| I | Notes / Memos | String | No | Free text only; descriptions, user notes |
+| — | Confirmation # | String | No | Free text; the payment's confirmation number; shown between Notes and Sched. Date; no effect on status or scheduling (#63) |
 | J | Sched. Date | Date | No | User-set via date picker in edit mode; drives scheduled/in_flight status automatically; stored as YYYY-MM-DD; single source of truth for all scheduling behavior |
 
 ---
@@ -365,7 +366,7 @@ Audit entry created for every status transition
 - **Trigger:** User clicks × to clear `scheduled_date`
 - **If status was `scheduled` or `in_flight`:** Status auto-resets to `recorded`; toast notification displayed for 4 seconds
 - **If user had manually set status** (e.g. `pending`, `cleared`) before clearing the date: status is respected — no auto-reset
-- Confirmation number and all other notes content is untouched
+- Confirmation # and Notes are untouched
 
 ### Pending Status Rule
 - **Source:** Bank reports transaction as "in-process" or "incoming" during reconciliation
@@ -401,10 +402,13 @@ Audit entry created for every status transition
 - Each row represents one transaction
 - Rows are ordered by date within the month; rows with the same date keep the order the user sets (`row_order`), which cut and paste can change within that date only. The register never follows the bank's order
 - A new entry goes last among the rows of its date. Changing a row's Date moves it to the last place on its new date (#126)
-- Inline editing — click any editable cell to edit
+- Inline editing — click any editable cell, or type into it, to edit (§16)
 - Autosave — changes save automatically on cell blur or Enter key
+- An open month shows its entries, then blank rows to type into, up to 250 rows in all. "Add 50 rows" adds 50 more blank rows. There is no limit on the entries in a month (#127)
+- Blank rows are display only. A row is stored once it has a Date, a Description and a Debit or Credit; until then it shows "Not saved yet"
+- A new row's Date starts as today when today is in the month shown; in any other month it is entered by hand
+- The row being worked on stays where it is while focus is in it, then takes its place by date
 - A locked month (soft_closed or hard_closed, not unlocked for editing) shows its entries only, with no blank rows
-- Row limit: 220 transaction rows per month (matching Excel system capacity)
 
 ### Visual Row States
 | State | Visual Treatment |
@@ -776,7 +780,8 @@ status          TEXT CHECK (status IN (
 debit           NUMERIC(12,2) CHECK (debit > 0)   -- mutually exclusive with credit
 credit          NUMERIC(12,2) CHECK (credit > 0)  -- mutually exclusive with debit
 -- balance column is NOT stored — always computed on read
-notes           TEXT              -- free text only: confirmation numbers, descriptions, user notes
+notes           TEXT              -- free text only: descriptions, user notes
+confirmation_number TEXT          -- optional free text; independent of scheduled_date and status
 scheduled_date  DATE              -- user-set via Column J date picker; drives scheduled/in_flight status; single source of truth for all scheduling behavior
 created_at      TIMESTAMPTZ DEFAULT now()
 updated_at      TIMESTAMPTZ DEFAULT now()
@@ -862,7 +867,7 @@ const isFullyReconciled =
 │  ⚠️ Reconciliation needed  |  $146.23 gap  |  8 scheduled                 │
 │     1 pending  |  0 unsynced                                               │
 ├───────────────────────────────────────────────────────────────────────────┤
-│  [Check#] [Date] [Description──────] [S] [-] [+] [Bal] [Notes] [Sched.] │
+│  [Check#] [Date] [Description──────] [S] [-] [+] [Bal] [Notes] [Conf.#] [Sched.] │
 │  ───────────────────────────────────────────────────────────────────────  │
 │  rows...                                                                   │
 ├───────────────────────────────────────────────────────────────────────────┤
@@ -900,19 +905,23 @@ When reconciled (all non-void transactions cleared):
 | `void` | All text struck through, row grayed out |
 
 ### Inline Editing
-- Click any editable cell → cell becomes an input field
-- Tab key moves to next editable cell in row
-- Enter key saves current cell
+- The register is a grid of cells, blank rows included. Click a cell to edit it, or move to it and type: typing replaces its text. Enter or F2 opens a cell with its text
+- Tab saves the cell and moves on: Check # → Date → Description → Status → Debit → Credit → Notes → Confirmation # → Sched. Date, then the next row's Check #. Shift+Tab goes back the same way
+- Smart skips, both ways: with a Debit entered, Tab skips Credit; with a Credit entered, it skips Debit and Credit (Status ↔ Notes)
+- Enter key saves current cell and stays on it
 - Escape key cancels edit and reverts to prior value
 - Autosave on blur (clicking away from cell)
-- Debit and credit fields disable each other reactively
+- Arrow keys move between cells when none is being edited
+- Debit and credit fields disable each other reactively; clearing one frees the other
+- A value that breaks a §17 rule isn't saved, and a message under the cell says why
+- Tab enters the grid at one cell. To leave it with the keyboard, press Escape, then Tab
+- Void rows and locked months take no typing
 
 ### Sched. Date Field (Column J)
 - **Edit mode:** HTML date picker input; narrow column (date only, no label text)
 - **Clear button:** × appears next to the input when a date is set; `onMouseDown` clears the field without triggering blur-save prematurely
 - **Read mode:** Formatted date (`MM/DD/YYYY`) if set; empty cell if null
-- **Tab order (new row):** Notes → Sched. Date → Save (Tab/Enter on Sched. Date submits the row)
-- **Tab order (edit row):** Notes → Sched. Date → blur triggers autosave
+- **Tab order:** Notes → Confirmation # → Sched. Date → the next row's Check #; each cell saves as you leave it
 - **Status icon preview:** Scheduled icon appears in Column E while editing as soon as a date is typed — no save required
 - **Status dropdown:** `Scheduled` option appears in the dropdown only when `scheduled_date IS NOT NULL`; hidden when null (no date = no scheduled state possible)
 

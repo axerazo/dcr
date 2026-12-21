@@ -1,0 +1,427 @@
+// ============================================================
+// RegisterGrid — the register's rows as a spreadsheet (#127, ADR 0001 option A)
+//
+// Entries in register order, then blank rows to type into. One cell is active at a time
+// (a roving tab stop: Tab enters the grid once, on that cell). Typing starts editing.
+//   Tab / Shift+Tab   next / previous cell, with the smart skips, then on to the next row
+//   Enter             saves the cell, or opens it when it isn't being edited
+//   Escape            puts the cell back as it was; pressed again, lets Tab leave the grid
+//   Arrow keys        move between cells when none is being edited
+//   Leaving a cell    saves it
+// The rules are in gridModel.ts and the saves in rowSaver.ts; both are unit-tested.
+// ============================================================
+
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
+import { invalidateSuggestionCache } from '@/hooks/useSuggestions'
+import { computeRunningBalance } from '@/lib/balance'
+import type { DbRegister, DbTransaction, TransactionStatus } from '@/types'
+import type { FinishKey, TypedValue } from './CellEditor'
+import {
+  BLANK_VALUES,
+  COLUMN_ORDER,
+  DEBIT_CREDIT_MESSAGE,
+  DEFAULT_DISPLAY_ROWS,
+  GROW_BY,
+  blankRowCount,
+  displayOrder,
+  editText,
+  growDisplayRows,
+  parseCell,
+  startingDate,
+  tabField,
+  type EditField,
+  type GridField,
+  type RowValues,
+} from './gridModel'
+import { todayIso } from './landingRow'
+import { RowSaver, type SaveHandlers } from './rowSaver'
+import { TransactionRow, type RowActions } from './TransactionRow'
+
+export interface RegisterGridProps {
+  register: DbRegister
+  /** In register order: date, then row_order (useTransactions) */
+  transactions: DbTransaction[]
+  isLocked: boolean
+  onCreate: SaveHandlers['onCreate']
+  onSave: SaveHandlers['onSave']
+  onVoid: (id: string) => void
+}
+
+interface Cell {
+  rowId: string
+  field: GridField
+}
+
+const NOTICE_MS = 4000
+const newIds = (count: number) => Array.from({ length: count }, () => crypto.randomUUID())
+
+/** A started row with nothing left in it but its starting date is a blank row again */
+function isEmptied(v: RowValues, startDate: string): boolean {
+  return (Object.keys(BLANK_VALUES) as (keyof RowValues)[]).every(
+    (f) => v[f] === BLANK_VALUES[f] || (f === 'date' && v.date === startDate),
+  )
+}
+
+export function RegisterGrid({ register, transactions, isLocked, onCreate, onSave, onVoid }: RegisterGridProps) {
+  const bodyRef = useRef<HTMLTableSectionElement>(null)
+
+  // ---- Saves ----
+  const [saver] = useState(() => new RowSaver({ onCreate, onSave }))
+  useSyncExternalStore(saver.subscribe, saver.getVersion)
+  useLayoutEffect(() => saver.setHandlers({ onCreate, onSave }), [saver, onCreate, onSave])
+  useLayoutEffect(() => saver.setEntries(transactions), [saver, transactions])
+
+  // ---- Rows ----
+  const [displayRows, setDisplayRows] = useState(DEFAULT_DISPLAY_ROWS)
+  // Each blank row carries the id its entry will be stored with, so it stays the same row
+  const [blankPool, setBlankPool] = useState(() => newIds(DEFAULT_DISPLAY_ROWS))
+  // The row being typed into, kept in place until focus leaves it
+  const [held, setHeld] = useState<{ id: string; index: number } | null>(null)
+
+  const entries = useMemo(
+    () => new Map(computeRunningBalance(register.opening_balance, transactions).map((t) => [t.id, t])),
+    [register.opening_balance, transactions],
+  )
+  const rowIds = useMemo(() => {
+    const entryIds = transactions.map((t) => t.id)
+    const blankIds = isLocked
+      ? [] // a locked month shows its entries only (SPEC §11)
+      : blankPool.filter((id) => !entries.has(id)).slice(0, blankRowCount(displayRows, entryIds.length))
+    return displayOrder(entryIds, blankIds, held)
+  }, [transactions, entries, blankPool, displayRows, isLocked, held])
+
+  function addRows() {
+    setDisplayRows(growDisplayRows(displayRows, transactions.length))
+    setBlankPool((pool) => [...pool, ...newIds(growDisplayRows(displayRows, transactions.length) - displayRows)])
+  }
+
+  // ---- Active cell and editor ----
+  const [activeCell, setActiveCell] = useState<Cell | null>(null)
+  const [editing, setEditing] = useState<string | null>(null)
+  const [message, setMessage] = useState<(Cell & { text: string }) | null>(null)
+  const [notice, setNotice] = useState<{ rowId: string; text: string } | null>(null)
+  const typed = useRef<TypedValue | null>(null) // null: no editor open
+  const focusWanted = useRef(false)
+  const focusInGrid = useRef(false) // read in the same event that changes it
+  const [gridHasFocus, setGridHasFocus] = useState(false) // the same, for drawing
+  const tabLeavesGrid = useRef(false)
+  const pointerDown = useRef(false)
+
+  // Where Tab lands when the user hasn't been in the grid: the first blank row's Date
+  const active: Cell | null =
+    activeCell && rowIds.includes(activeCell.rowId)
+      ? activeCell
+      : rowIds.length > 0
+        ? { rowId: rowIds.find((id) => !entries.has(id)) ?? rowIds[0], field: 'date' }
+        : null
+
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(null), NOTICE_MS)
+    return () => clearTimeout(timer)
+  }, [notice])
+
+  // Runs on every render, before paint: put the focus where the keyboard asked for it, and
+  // back on the active cell when a redraw removed the element that had it.
+  useLayoutEffect(() => {
+    const lost = focusInGrid.current && document.activeElement === document.body
+    if (!focusWanted.current && !lost) return
+    focusWanted.current = false
+    if (!active || typed.current) return
+    const cell = bodyRef.current?.querySelector<HTMLElement>(
+      `td[data-row-id="${active.rowId}"][data-cell="${active.field}"]`,
+    )
+    ;(cell?.querySelector<HTMLElement>('[data-cell-focus]') ?? cell)?.focus()
+  })
+
+  // ---- Leaving a row ----
+  // Rows move only once the mouse button is up, or the click that left the row would land on
+  // whatever slid under the pointer.
+  function releaseHeld() {
+    if (!pointerDown.current) setHeld(null)
+  }
+  useEffect(() => {
+    // mouseup comes before click, so wait for the click to be delivered
+    const onUp = () => {
+      if (!pointerDown.current) return
+      pointerDown.current = false
+      setTimeout(() => {
+        const rowId = document.activeElement?.closest<HTMLElement>('td[data-row-id]')?.dataset.rowId
+        setHeld((h) => (h && h.id !== rowId ? null : h))
+      }, 0)
+    }
+    const onDown = () => { pointerDown.current = true }
+    window.addEventListener('mousedown', onDown, true)
+    window.addEventListener('mouseup', onUp, true)
+    return () => {
+      window.removeEventListener('mousedown', onDown, true)
+      window.removeEventListener('mouseup', onUp, true)
+    }
+  }, [])
+
+  function leaveRow(rowId: string) {
+    saver.leave(rowId)
+    releaseHeld()
+  }
+
+  function moveTo(cell: Cell) {
+    if (active && active.rowId !== cell.rowId) leaveRow(active.rowId)
+    setActiveCell(cell)
+    setEditing(null)
+    typed.current = null
+    focusWanted.current = true
+  }
+
+  // ---- Editing ----
+  function canType(cell: Cell): cell is Cell & { field: EditField } {
+    if (isLocked || cell.field === 'balance') return false
+    const entry = entries.get(cell.rowId)
+    return !entry || (entry.status !== 'void' && cell.field !== 'status')
+  }
+
+  /** `text`: what the editor opens with; left out, the cell's current value */
+  function startEdit(cell: Cell, text?: string) {
+    if (!canType(cell)) return
+    const values = saver.valuesOf(cell.rowId)
+    if ((cell.field === 'debit' && values.credit != null) || (cell.field === 'credit' && values.debit != null)) {
+      setMessage({ ...cell, text: DEBIT_CREDIT_MESSAGE })
+      return
+    }
+    // Typing replaces a cell's text, but a date is typed over part by part and a status is
+    // picked, so those open with their value. A new row's Date opens on its starting date.
+    const keepsValue = ['date', 'scheduled_date', 'status'].includes(cell.field)
+    let initial = keepsValue || text === undefined ? editText(cell.field, values) : text
+    if (cell.field === 'date' && initial === '') initial = startingDate(register, todayIso())
+    typed.current = { text: initial, incomplete: false }
+    setEditing(initial)
+  }
+
+  /** Saves the open editor's value. False when the value is refused and the editor stays open. */
+  function commitEditor(keepOpenIfRefused: boolean): boolean {
+    const value = typed.current
+    if (!value || !active || active.field === 'balance') return true
+    const { rowId, field } = active
+    const isEntry = entries.has(rowId) || saver.isSaving(rowId)
+    const parsed = value.incomplete
+      ? { ok: false as const, message: 'Enter a full date, or press Escape to undo.' }
+      : parseCell(field, value.text, isEntry)
+    if (!parsed.ok) {
+      setMessage({ rowId, field, text: parsed.message })
+      if (keepOpenIfRefused) return false
+    } else {
+      setMessage(null)
+      saveCell(rowId, parsed.changes)
+    }
+    typed.current = null
+    setEditing(null)
+    return true
+  }
+
+  function saveCell(rowId: string, changes: Partial<RowValues>) {
+    const before = saver.valuesOf(rowId)
+    const after = { ...before, ...changes }
+    const entry = entries.get(rowId)
+    const startDate = startingDate(register, todayIso())
+
+    if (!entry && isEmptied(after, startDate)) {
+      saver.discard(rowId)
+      return
+    }
+    // A new row that couldn't be saved is tried again even when the cell didn't change
+    const isUnsaved = !entry && saver.editsOf(rowId) !== undefined
+    if (!isUnsaved && (Object.keys(changes) as (keyof RowValues)[]).every((f) => after[f] === before[f])) return
+
+    if (!entry || 'date' in changes) setHeld({ id: rowId, index: rowIds.indexOf(rowId) })
+    if (!entry && after.date === '' && !('date' in changes)) changes = { ...changes, date: startDate }
+    if (
+      entry && changes.scheduled_date === null && before.scheduled_date &&
+      (entry.status === 'scheduled' || entry.status === 'in_flight')
+    ) {
+      setNotice({ rowId, text: 'Scheduled date removed — status reset to recorded' })
+    }
+    saver.edit(rowId, changes)
+    invalidateSuggestionCache(register.account_id)
+  }
+
+  // ---- Keyboard ----
+  /** Tab from a cell. False when there is nowhere left to go, so Tab leaves the grid. */
+  function tabFrom(cell: Cell, direction: 1 | -1): boolean {
+    const field = tabField(cell.field, direction, saver.valuesOf(cell.rowId))
+    if (field) {
+      moveTo({ rowId: cell.rowId, field })
+      return true
+    }
+    for (let i = rowIds.indexOf(cell.rowId) + direction; rowIds[i]; i += direction) {
+      if (entries.get(rowIds[i])?.status === 'void') continue // takes no typing
+      moveTo({ rowId: rowIds[i], field: direction > 0 ? COLUMN_ORDER[0] : COLUMN_ORDER[COLUMN_ORDER.length - 1] })
+      return true
+    }
+    return false
+  }
+
+  function finish(how: FinishKey): boolean {
+    if (!active || !typed.current) return false // already closed (e.g. the blur after a Tab)
+    if (how === 'escape') {
+      setMessage(null)
+      moveTo(active)
+      return true
+    }
+    if (!commitEditor(how !== 'blur')) return true
+    if (how === 'enter') moveTo(active)
+    if (how === 'tab') return tabFrom(active, 1)
+    if (how === 'shift-tab') return tabFrom(active, -1)
+    return true
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent) {
+    const target = e.target as HTMLElement
+    const td = target.closest<HTMLElement>('td[data-cell]')
+    // The editor handles its own keys
+    if (!active || !td || target.matches('input, select')) return
+    if (e.ctrlKey || e.metaKey || e.altKey || e.key === 'Shift') return
+
+    const mayLeave = tabLeavesGrid.current
+    tabLeavesGrid.current = false
+    setMessage(null)
+    const row = rowIds.indexOf(active.rowId)
+    const col = COLUMN_ORDER.indexOf(active.field)
+
+    switch (e.key) {
+      case 'Tab':
+        if (!mayLeave && tabFrom(active, e.shiftKey ? -1 : 1)) e.preventDefault()
+        return
+      case 'ArrowUp':
+      case 'ArrowDown': {
+        const rowId = rowIds[row + (e.key === 'ArrowDown' ? 1 : -1)]
+        if (rowId) moveTo({ ...active, rowId })
+        e.preventDefault()
+        return
+      }
+      case 'ArrowLeft':
+      case 'ArrowRight': {
+        const field = COLUMN_ORDER[col + (e.key === 'ArrowRight' ? 1 : -1)]
+        if (field) moveTo({ ...active, field })
+        e.preventDefault()
+        return
+      }
+      case 'Escape':
+        tabLeavesGrid.current = true
+        return
+      case 'Enter':
+      case 'F2':
+        if (!canType(active)) return // on a status button, Enter opens its menu
+        startEdit(active)
+        e.preventDefault()
+        return
+      default:
+        // Typing starts editing. The editor has to be on screen and focused before this event
+        // ends, because the browser then puts the typed character into it.
+        if (e.key.length === 1 && e.key !== ' ' && canType(active)) flushSync(() => startEdit(active, ''))
+    }
+  }
+
+  // ---- Mouse and focus ----
+  function handleMouseDown(e: React.MouseEvent) {
+    const target = e.target as HTMLElement
+    const td = target.closest<HTMLElement>('td[data-cell]')
+    if (e.button !== 0 || !td || target.closest('input, select, button, ul')) return
+    const cell = { rowId: td.dataset.rowId!, field: td.dataset.cell as GridField }
+    if (!canType(cell)) return // the browser moves the focus, and handleFocus follows it
+    // Open the cell on the way down: saving the cell being left can move rows, and a click
+    // that starts on one row and ends on another is no click at all
+    e.preventDefault()
+    if (typed.current && active?.rowId === cell.rowId && active.field === cell.field) return
+    setMessage(null)
+    commitEditor(false)
+    moveTo(cell)
+    startEdit(cell)
+  }
+
+  function handleFocus(e: React.FocusEvent) {
+    focusInGrid.current = true
+    setGridHasFocus(true)
+    const td = (e.target as HTMLElement).closest<HTMLElement>('td[data-cell]')
+    if (!td) return
+    const cell = { rowId: td.dataset.rowId!, field: td.dataset.cell as GridField }
+    if (active?.rowId === cell.rowId && active.field === cell.field && activeCell) return
+    if (active && active.rowId !== cell.rowId) leaveRow(active.rowId)
+    setActiveCell(cell)
+  }
+
+  function handleBlur(e: React.FocusEvent) {
+    const next = e.relatedTarget as HTMLElement | null
+    if (next && bodyRef.current?.contains(next)) return // still in the grid
+    if (!document.hasFocus()) return // the window lost focus, not the cell
+    focusInGrid.current = false
+    setGridHasFocus(false)
+    tabLeavesGrid.current = false
+    if (active) leaveRow(active.rowId)
+  }
+
+  function changeStatus(id: string, status: TransactionStatus) {
+    if (status === 'void') onVoid(id)
+    else saver.edit(id, { status })
+  }
+
+  // One object for the life of the grid, always calling the latest functions above, so a row
+  // redraws only when its own data changes
+  const latest = useRef<RowActions>(null!)
+  useLayoutEffect(() => {
+    latest.current = { type: (value) => { typed.current = value }, finish, changeStatus }
+  })
+  const [actions] = useState<RowActions>(() => ({
+    type: (value) => latest.current.type(value),
+    finish: (how) => latest.current.finish(how),
+    changeStatus: (id, status) => latest.current.changeStatus(id, status),
+  }))
+
+  return (
+    <>
+      <tbody
+        ref={bodyRef}
+        onKeyDown={handleKeyDown}
+        onMouseDown={handleMouseDown}
+        onFocus={handleFocus}
+        onBlur={handleBlur}
+      >
+        {rowIds.map((id, i) => {
+          const isActive = active?.rowId === id
+          return (
+            <TransactionRow
+              key={id}
+              id={id}
+              entry={entries.get(id) ?? null}
+              edits={saver.editsOf(id)}
+              rowNumber={i + 1}
+              isLocked={isLocked}
+              isSaving={saver.isSaving(id)}
+              accountId={register.account_id}
+              activeField={isActive ? active.field : null}
+              hasFocus={isActive && gridHasFocus}
+              editing={isActive ? editing : null}
+              message={message?.rowId === id ? message : null}
+              notice={notice?.rowId === id ? notice.text : null}
+              actions={actions}
+            />
+          )
+        })}
+      </tbody>
+      {!isLocked && (
+        <tfoot>
+          <tr>
+            <td colSpan={COLUMN_ORDER.length} className="px-4 py-2">
+              <button
+                type="button"
+                onClick={addRows}
+                className="text-sm text-slate-600 hover:text-blue-700 transition-colors"
+              >
+                Add {GROW_BY} rows
+              </button>
+            </td>
+          </tr>
+        </tfoot>
+      )}
+    </>
+  )
+}
