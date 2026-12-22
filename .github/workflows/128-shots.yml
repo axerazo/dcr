@@ -1,0 +1,24 @@
+# Throwaway: prints the probe's screenshots, for a look at #128. Never merged.
+name: 128 shots
+on:
+  push:
+    branches: [agent/128-proof]
+permissions:
+  contents: read
+env:
+  E2E_TARGET: preview
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --grep "P1:|P4|P5|P6" --retries=0 --workers=1
+      - run: for f in test-results/probe-shots/*.png; do echo "SHOT $(basename $f)"; base64 -w 4000 $f; echo ENDSHOT; done
