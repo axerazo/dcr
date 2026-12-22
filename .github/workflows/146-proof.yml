@@ -1,0 +1,175 @@
+# Throwaway: proof for #146. Lives only on agent/146-proof; never merged.
+name: 146 proof
+on:
+  push:
+    branches: [agent/146-proof]
+permissions:
+  contents: read
+env:
+  E2E_TARGET: preview
+  FORCE_COLOR: 0
+jobs:
+  flake:
+    name: Every spec 3x, no retries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e:flake
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: results, path: "test-results/", retention-days: 7 }
+
+  mutant:
+    name: "Mutant: ${{ matrix.name }}"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "the latest entry is centered even when it fits (the reported bug)"
+            file: src/components/register/landingRow.ts
+            find: "if (rowTop + rowHeight <= visibleHeight) return 0"
+            replace: ""
+            grep: "P1:|P2:"
+            expect: "P(1|2):"
+          - name: "every month opens at the top"
+            file: src/components/register/landingRow.ts
+            find: "if (rowTop + rowHeight <= visibleHeight) return 0"
+            replace: "return 0"
+            grep: "P2:|P4:|P5:|P14:|P16:"
+            expect: "P(2|4|5|14|16):"
+          - name: "a row that is only partly visible counts as fitting"
+            file: src/components/register/landingRow.ts
+            find: "if (rowTop + rowHeight <= visibleHeight) return 0"
+            replace: "if (rowTop <= visibleHeight) return 0"
+            grep: "P2:"
+            expect: "P(2):"
+          - name: "a row that just fits counts as not fitting"
+            file: src/components/register/landingRow.ts
+            find: "if (rowTop + rowHeight <= visibleHeight) return 0"
+            replace: "if (rowTop + rowHeight + headerHeight <= visibleHeight) return 0"
+            grep: "P2:"
+            expect: "P(2):"
+          - name: "the top is one row down, so row 1 is hidden"
+            file: src/components/register/landingRow.ts
+            find: "if (rowTop + rowHeight <= visibleHeight) return 0"
+            replace: "if (rowTop + rowHeight <= visibleHeight) return rowHeight"
+            grep: "P1:|P3:"
+            expect: "P(1|3):"
+          - name: "a long month opens past its latest entry"
+            file: src/components/register/landingRow.ts
+            find: "(visibleHeight - headerHeight - rowHeight) / 2"
+            replace: "0 + headerHeight"
+            grep: "P4:|P16:"
+            expect: "P(4|16):"
+          - name: "future entries count as the latest"
+            file: src/components/register/landingRow.ts
+            find: "if (transactions[i].date <= today)"
+            replace: "if (transactions[i].date)"
+            grep: "P3:|P4:|P15:"
+            expect: "P(3|4|15):"
+          - name: "the Sched. Date counts instead of the Date"
+            file: src/components/register/landingRow.ts
+            find: "if (transactions[i].date <= today)"
+            replace: "if (((transactions[i] as any).scheduled_date ?? transactions[i].date) <= today)"
+            grep: "P6:|P7:"
+            expect: "P(6|7):"
+          - name: "void entries don't count"
+            file: src/components/register/landingRow.ts
+            find: "if (transactions[i].date <= today)"
+            replace: "if (transactions[i].date <= today && (transactions[i] as any).status !== 'void')"
+            grep: "P5:"
+            expect: "P(5):"
+          - name: "a month with nothing up to today opens at the bottom"
+            file: src/components/register/TransactionTable.tsx
+            find: "\n      : 0\n"
+            replace: "\n      : container.scrollHeight\n"
+            grep: "P8:|P9:"
+            expect: "P(8|9):"
+          - name: "a locked month always opens at the top"
+            file: src/components/register/TransactionTable.tsx
+            find: "container.scrollTop = rowBox\n"
+            replace: "container.scrollTop = rowBox && !isLocked\n"
+            grep: "P14:|P16:"
+            expect: "P(14|16):"
+          - name: "every save places the month again"
+            file: src/components/register/TransactionTable.tsx
+            find: "if (landed?.registerId === register.id) {"
+            replace: "if (landed && false) {"
+            grep: "P10:|P11:"
+            expect: "P(10|11):"
+          - name: "only the first month shown is placed"
+            file: src/components/register/TransactionTable.tsx
+            find: "if (landed?.registerId === register.id) {"
+            replace: "if (landed) {"
+            grep: "P17:|P18:"
+            expect: "P(17|18):"
+          - name: "a notice that comes late hides the latest entry"
+            file: src/components/register/TransactionTable.tsx
+            find: "if (usedSinceLandingRef.current) return"
+            replace: "return"
+            grep: "P19:|P20:"
+            expect: "P(19|20):"
+          - name: "a click doesn't stop a late notice moving the view"
+            file: src/components/register/TransactionTable.tsx
+            find: "{ usedSinceLandingRef.current = true }"
+            replace: "{}"
+            grep: "P22:"
+            expect: "P(22):"
+          - name: "the mouse wheel doesn't stop a late notice moving the view"
+            file: src/components/register/TransactionTable.tsx
+            find: "container.scrollTop !== landed.scrollTop || "
+            replace: ""
+            grep: "P23:"
+            expect: "P(23):"
+          - name: "a click in one month counts in the next"
+            file: src/components/register/TransactionTable.tsx
+            find: "    usedSinceLandingRef.current = false\n"
+            replace: ""
+            grep: "P21:"
+            expect: "P(21):"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Plant the bug
+        env:
+          FIND: ${{ matrix.find }}
+          REPLACE: ${{ matrix.replace }}
+          FILE: ${{ matrix.file }}
+        run: |
+          node -e '
+            const fs = require("fs"), { FILE, FIND, REPLACE } = process.env
+            const un = (s) => s
+            const src = fs.readFileSync(FILE, "utf8")
+            if (src.split(un(FIND)).length !== 2) throw new Error("planted bug must match exactly once")
+            fs.writeFileSync(FILE, src.replace(un(FIND), () => un(REPLACE)))'
+          git diff
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - name: The specs must catch it, on the right line
+        env:
+          EXPECT: ${{ matrix.expect }}
+          GREP: ${{ matrix.grep }}
+        run: |
+          set +e
+          npx playwright test --grep "$GREP" --retries=0 --workers=1 --reporter=list > out.txt 2>&1
+          code=$?
+          cat out.txt
+          [ $code -ne 0 ] || { echo "SURVIVED: no spec failed"; exit 1; }
+          echo "---- failing lines"
+          grep -E '^ *> +[0-9]+ \|' out.txt
+          grep -E '^ *> +[0-9]+ \|' out.txt | grep -qvE "$EXPECT" && { echo "WRONG LINE"; exit 1; }
+          grep -E '^ *> +[0-9]+ \|' out.txt | grep -qE "$EXPECT" && echo "KILLED on the expected line"
