@@ -84,13 +84,13 @@ type View = { scrollTop: number; scrollHeight: number; clientHeight: number; hea
 const look = (register: RegisterPage): Promise<View> => register.registerScroll.evaluate((el) => {
     const zero = el.getBoundingClientRect().top + el.clientTop
     // The sticky part can be the thead or its cells, so take the lowest edge of them all
-    const header = [...el.querySelectorAll('thead, thead th, thead td')].map((h) => h.getBoundingClientRect().bottom - zero)
+    const header = Array.from(el.querySelectorAll('thead, thead th, thead td')).map((h) => h.getBoundingClientRect().bottom - zero)
     return {
         scrollTop: Math.round(el.scrollTop),
         scrollHeight: el.scrollHeight,
         clientHeight: el.clientHeight,      // without the horizontal scrollbar
         headerBottom: Math.max(0, ...header),
-        rows: [...el.querySelectorAll('tbody tr')].map((tr) => {
+        rows: Array.from(el.querySelectorAll('tbody tr')).map((tr) => {
             const { top, bottom } = tr.getBoundingClientRect()
             return { text: tr.textContent ?? '', top: top - zero, bottom: bottom - zero }
         }),
@@ -671,5 +671,25 @@ test.describe('#146 probe: where a month opens', () => {
         if (where(before, n) === 'in view') throw new Error('Precondition failed: the latest entry is still in view after scrolling')
         const after = await letNoticeCome(page, register, held, mismatchPrompt(page), opened, n)
         expect(after.scrollTop).toBe(before.scrollTop)  // P23: the prompt doesn't move the view
+    })
+
+    test('P24: the user has pressed a button with assistive technology before the late prompt: the view does not jump', async ({ page, seed }) => {
+        const register = await start(page, seed)
+        const { n } = await seedFullScreen(page, register, seed, monthAt(seed, 0))
+        await seedNextMonth(seed, 5000, true)
+        const held = await holdRegister(page, monthAt(seed, 1))
+
+        const opened = await open(page, register, n)
+        const blanks = await register.blankRows.count()
+        // Such a press sends only a click event: no pointer or key event, and no scrolling to the button
+        await page.getByRole('button', { name: 'Add 50 rows' }).evaluate((el: HTMLElement) => el.click())
+        await register.blankRows.nth(blanks).waitFor()      // one blank row more than before
+        const before = await settled(page, register)
+        if (before.scrollTop !== opened.scrollTop) {
+            throw new Error(`Precondition failed: the press itself scrolled the register from ${opened.scrollTop} to ${before.scrollTop}`)
+        }
+        const after = await letNoticeCome(page, register, held, mismatchPrompt(page), opened, n)
+        expect(after.scrollTop).toBe(before.scrollTop)  // P24: the prompt doesn't move the view
+        expect(where(after, 1)).toBe('in view')  // P24: with row 1 in view
     })
 })

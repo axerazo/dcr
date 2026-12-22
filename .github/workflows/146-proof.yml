@@ -101,32 +101,38 @@ jobs:
             grep: "P14:|P16:"
             expect: "P(14|16):"
           - name: "every save places the month again"
-            file: src/components/register/TransactionTable.tsx
-            find: "if (landed?.registerId === register.id) {"
-            replace: "if (landed && false) {"
+            file: src/components/register/landingRow.ts
+            find: "if (landed?.registerId !== now.registerId) return true"
+            replace: "return true"
             grep: "P10:|P11:"
             expect: "P(10|11):"
           - name: "only the first month shown is placed"
-            file: src/components/register/TransactionTable.tsx
-            find: "if (landed?.registerId === register.id) {"
-            replace: "if (landed) {"
+            file: src/components/register/landingRow.ts
+            find: "if (landed?.registerId !== now.registerId) return true"
+            replace: "if (!landed) return true"
             grep: "P17:|P18:"
             expect: "P(17|18):"
           - name: "a notice that comes late hides the latest entry"
-            file: src/components/register/TransactionTable.tsx
-            find: "if (usedSinceLandingRef.current) return"
-            replace: "return"
+            file: src/components/register/landingRow.ts
+            find: "return now.visibleHeight !== landed.visibleHeight"
+            replace: "return false"
             grep: "P19:|P20:"
             expect: "P(19|20):"
           - name: "a click doesn't stop a late notice moving the view"
             file: src/components/register/TransactionTable.tsx
             find: "{ usedSinceLandingRef.current = true }"
             replace: "{}"
-            grep: "P22:"
-            expect: "P(22):"
-          - name: "the mouse wheel doesn't stop a late notice moving the view"
+            grep: "P22:|P24:"
+            expect: "P(22|24):"
+          - name: "a press by assistive technology doesn't stop a late notice moving the view"
             file: src/components/register/TransactionTable.tsx
-            find: "container.scrollTop !== landed.scrollTop || "
+            find: ", 'click']"
+            replace: "]"
+            grep: "P24:"
+            expect: "P(24):"
+          - name: "the mouse wheel doesn't stop a late notice moving the view"
+            file: src/components/register/landingRow.ts
+            find: " || now.scrollTop !== landed.scrollTop"
             replace: ""
             grep: "P23:"
             expect: "P(23):"
