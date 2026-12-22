@@ -28,6 +28,9 @@ test.describe('CUJ-07: Unlock an archived month, edit, re-lock — including re-
     const SEEDED_ROWS = [/Seeded Cleared Debit/, /Seeded Cleared Credit/]
     const ALL_ROWS = [...SEEDED_ROWS, /Unlocked Cleared Debit/, /Unlocked Recorded Debit/, /Unlocked Pending Credit/]
 
+    // One empty text for each of a row's ten cells, Check # to Sched. Date; a missing cell fails too. The row number isn't a cell.
+    const BLANK = Array<string>(10).fill('')
+
     // The re-lock message can stay up 6 s when openings carry forward (SPEC §12 step 9); the
     // lock bar only returns after it, so the return-to-L1 check waits longer than that.
     const AFTER_RELOCK_MESSAGE_MS = 10_000
@@ -95,8 +98,8 @@ test.describe('CUJ-07: Unlock an archived month, edit, re-lock — including re-
         for (const [i, entry] of SEEDED_ROWS.entries()) {
             await expect(register.bodyRows.nth(i)).toContainText(entry)               // oracle: CUJ-07 L4
         }
-        await expect(register.bodyRows.nth(SEEDED_ROWS.length)).toHaveText('')        // oracle: CUJ-07 L4
-        await expect(register.bodyRows.nth(SEEDED_ROWS.length + 1)).toHaveText('')    // oracle: CUJ-07 L4
+        await expect(register.rowCells(SEEDED_ROWS.length)).toHaveText(BLANK)         // oracle: CUJ-07 L4
+        await expect(register.rowCells(SEEDED_ROWS.length + 1)).toHaveText(BLANK)     // oracle: CUJ-07 L4
         await register.clickAndType(register.firstBlankCell('description'), 'Typing check')
         await expect(register.cellEditors).toHaveValue('Typing check')                // oracle: CUJ-07 L4
         await register.cancelTyping()                                                 // leaves nothing behind: R1 in L6 lists every row
@@ -114,8 +117,8 @@ test.describe('CUJ-07: Unlock an archived month, edit, re-lock — including re-
         for (const [i, entry] of ALL_ROWS.entries()) {
             await expect(register.bodyRows.nth(i)).toContainText(entry)               // oracle: CUJ-07 L5
         }
-        await expect(register.bodyRows.nth(ALL_ROWS.length)).toHaveText('')           // oracle: CUJ-07 L5
-        await expect(register.bodyRows.nth(ALL_ROWS.length + 1)).toHaveText('')       // oracle: CUJ-07 L5
+        await expect(register.rowCells(ALL_ROWS.length)).toHaveText(BLANK)            // oracle: CUJ-07 L5
+        await expect(register.rowCells(ALL_ROWS.length + 1)).toHaveText(BLANK)        // oracle: CUJ-07 L5
         await register.clickAndType(register.firstBlankCell('description'), 'Typing check')
         await expect(register.cellEditors).toHaveValue('Typing check')                // oracle: CUJ-07 L5
         await register.cancelTyping()

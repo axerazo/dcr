@@ -153,6 +153,11 @@ export class RegisterPage {
         return this.row(description).locator.getByRole('gridcell').nth(COL[column])
     }
 
+    // A row's cells, by its place among bodyRows (0-based). The row number is a rowheader, so it isn't one of them.
+    rowCells(index: number): Locator {
+        return this.bodyRows.nth(index).getByRole('gridcell')
+    }
+
     firstBlankCell(column: Column): Locator {
         return this.blankRows.first().getByRole('gridcell').nth(COL[column])
     }
