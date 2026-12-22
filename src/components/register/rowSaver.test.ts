@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import type { DbTransaction } from '@/types'
+import { BLANK_VALUES } from './gridModel'
 import { RowSaver, type NewEntry } from './rowSaver'
 
 // What reaches onCreate and onSave, and when (#127). The fake database below answers only when
@@ -259,5 +260,40 @@ describe('editing an entry', () => {
     expect(t.saver.anySaving()).toBe(true)
     t.reload()
     expect(t.saver.anySaving()).toBe(false)
+  })
+})
+
+describe('storing a pasted copy (#128)', () => {
+  const COPY = { ...BLANK_VALUES, ...GAS }
+
+  it('goes out at once at the place it is given, and counts as saving until the register shows it', async () => {
+    const t = setup([entry()])
+    const saved = t.saver.insert('c1', COPY, 7)
+    expect(t.onCreate).toHaveBeenCalledWith({ id: 'c1', row_order: 7, ...COPY })
+    expect(t.saver.anySaving()).toBe(true)
+    await t.respond()
+    expect(await saved).toBe(true)
+    expect(t.saver.anySaving()).toBe(true) // stored, not on screen yet
+    t.reload()
+    expect(t.saver.anySaving()).toBe(false)
+    expect(t.saver.editsOf('c1')).toBeUndefined()
+  })
+
+  it('leaves nothing behind when the save fails', async () => {
+    const t = setup([entry()])
+    const saved = t.saver.insert('c1', COPY, 7)
+    await t.respond({ failed: true })
+    expect(await saved).toBe(false)
+    expect(t.saver.anySaving()).toBe(false)
+    expect(t.saver.editsOf('c1')).toBeUndefined()
+  })
+
+  it('never gives a row_order to two rows', () => {
+    const t = setup([entry({ row_order: 3 })])
+    expect(t.saver.takeRowOrder()).toBe(4)
+    t.saver.edit('b1', GAS)
+    t.saver.submit('b1')
+    expect(t.onCreate).toHaveBeenCalledWith(expect.objectContaining({ row_order: 5 }))
+    expect(t.saver.takeRowOrder()).toBe(6)
   })
 })

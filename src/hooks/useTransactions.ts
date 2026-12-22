@@ -5,7 +5,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { isInFlight } from '@/lib/balance'
-import { sortRegisterRows } from '@/lib/rowOrder'
+import { sortRegisterRows, type RowOrderChange } from '@/lib/rowOrder'
 import type { DbTransaction, TransactionStatus } from '@/types'
 
 export function useTransactions(registerId: string | null | undefined) {
@@ -192,5 +192,23 @@ export function useDeleteTransaction() {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['transactions', data.register_id] })
     },
+  })
+}
+
+/** Saves new places for rows of one date, all of them or none (migration 011, #128) */
+export function useReorderTransactions() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ register_id, changes }: { register_id: string; changes: RowOrderChange[] }) => {
+      const { error } = await supabase.rpc('reorder_transactions', {
+        p_register_id: register_id,
+        p_changes: changes,
+      })
+      if (error) throw error
+    },
+    // After a failure too: it can mean the rows changed somewhere else. Returned, so the save
+    // counts as done only once the register shows the saved order.
+    onSettled: (_data, _error, { register_id }) =>
+      queryClient.invalidateQueries({ queryKey: ['transactions', register_id] }),
   })
 }

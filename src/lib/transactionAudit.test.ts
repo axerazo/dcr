@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   AUDITED_FIELDS,
+  buildMoveAuditEntries,
   buildTransactionAuditEntries,
   isAuditedEditRegister,
 } from './transactionAudit'
@@ -166,6 +167,21 @@ describe('buildTransactionAuditEntries — field edits', () => {
       'check_number', 'date', 'description', 'debit', 'credit', 'notes', 'scheduled_date',
       'confirmation_number',
     ])
+  })
+})
+
+// ── A row moved by cut and paste (#128) ─────────────────────────────────────
+
+describe('buildMoveAuditEntries', () => {
+  it('writes one edited entry with the place before and after in an unlocked closed month', () => {
+    expect(buildMoveAuditEntries(tx({ row_order: 6 }), 2, { ...ctx, auditEdits: true })).toEqual([
+      { ...base, action: 'edited', field_changed: 'row_order', value_before: '6', value_after: '2' },
+    ])
+  })
+
+  it('writes nothing in any other month, or when the place is the same', () => {
+    expect(buildMoveAuditEntries(tx({ row_order: 6 }), 2, ctx)).toEqual([])
+    expect(buildMoveAuditEntries(tx({ row_order: 6 }), 6, { ...ctx, auditEdits: true })).toEqual([])
   })
 })
 

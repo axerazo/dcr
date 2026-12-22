@@ -402,6 +402,8 @@ Audit entry created for every status transition
 - Each row represents one transaction
 - Rows are ordered by date within the month; rows with the same date keep the order the user sets (`row_order`), which cut and paste can change within that date only. The register never follows the bank's order
 - A new entry goes last among the rows of its date. Changing a row's Date moves it to the last place on its new date (#126)
+- Rows are numbered on screen, top to bottom. The numbers are never stored and are not `row_order`
+- A whole row can be cut, copied and pasted above another row of the same date (§16). A move changes `row_order` only, never a date: running balances change only on the rows between the old and new place, and the closing balance and the next month's opening don't change. Every changed `row_order` is saved, or none is (#128)
 - Inline editing — click any editable cell, or type into it, to edit (§16)
 - Autosave — changes save automatically on cell blur or Enter key
 - An open month shows its entries, then blank rows to type into, up to 250 rows in all. "Add 50 rows" adds 50 more blank rows. There is no limit on the entries in a month (#127)
@@ -868,7 +870,7 @@ const isFullyReconciled =
 │  ⚠️ Reconciliation needed  |  $146.23 gap  |  8 scheduled                 │
 │     1 pending  |  0 unsynced                                               │
 ├───────────────────────────────────────────────────────────────────────────┤
-│  [Check#] [Date] [Description──────] [S] [-] [+] [Bal] [Notes] [Conf.#] [Sched.] │
+│  [#] [Check#] [Date] [Description──] [S] [-] [+] [Bal] [Notes] [Conf.#] [Sched.] │
 │  ───────────────────────────────────────────────────────────────────────  │
 │  rows...                                                                   │
 ├───────────────────────────────────────────────────────────────────────────┤
@@ -918,6 +920,15 @@ When reconciled (all non-void transactions cleared):
 - A value that breaks a §17 rule isn't saved, and a message under the cell says why
 - Tab enters the grid at one cell. To leave it with the keyboard, press Escape, then Tab
 - Void rows and locked months take no typing
+
+### Row Numbers, Cut, Copy and Paste
+- A row-number column comes first. Clicking a number, or Shift+Space in a cell, selects the whole row and highlights it. Moving to another cell, or Escape, clears the selection
+- Ctrl+X cuts the row and Ctrl+C copies it, from any of its cells or with the row selected. Ctrl+V on another row pastes it directly above that row. This works in a cell you clicked into as well, until you change its text; from then on the keys are for the text. Marked text is always cut or copied as text. Right-clicking a row offers the same: Cut row, Copy row, Paste above this row. A line above the grid says how
+- One row is on the clipboard at a time, within the month shown. It has a dashed outline until it's pasted or Escape clears it. Pasting twice in a row doesn't paste twice: copy the row again first
+- Rows are pasted only on a row with the same date. On any other row, blank rows included, the paste is refused with a message: rows move only within the same date, and a wrong date is fixed by editing the Date cell
+- A copy is a new entry: it keeps the date, description, debit or credit, and notes, starts as Recorded, and has no check number, confirmation number or scheduled date
+- A void row can be copied, but not cut, and nothing can be pasted above it. A locked month offers no cut, copy or paste
+- In a closed month unlocked for editing, a move writes one `edited` audit entry for the moved row (field `row_order`, before and after). A copy is an added entry and writes none, like any other added entry
 
 ### Sched. Date Field (Column J)
 - **Edit mode:** HTML date picker input; narrow column (date only, no label text)

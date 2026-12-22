@@ -4,7 +4,7 @@
 // quietly kept its old values. The register now shows this message instead.
 // Kept here as a pure function so it can be unit-tested without the UI.
 
-export type SaveKind = 'edit' | 'add' | 'void'
+export type SaveKind = 'edit' | 'add' | 'void' | 'move'
 
 const MAX_DETAIL_LENGTH = 200
 
@@ -41,6 +41,11 @@ export function describeSaveError(
       break
     case 'void':
       lead = name ? `${name} wasn't marked void.` : `The transaction wasn't marked void.`
+      break
+    case 'move':
+      lead = name
+        ? `${name} wasn't moved, so the rows are still in the last saved order.`
+        : `The row wasn't moved, so the rows are still in the last saved order.`
       break
   }
   const detail = errorDetail(err)
