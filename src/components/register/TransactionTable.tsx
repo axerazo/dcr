@@ -113,7 +113,7 @@ export function TransactionTable({
     {/* One height, with room for two lines, so the headers don't move under the pointer between
         the clicks of a sort */}
     <div
-      className={`min-h-10 px-4 py-1 flex items-center gap-3 text-xs border-b ${
+      className={`min-h-[41px] px-4 py-1 flex items-center gap-3 text-xs border-b ${
         sort ? 'text-blue-900 bg-blue-50 border-blue-200' : 'text-slate-600 bg-slate-50 border-slate-200'
       }`}
     >
