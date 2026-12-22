@@ -19,13 +19,29 @@ jobs:
       - run: npm ci
       - uses: supabase/setup-cli@v3
         with: { version: 2.122.0 }
-      - run: supabase start
+      - run: supabase start || (supabase stop --no-backup; sleep 30; supabase start)
       - run: npm run env:test
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e:flake
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: results, path: "test-results/", retention-days: 7 }
+
+  same-as-main:
+    name: "Emptying an amount: the same test passes on main's code"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: git fetch --depth=1 origin main && git checkout FETCH_HEAD -- src && git status --short
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start || (supabase stop --no-backup; sleep 30; supabase start)
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --grep "P9:" --retries=0 --workers=1 --reporter=list
 
   mutant:
     name: "Mutant: ${{ matrix.name }}"
@@ -198,7 +214,7 @@ jobs:
           git diff
       - uses: supabase/setup-cli@v3
         with: { version: 2.122.0 }
-      - run: supabase start
+      - run: supabase start || (supabase stop --no-backup; sleep 30; supabase start)
       - run: npm run env:test
       - run: npx playwright install --with-deps chromium
       - name: The specs must catch it, on the right line

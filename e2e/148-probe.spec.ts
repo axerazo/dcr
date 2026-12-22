@@ -358,7 +358,8 @@ test.describe('#148 probe: an amount that is not a proper number is refused', ()
         const [billDebit, billCredit] = [register.cell(BILL, 'debit'), register.cell(BILL, 'credit')]
         await enter(page, billDebit, '')
         await expect(messageIn(billDebit), 'P9: the emptied Debit gets no message').toHaveCount(0)
-        await clickOutside(page)
+        // Stays in the row: an entry can't be left with neither amount (SPEC §17), and what then happens isn't #148's
+        await billCredit.click()
         await expect(editorIn(billDebit), 'P9: leaving an emptied Debit closes the cell').toHaveCount(0)
         await expect(billDebit, 'P9: the emptied Debit shows no amount').not.toHaveText(/\d/)
         await saved(page, register, BILL)
@@ -372,7 +373,7 @@ test.describe('#148 probe: an amount that is not a proper number is refused', ()
         const [payDebit, payCredit] = [register.cell(PAY, 'debit'), register.cell(PAY, 'credit')]
         await enter(page, payCredit, '')
         await expect(messageIn(payCredit), 'P9: the emptied Credit gets no message').toHaveCount(0)
-        await clickOutside(page)
+        await payDebit.click()
         await expect(editorIn(payCredit), 'P9: leaving an emptied Credit closes the cell').toHaveCount(0)
         await expect(payCredit, 'P9: the emptied Credit shows no amount').not.toHaveText(/\d/)
         await saved(page, register, PAY)
