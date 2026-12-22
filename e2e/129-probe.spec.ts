@@ -203,8 +203,6 @@ async function seedLongMonth(page: Page, seed: SeededAccount): Promise<void> {
     await page.evaluate(async () => { await document.fonts.ready })     // a late font would change the measurements
 }
 
-const scrollTop = (register: RegisterPage) => register.registerScroll.evaluate((el) => el.scrollTop)
-
 // The scroll position once it has been the same for 10 frames
 const restingScrollTop = (register: RegisterPage) =>
     register.registerScroll.evaluate((el) => new Promise<number>((done) => {
@@ -230,6 +228,15 @@ const firstRowPlace = (register: RegisterPage) =>
         if (row.top < headBottom - 1) return 'under the header'
         return row.bottom > area.getBoundingClientRect().bottom + 1 ? 'below the visible part' : 'in view'
     })
+
+// The same, once the list has stopped scrolling, so a scroll that comes just after the click is not missed
+async function settledFirstRowPlace(register: RegisterPage): Promise<string> {
+    await restingScrollTop(register)
+    return firstRowPlace(register)
+}
+
+const scrollToEnd = (register: RegisterPage) =>
+    register.registerScroll.evaluate((el) => { el.scrollTop = el.scrollHeight })
 
 const headerWidths = (register: RegisterPage) =>
     register.tableHeader.getByRole('columnheader').evaluateAll((cells) => cells.map((c) => c.getBoundingClientRect().width))
@@ -757,10 +764,9 @@ test.describe('#129 probe: sort by column as a view', () => {
         await expect(register.entryRows).toHaveText(inOrder(DEBIT_ASC))  // S10: no row moved
     })
 
-    test('S11: sorting from the middle of a long month shows the first sorted row; clearing goes back to where the month opens', async ({ page, register, seed }) => {
+    test('S11: sorting from the middle of a long month shows the first sorted row; clearing shows the first row in register order', async ({ page, register, seed }) => {
         await seedLongMonth(page, seed)
         await expect(register.entryRows).toHaveCount(60)  // S11: 60 entries
-        const opensAt = await restingScrollTop(register)
 
         for (const [direction, first] of [['ascending', 'Item 60'], ['descending', 'Item 47']]) {
             await scrollToMiddle(register)
@@ -773,9 +779,13 @@ test.describe('#129 probe: sort by column as a view', () => {
         }
 
         await scrollToMiddle(register)
+        await expect.poll(() => firstRowPlace(register)).toBe('under the header')  // S11: scrolled away from the top of the sorted list
         await clearSort(page).click()
+        await expect(sortedHeaders(register)).toHaveCount(0)  // S11: cleared
         await expect(register.bodyRows.first()).toHaveText(/Item 01/)  // S11: register order is back
-        await expect.poll(async () => Math.abs((await scrollTop(register)) - opensAt)).toBeLessThanOrEqual(2)  // S11: scrolled to where the month opens
+        await expect.poll(() => restingScrollTop(register)).toBe(0)  // S11: the list is at its very top, and stays there
+        await expect.poll(() => firstRowPlace(register)).toBe('in view')  // S11: so its first row is beneath the sticky header
+        await expect(register.rowCells(0).nth(2)).toBeInViewport({ ratio: 0.9 })  // S11: and on screen
     })
 
     test('S11: the columns keep their widths, and the arrow stays in its header clear of the text', async ({ page, register, seed }) => {
@@ -1029,5 +1039,62 @@ test.describe('#129 probe: sort by column as a view', () => {
         await expect(register.entryRows).toHaveText(inOrder(START))  // S16: the sort is cleared, and nothing was pasted
         await expect(page.getByRole('alert')).toHaveCount(0)  // S16: the message went with it
         await expect.poll(() => dashedRows(register)).toEqual([4])  // S16: the row is still cut
+    })
+
+    test('S17: with 7 entries, every click on any header, and Clear sort, shows the list from its first row', async ({ page, register, seed }) => {
+        const on = (day: number) => iso(seed.year, seed.month, day)
+        // In register order, which is date order. Notes, Confirmation # and Sched. Date are empty; every other column sorts the rows differently.
+        const entries: SeedTransactionInput[] = [
+            { date: on(2), description: 'Market', debit: 40, checkNumber: 205 },
+            { date: on(3), description: 'Salary', credit: 900, status: 'cleared' },
+            { date: on(4), description: 'Cinema', debit: 15, status: 'pending', checkNumber: 201 },
+            { date: on(5), description: 'Zoo trip', debit: 60 },
+            { date: on(6), description: 'Books', debit: 25, status: 'cleared', checkNumber: 209 },
+            { date: on(7), description: 'Refund', credit: 30 },
+            { date: on(8), description: 'Haircut', debit: 20, status: 'pending' },
+        ]
+        const names = entries.map((e) => e.description)
+        await seed.insertTransactions(entries)
+        await page.reload()
+        await expect(register.entryRows).toHaveText(inOrder(names))  // S17: the seven entries, in register order
+        await expect(register.bodyRows).toHaveCount(250)  // S17: blank rows fill the rest (SPEC §11)
+
+        // Information only. If the month opens with row 1 in view, a list put back to its opening place would look right too.
+        const opensAt = await restingScrollTop(register)
+        const opensWithRow1 = await firstRowPlace(register)
+        const opening = `scrolled away from the top: ${opensAt > 0 ? 'yes' : 'no'}; scrollTop: ${opensAt}; row 1: ${opensWithRow1}`
+        test.info().annotations.push({ type: 'opening position, not asserted', description: opening })
+        console.log(`OPENING ${opening}`)
+
+        for (const column of COLUMNS) {
+            for (const direction of ['ascending', 'descending']) {
+                await headerButton(register, column).click()
+                await expect(header(page, register, column)).toHaveAttribute('aria-sort', direction)  // S17: the first click sorts ascending, the second descending
+                await expect(register.bodyRows).toHaveCount(names.length)  // S17: only the seven entries are listed
+                await expect.poll(() => settledFirstRowPlace(register), `${column} ${direction}`).toBe('in view')  // S17: the first sorted row is beneath the sticky header
+            }
+            await headerButton(register, column).click()
+            await expect(sortedHeaders(register)).toHaveCount(0)  // S17: the third click clears the sort
+            await expect(register.bodyRows).toHaveCount(250)  // S17: the blank rows are back
+            await expect.poll(() => settledFirstRowPlace(register), `${column} cleared`).toBe('in view')  // S17: row 1 is beneath the sticky header, with no scrolling up
+            await expect(register.rowCells(0).nth(2), `${column} cleared`).toBeInViewport({ ratio: 0.9 })  // S17: and on screen
+            await expect(register.bodyRows.first().getByRole('rowheader')).toHaveText('1')  // S17: that row is number 1
+            await expect(register.bodyRows.first()).toHaveText(new RegExp(names[0]))  // S17: and holds the first entry in register order
+            await expect(register.entryRows).toHaveText(inOrder(names))  // S17: all seven are in register order
+        }
+
+        // Clear sort, with the list scrolled as far as it goes each time
+        await scrollToEnd(register)
+        await expect.poll(() => firstRowPlace(register)).toBe('under the header')  // S17: the blank rows let the unsorted list scroll away from row 1
+        await headerButton(register, DEBIT).click()
+        await expect(header(page, register, DEBIT)).toHaveAttribute('aria-sort', 'ascending')  // S17: sorted from there
+        await expect.poll(() => settledFirstRowPlace(register)).toBe('in view')  // S17: the first sorted row is beneath the sticky header
+        await scrollToEnd(register)     // does nothing where seven rows fit
+        await clearSort(page).click()
+        await expect(sortedHeaders(register)).toHaveCount(0)  // S17: Clear sort clears it
+        await expect(register.bodyRows).toHaveCount(250)  // S17: the blank rows are back
+        await expect.poll(() => settledFirstRowPlace(register)).toBe('in view')  // S17: row 1 is beneath the sticky header
+        await expect(register.bodyRows.first().getByRole('rowheader')).toHaveText('1')  // S17: that row is number 1
+        await expect(register.entryRows).toHaveText(inOrder(names))  // S17: all seven are in register order
     })
 })

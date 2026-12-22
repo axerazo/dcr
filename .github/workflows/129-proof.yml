@@ -23,9 +23,6 @@ jobs:
       - run: npm run env:test
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e:flake
-      - name: Print the screenshots
-        if: always()
-        run: for f in test-results/probe-shots/*.png; do echo "SHOT $(basename $f)"; base64 -w 3000 $f; echo "ENDSHOT"; done
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: results, path: "test-results/", retention-days: 7 }
@@ -123,10 +120,16 @@ jobs:
             expect: "S9:"
           - name: "sorting leaves you in the middle of the list"
             file: src/components/register/TransactionTable.tsx
-            find: "if (next) scrollRef.current!.scrollTop = 0"
-            replace: "if (next) void 0"
+            find: "    setSort(next)\n    scrollRef.current!.scrollTop = 0"
+            replace: "    setSort(next)"
             grep: "S11: sorting"
             expect: "S11:"
+          - name: "clearing a sort hides row 1"
+            file: src/components/register/TransactionTable.tsx
+            find: "    setSort(next)\n    scrollRef.current!.scrollTop = 0"
+            replace: "    setSort(next)\n    if (next) scrollRef.current!.scrollTop = 0\n    else setTimeout(() => { scrollRef.current!.scrollTop = 43 }, 0)"
+            grep: "S17:"
+            expect: "S17:"
           - name: "the line above the grid changes height"
             file: src/components/register/TransactionTable.tsx
             find: "min-h-[41px] px-4 py-1"
