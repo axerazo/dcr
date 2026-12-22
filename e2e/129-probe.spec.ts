@@ -174,8 +174,13 @@ function recordWrites(page: Page): string[] {
 }
 
 const rowMenuItems = (page: Page) => page.getByRole('menuitem', { name: /cut|copy|paste/i })
-const rightClick = (register: RegisterPage, description: string) =>
-    register.cell(description, 'description').click({ button: 'right' })
+// The menu closes when the register scrolls, so the row is brought into view and at rest before the click
+async function rightClick(register: RegisterPage, description: string): Promise<void> {
+    const cell = register.cell(description, 'description')
+    await cell.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await restingScrollTop(register)
+    await cell.click({ button: 'right' })
+}
 
 // Presses the key until the element has the focus, as someone without a mouse would. The spec checks that it got there.
 async function pressUntilFocused(page: Page, target: Locator, key: 'Tab' | 'Shift+Tab'): Promise<void> {
@@ -446,6 +451,10 @@ test.describe('#129 probe: sort by column as a view', () => {
         await putOnClipboard(page, 'Stray text')     // what the clicked cell would take if the paste got through as text
 
         // The same right-click offers all three with no sort on, so the menu check below can't pass for want of a menu
+        // First on the row the month opens at, with nothing done to the scroll position
+        await register.cell('Old transfer', 'description').click({ button: 'right' })
+        await expect(rowMenuItems(page)).toHaveCount(3)  // S4: control, the menu opens on a row that is in view
+        await page.keyboard.press('Escape')
         await rightClick(register, 'Groceries')
         await expect(rowMenuItems(page)).toHaveCount(3)  // S4: control, Cut, Copy and Paste are in the menu of an unsorted register
 
@@ -537,6 +546,11 @@ test.describe('#129 probe: sort by column as a view', () => {
         await expect(clearSort(page)).toHaveCount(0)  // S5: with no notice
         await expect(sortedHeaders(register)).toHaveCount(0)  // S5: and no sorted header
 
+        // Seen once already, the next month shows at once below, with no loading screen in between
+        await register.goToMonth(next)
+        await expect(register.openingBalance).toHaveText(money(ACTUAL))  // S5: the next month
+        await register.goToMonth(here)
+        await expect(register.entryRows).toHaveText(inOrder(START))  // S5: and back
         await headerButton(register, DEBIT).click()
         await expect(register.entryRows).toHaveText(inOrder(DEBIT_ASC))  // S5: sorted again
         await register.goToMonth(next)

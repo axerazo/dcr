@@ -54,8 +54,8 @@ jobs:
             expect: "S1:"
           - name: "balances are run again over the sorted rows"
             file: src/components/register/RegisterGrid.tsx
-            find: "() => new Map(computeRunningBalance(register.opening_balance, transactions).map((t) => [t.id, t])),"
-            replace: "() => new Map(computeRunningBalance(register.opening_balance, sort ? [...transactions].sort((a, b) => (a.debit ?? 1e9) - (b.debit ?? 1e9)) : transactions).map((t) => [t.id, t])),"
+            find: "() => new Map(computeRunningBalance(register.opening_balance, transactions).map((t) => [t.id, t])),\n    [register.opening_balance, transactions],"
+            replace: "() => new Map(computeRunningBalance(register.opening_balance, sort ? [...transactions].sort((a, b) => (a.debit ?? 1e9) - (b.debit ?? 1e9)) : transactions).map((t) => [t.id, t])),\n    [register.opening_balance, transactions, sort],"
             grep: "S2:"
             expect: "S2:"
           - name: "blank rows show while sorted"
