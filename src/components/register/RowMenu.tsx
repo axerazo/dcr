@@ -94,7 +94,7 @@ export function RowMenu({ x, y, label, commands, onCommand, onClose }: RowMenuPr
           className="flex items-center gap-6 px-3 py-2 w-full text-left text-xs text-slate-700 hover:bg-slate-100 focus:bg-slate-100 focus:outline-2 focus:-outline-offset-2 focus:outline-blue-600 disabled:text-slate-400 disabled:hover:bg-transparent"
         >
           {LABEL[command]}
-          <span aria-hidden="true" className={`ml-auto ${enabled ? 'text-slate-500' : ''}`}>
+          <span aria-hidden="true" className={`ml-auto ${enabled ? 'text-slate-600' : ''}`}>
             {SHORTCUT[command]}
           </span>
         </button>

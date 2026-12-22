@@ -22,7 +22,22 @@ export type RowCommand = 'cut' | 'copy' | 'paste'
 
 type ClipRow = Pick<DbTransaction, 'id' | 'date' | 'row_order' | 'status' | 'created_at'>
 
-/** The clip while its row can still be pasted. It is dropped if the row is voided or the month locks. */
+type Keys = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>
+
+/**
+ * The row command a key press asks for, or null to leave the key to the browser. A click opens a
+ * cell, so an open cell counts too, until its text is changed: from then on the keys are for its
+ * text. Marked text is always cut or copied as text.
+ */
+export function rowShortcut(e: Keys, cell: { textChanged: boolean; textMarked: boolean }): RowCommand | null {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || cell.textChanged) return null
+  const key = e.key.toLowerCase()
+  if (key === 'v') return 'paste'
+  if (cell.textMarked) return null
+  return key === 'x' ? 'cut' : key === 'c' ? 'copy' : null
+}
+
+/** The clip while its row can still be pasted. It goes when a cut row is voided or the month locks. */
 export function liveClip(clip: RowClip | null, row: ClipRow | undefined, isLocked: boolean): RowClip | null {
   if (!clip || !row || isLocked) return null
   return clip.mode === 'cut' && row.status === 'void' ? null : clip

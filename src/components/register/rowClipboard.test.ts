@@ -10,6 +10,7 @@ import {
   liveClip,
   pasteRow,
   rowCommands,
+  rowShortcut,
   type RowClip,
 } from './rowClipboard'
 
@@ -183,5 +184,32 @@ describe('liveClip', () => {
     expect(liveClip(cut('oops'), MONTH[4], false)).toBeNull()
     expect(liveClip(copy('oops'), MONTH[4], false)).toEqual(copy('oops'))
     expect(liveClip(null, MONTH[1], false)).toBeNull()
+  })
+})
+
+describe('rowShortcut', () => {
+  const press = (key: string, over: Partial<Parameters<typeof rowShortcut>[0]> = {}) =>
+    ({ key, ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, ...over })
+  const cell = { textChanged: false, textMarked: false }
+
+  it('reads Ctrl+X, Ctrl+C and Ctrl+V, Caps Lock and Cmd included, in a cell or one just clicked into', () => {
+    expect(['x', 'c', 'v', 'X'].map((k) => rowShortcut(press(k), cell))).toEqual(['cut', 'copy', 'paste', 'cut'])
+    expect(rowShortcut(press('v', { ctrlKey: false, metaKey: true }), cell)).toBe('paste')
+  })
+
+  it('leaves the keys to the text once it has been changed', () => {
+    for (const k of ['x', 'c', 'v']) expect(rowShortcut(press(k), { ...cell, textChanged: true })).toBeNull()
+  })
+
+  it('cuts and copies marked text as text, but still pastes the row', () => {
+    const marked = { ...cell, textMarked: true }
+    expect(['x', 'c', 'v'].map((k) => rowShortcut(press(k), marked))).toEqual([null, null, 'paste'])
+  })
+
+  it('ignores the plain letters, other keys and other combinations', () => {
+    expect(rowShortcut(press('v', { ctrlKey: false }), cell)).toBeNull()
+    expect(rowShortcut(press('v', { shiftKey: true }), cell)).toBeNull()
+    expect(rowShortcut(press('v', { altKey: true }), cell)).toBeNull()
+    expect(rowShortcut(press('a'), cell)).toBeNull()
   })
 })

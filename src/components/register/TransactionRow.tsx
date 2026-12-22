@@ -265,7 +265,7 @@ export const TransactionRow = memo(function TransactionRow({
 
       {/* In-flight tooltip */}
       {entry?.status === 'in_flight' && (
-        <td className="px-2 py-1 text-xs text-amber-700 italic">
+        <td className={`px-2 py-1 text-xs italic ${isSelected ? 'text-amber-800' : 'text-amber-700'}`}>
           Payment date passed — awaiting bank confirmation
         </td>
       )}

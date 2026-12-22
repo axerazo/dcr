@@ -923,12 +923,12 @@ When reconciled (all non-void transactions cleared):
 
 ### Row Numbers, Cut, Copy and Paste
 - A row-number column comes first. Clicking a number, or Shift+Space in a cell, selects the whole row and highlights it. Moving to another cell, or Escape, clears the selection
-- Ctrl+X cuts the row and Ctrl+C copies it, from any of its cells or with the row selected. Ctrl+V on another row pastes it directly above that row. Right-clicking a row offers the same: Cut row, Copy row, Paste above this row. A line above the grid says how
-- One row is on the clipboard at a time, within the month shown. It has a dashed outline until it's pasted or Escape clears it. While a row is on the clipboard, Ctrl+V pastes the row, not text
+- Ctrl+X cuts the row and Ctrl+C copies it, from any of its cells or with the row selected. Ctrl+V on another row pastes it directly above that row. This works in a cell you clicked into as well, until you change its text; from then on the keys are for the text. Marked text is always cut or copied as text. Right-clicking a row offers the same: Cut row, Copy row, Paste above this row. A line above the grid says how
+- One row is on the clipboard at a time, within the month shown. It has a dashed outline until it's pasted or Escape clears it. Pasting twice in a row doesn't paste twice: copy the row again first
 - Rows are pasted only on a row with the same date. On any other row, blank rows included, the paste is refused with a message: rows move only within the same date, and a wrong date is fixed by editing the Date cell
 - A copy is a new entry: it keeps the date, description, debit or credit, and notes, starts as Recorded, and has no check number, confirmation number or scheduled date
 - A void row can be copied, but not cut, and nothing can be pasted above it. A locked month offers no cut, copy or paste
-- In a closed month unlocked for editing, a move writes one `edited` audit entry for the moved row (field `row_order`, before and after). A copy is an added entry and writes none, like any other added entry (§12)
+- In a closed month unlocked for editing, a move writes one `edited` audit entry for the moved row (field `row_order`, before and after). A copy is an added entry and writes none, like any other added entry
 
 ### Sched. Date Field (Column J)
 - **Edit mode:** HTML date picker input; narrow column (date only, no label text)

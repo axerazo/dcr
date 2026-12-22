@@ -44,6 +44,7 @@ import {
   liveClip,
   pasteRow,
   rowCommands,
+  rowShortcut,
   type PasteHandlers,
   type RowClip,
   type RowCommand,
@@ -129,6 +130,11 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
   const [rowSelected, setRowSelected] = useState(false)
   const [heldClip, setClip] = useState<RowClip | null>(null)
   const clip = liveClip(heldClip, heldClip ? entries.get(heldClip.id) : undefined, isLocked)
+  useEffect(() => {
+    if (isLocked) setClip(null)
+  }, [isLocked])
+  // A row was just pasted: Ctrl+V pressed again must not paste old text over the cell
+  const justPasted = useRef(false)
   const [menu, setMenu] = useState<{ rowId: string; x: number; y: number } | null>(null)
   const typed = useRef<TypedValue | null>(null) // null: no editor open
   const focusWanted = useRef(false)
@@ -205,6 +211,7 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
   }
 
   function selectRow(cell: Cell) {
+    getSelection()?.removeAllRanges() // marked text would keep Ctrl+X and Ctrl+C for itself
     moveTo(cell)
     setRowSelected(true)
   }
@@ -213,8 +220,10 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
   /** False when the row has nothing to cut, copy or paste, so the browser may handle the key */
   function runCommand(command: RowCommand, cell: Cell): boolean {
     const entry = entries.get(cell.rowId) ?? null
+    setMessage(null)
     if (command === 'paste') {
-      if (!clip) return false
+      if (!clip) return justPasted.current
+      moveTo(cell)
       void paste(clip, cell)
       return true
     }
@@ -225,22 +234,27 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
   }
 
   async function paste(from: RowClip, cell: Cell) {
+    if (pasting) return // the same key, pressed twice
     // Places are worked out from the loaded rows, so they have to be up to date
     if (anySaving) {
       setMessage({ ...cell, text: 'Still saving the last change. Try again in a moment.' })
       return
     }
-    setRowSelected(false)
     setHeld(null)
     setPasting(true)
-    const result = await pasteRow(transactions, from, cell.rowId, {
-      reorder: onReorder,
-      insertCopy: (row, rowOrder) => saver.insert(crypto.randomUUID(), copiedValues(valuesOf(row)), rowOrder),
-      takeRowOrder: () => saver.takeRowOrder(),
-    })
-    setPasting(false)
-    if (result === 'done') setClip((now) => (now === from ? null : now)) // unless another was cut meanwhile
-    else if (result !== 'failed') setMessage({ ...cell, text: result.refused })
+    try {
+      const result = await pasteRow(transactions, from, cell.rowId, {
+        reorder: onReorder,
+        insertCopy: (row, rowOrder) => saver.insert(crypto.randomUUID(), copiedValues(valuesOf(row)), rowOrder),
+        takeRowOrder: () => saver.takeRowOrder(),
+      })
+      if (result === 'done') {
+        justPasted.current = true
+        setClip((now) => (now === from ? null : now)) // unless another was cut meanwhile
+      } else if (result !== 'failed') setMessage({ ...cell, text: result.refused })
+    } finally {
+      setPasting(false)
+    }
   }
 
   function closeMenu() {
@@ -255,6 +269,7 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
     const rowId = td.dataset.rowId!
     if (rowCommands(entries.get(rowId) ?? null, !!clip, isLocked).length === 0) return
     e.preventDefault()
+    justPasted.current = false
     setMessage(null)
     commitEditor(false)
     selectRow({ rowId, field: (td.dataset.cell as GridField | undefined) ?? COLUMN_ORDER[0] })
@@ -370,20 +385,23 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
   function handleKeyDown(e: React.KeyboardEvent) {
     const target = e.target as HTMLElement
     const td = target.closest<HTMLElement>('td[data-cell]')
-    // The editor handles its own keys
-    if (!active || !td || target.matches('input, select')) return
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
-      const command = ({ x: 'cut', c: 'copy', v: 'paste' } as const)[e.key.toLowerCase()]
-      // Text marked with the mouse (a void row's, say) is copied as text
-      if (!command || (command !== 'paste' && !getSelection()?.isCollapsed)) return
-      setMessage(null)
+    if (!active || !td) return
+    const input = target instanceof HTMLInputElement ? target : null
+    const command = rowShortcut(e, {
+      textChanged: !!typed.current && (typed.current.incomplete || typed.current.text !== editing),
+      textMarked: input ? input.selectionStart !== input.selectionEnd : getSelection()?.isCollapsed === false,
+    })
+    if (command) {
       if (runCommand(command, active)) e.preventDefault()
       return
     }
+    // The editor handles its own keys
+    if (target.matches('input, select')) return
     if (e.ctrlKey || e.metaKey || e.altKey || e.key === 'Shift') return
 
     const mayLeave = tabLeavesGrid.current
     tabLeavesGrid.current = false
+    justPasted.current = false
     setMessage(null)
     const row = rowIds.indexOf(active.rowId)
     const col = COLUMN_ORDER.indexOf(active.field)
@@ -424,7 +442,8 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
         return
       case 'Delete':
       case 'Backspace':
-        if (active.field !== 'status') startEdit(active, '', true)
+        // With the row selected it would empty one cell of it, which nobody means
+        if (active.field !== 'status' && !rowSelected) startEdit(active, '', true)
         e.preventDefault()
         return
       default:
@@ -435,7 +454,7 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
   }
 
   // Pasting into a cell that isn't open yet types the text over it. A date has to be typed or
-  // picked. (With a row on the clipboard, Ctrl+V pastes the row instead: handleKeyDown.)
+  // picked. (With a row on the clipboard, Ctrl+V pastes that instead: handleKeyDown.)
   function handlePaste(e: React.ClipboardEvent) {
     if (!active || typed.current || !canType(active)) return
     if (['date', 'scheduled_date', 'status'].includes(active.field)) return
@@ -448,6 +467,7 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
 
   // ---- Mouse and focus ----
   function handleMouseDown(e: React.MouseEvent) {
+    justPasted.current = false
     const target = e.target as HTMLElement
     const header = target.closest<HTMLElement>('th[data-row-id]')
     if (e.button === 0 && header) {
@@ -486,7 +506,10 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
   function handleBlur(e: React.FocusEvent) {
     const next = e.relatedTarget as HTMLElement | null
     if (next && bodyRef.current?.contains(next)) return // still in the grid
-    if (!document.hasFocus()) return // the window lost focus, not the cell
+    if (!document.hasFocus()) {
+      justPasted.current = false // the clipboard may hold something new
+      return // the window lost focus, not the cell
+    }
     focusInGrid.current = false
     setGridHasFocus(false)
     tabLeavesGrid.current = false
