@@ -425,20 +425,18 @@ export function RegisterView({ account }: RegisterViewProps) {
     }
   }
 
-  // --- Close and re-lock wait for the grid's saves (#127) ---
-  // Clicking either button straight from a cell saves that cell first. The uncleared count and
-  // closing balance must include it, so the action runs once the saved rows are back.
+  // --- Re-lock waits for the grid's saves (#127) ---
+  // Clicking Relock straight from a cell saves that cell first. handleRelock has to count it,
+  // so it runs once the saved row is back. (Close & Archive is disabled meanwhile instead.)
   const [gridSaving, setGridSaving] = useState(false)
-  const [afterSaves, setAfterSaves] = useState<{ action: 'close' | 'relock'; registerId: string } | null>(null)
+  const [relockAfterSaves, setRelockAfterSaves] = useState<string | null>(null) // register id
   useEffect(() => {
-    if (!afterSaves || gridSaving) return
-    setAfterSaves(null)
-    if (afterSaves.registerId !== register?.id) return // the user has gone to another month
-    if (afterSaves.action === 'relock') void handleRelock()
-    // The cell may have changed what the prompt offered; then it shows the new state instead
-    else if (showClosePrompt && isHappyClose && !relockBlocked(unclearedCount)) void doSoftClose(!closeKeepAcknowledged)
+    if (!relockAfterSaves || gridSaving) return
+    setRelockAfterSaves(null)
+    // Another id: the user has gone to another month
+    if (relockAfterSaves === register?.id) void handleRelock()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [afterSaves, gridSaving])
+  }, [relockAfterSaves, gridSaving])
 
   // --- Mismatch prompt: Use this month's closing balance ---
   async function handleMismatchUseClosing() {
@@ -811,7 +809,7 @@ export function RegisterView({ account }: RegisterViewProps) {
       } catch (err) {
         // Nothing to audit; tell the user instead of failing silently (#119).
         setSaveError({ key: id, message: describeSaveError('edit', err, tx.description) })
-        setAfterSaves(null)
+        setRelockAfterSaves(null)
         return null
       }
       clearSaveError(id)
@@ -854,7 +852,7 @@ export function RegisterView({ account }: RegisterViewProps) {
         created = await addTransaction.mutateAsync(payload)
       } catch (err) {
         setSaveError({ key: 'add', message: describeSaveError('add', err, payload.description) })
-        setAfterSaves(null)
+        setRelockAfterSaves(null)
         return null
       }
       clearSaveError('add')
@@ -1013,8 +1011,11 @@ export function RegisterView({ account }: RegisterViewProps) {
             nextMonthLabel={nextMonthLabel}
             closingBalance={closingBalance!}
             hasNextMonth={nextMonthReg != null}
-            isClosing={isClosing || afterSaves?.action === 'close'}
-            onClose={() => setAfterSaves({ action: 'close', registerId: register.id })}
+            isClosing={isClosing}
+            // The month is about to change under the prompt: a row is saving, or it has just
+            // saved and moves the month out of ready_to_close (decision: readyToCloseTransition)
+            isStale={gridSaving || readyToCloseTransition(register, transactions) !== null}
+            onClose={() => doSoftClose(!closeKeepAcknowledged)}
             onDismiss={() => setClosePromptDismissed(true)}
           />
         ) : (
@@ -1039,7 +1040,7 @@ export function RegisterView({ account }: RegisterViewProps) {
               ⚠️ Editing a closed register. All changes are logged.
             </span>
             <button
-              onClick={() => setAfterSaves({ action: 'relock', registerId: register.id })}
+              onClick={() => setRelockAfterSaves(register.id)}
               className="px-3 py-1 text-xs bg-amber-100 border border-amber-300 rounded-sm hover:bg-amber-200 text-amber-800"
             >
               {'Relock Register'}
@@ -1373,6 +1374,7 @@ interface ClosePromptHappyProps {
   closingBalance: number
   hasNextMonth: boolean
   isClosing: boolean
+  isStale: boolean
   onClose: () => void
   onDismiss: () => void
 }
@@ -1383,6 +1385,7 @@ function ClosePromptHappy({
   closingBalance,
   hasNextMonth,
   isClosing,
+  isStale,
   onClose,
   onDismiss,
 }: ClosePromptHappyProps) {
@@ -1413,7 +1416,7 @@ function ClosePromptHappy({
         </button>
         <button
           onClick={onClose}
-          disabled={isClosing}
+          disabled={isClosing || isStale}
           className="px-4 py-1.5 text-sm bg-green-700 text-white rounded-sm hover:bg-green-800 disabled:opacity-50 font-medium"
         >
           {isClosing ? 'Archiving…' : `Close & Archive ${monthLabel}`}
