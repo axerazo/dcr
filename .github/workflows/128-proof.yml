@@ -1,0 +1,151 @@
+# Throwaway: proof for #128. Lives only on agent/128-proof; never merged.
+name: 128 proof
+on:
+  push:
+    branches: [agent/128-proof]
+permissions:
+  contents: read
+env:
+  E2E_TARGET: preview
+  FORCE_COLOR: 0
+jobs:
+  flake:
+    name: Every spec 3x, no retries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e:flake
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: results, path: "test-results/", retention-days: 7 }
+
+  mutant:
+    name: "Mutant: ${{ matrix.name }}"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: a row lands below the target
+            file: src/lib/rowOrder.ts
+            find: 'wanted.splice(wanted.indexOf(targetId), 0, rowId)'
+            replace: 'wanted.splice(wanted.indexOf(targetId) + 1, 0, rowId)'
+            grep: 'P2'
+            expect: 'P2:'
+          - name: rows can be pasted on another date
+            file: src/components/register/rowClipboard.ts
+            find: 'if (!source || target?.date !== source.date)'
+            replace: 'if (!source || !target)'
+            grep: 'P6'
+            expect: 'P6:'
+          - name: a copy keeps the check number and status
+            file: src/components/register/rowClipboard.ts
+            find: '    ...BLANK_VALUES,'
+            replace: '    ...source,'
+            grep: 'P3'
+            expect: 'P3:'
+          - name: a move can be saved in part
+            file: supabase/migrations/011_reorder_transactions.sql
+            find: 'IF changed <> jsonb_array_length(p_changes) THEN'
+            replace: 'IF false THEN'
+            grep: 'P9b'
+            expect: 'P9'
+          - name: a failed move says nothing
+            file: src/hooks/useTransactions.ts
+            find: "        p_changes: changes,\n      })\n      if (error) throw error"
+            replace: "        p_changes: changes,\n      })\n      void error"
+            grep: 'P9a'
+            expect: 'P9'
+          - name: a locked month offers cut and copy
+            file: src/components/register/rowClipboard.ts
+            find: 'if (isLocked) return []'
+            replace: 'if (isLocked \&\& !row) return []'
+            grep: 'P7'
+            expect: 'P7:'
+          - name: a void row offers cut and paste
+            file: src/components/register/rowClipboard.ts
+            find: "if (row.status === 'void') return"
+            replace: "if (row.status === 'void' \\&\\& isLocked) return"
+            grep: 'P4'
+            expect: 'P4:'
+          - name: a move writes no audit entry
+            file: src/components/register/RegisterView.tsx
+            find: "if (mode === 'cut') {"
+            replace: "if (mode === 'cut' \\&\\& !user) {"
+            grep: 'P8'
+            expect: 'P8:'
+          - name: Escape leaves the row on the clipboard
+            file: src/components/register/RegisterGrid.tsx
+            find: "case 'Escape':\n        setClip(null)"
+            replace: "case 'Escape':"
+            grep: 'P5'
+            expect: 'P5:'
+          - name: every row looks selected
+            file: src/components/register/RegisterGrid.tsx
+            find: 'isSelected={isActive \&\& rowSelected'
+            replace: 'isSelected={rowSelected'
+            grep: 'P1:'
+            expect: 'P1:'
+          - name: the row keys do nothing in a clicked cell
+            file: src/components/register/RegisterGrid.tsx
+            find: 'textChanged: !!typed.current \&\& ('
+            replace: 'textChanged: !!typed.current || ('
+            grep: 'P11'
+            expect: 'P11:'
+          - name: a second Ctrl+V pastes old text over the cell
+            file: src/components/register/RegisterGrid.tsx
+            find: 'if (!clip) return justPasted.current'
+            replace: 'if (!clip) return false'
+            grep: 'P12'
+            expect: 'P12:'
+          - name: blank rows show text
+            file: src/components/register/TransactionRow.tsx
+            find: '{cellText(field, values)}</span>'
+            replace: "{cellText(field, values) || '-'}</span>"
+            grep: 'CUJ-07|relock|unlock'
+            expect: 'CUJ-07 L[45]'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Plant the bug
+        env:
+          FIND: ${{ matrix.find }}
+          REPLACE: ${{ matrix.replace }}
+          FILE: ${{ matrix.file }}
+        run: |
+          node -e '
+            const fs = require("fs"), { FILE, FIND, REPLACE } = process.env
+            const un = (s) => s.replaceAll("\\&", "&")
+            const src = fs.readFileSync(FILE, "utf8")
+            if (src.split(un(FIND)).length !== 2) throw new Error("planted bug must match exactly once")
+            fs.writeFileSync(FILE, src.replace(un(FIND), () => un(REPLACE)))'
+          git diff
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - name: The specs must catch it, on the right line
+        env:
+          EXPECT: ${{ matrix.expect }}
+          GREP: ${{ matrix.grep }}
+        run: |
+          set +e
+          npx playwright test --grep "$GREP" --retries=0 --workers=1 --reporter=list > out.txt 2>&1
+          code=$?
+          cat out.txt
+          [ $code -ne 0 ] || { echo "SURVIVED: no spec failed"; exit 1; }
+          echo "---- failing lines"
+          grep -E '^ *> +[0-9]+ \|' out.txt
+          grep -E '^ *> +[0-9]+ \|' out.txt | grep -qvE "$EXPECT" && { echo "WRONG LINE"; exit 1; }
+          grep -E '^ *> +[0-9]+ \|' out.txt | grep -qE "$EXPECT" && echo "KILLED on the expected line"
