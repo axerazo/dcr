@@ -49,3 +49,23 @@ export function openingScrollTop({ rowTop, rowHeight, headerHeight, visibleHeigh
   if (rowTop + rowHeight <= visibleHeight) return 0
   return rowTop - headerHeight - (visibleHeight - headerHeight - rowHeight) / 2
 }
+
+export interface Landing {
+  registerId: string
+  /** Where the register was placed (px), as the browser clamped it. */
+  scrollTop: number
+  /** The scroll container's visible height at that moment (px). */
+  visibleHeight: number
+}
+
+/**
+ * Whether to place the register now. Once when it's first shown, so saves, edits and status
+ * changes never move the view (#61). And again when a notice above it loads a moment later and
+ * changes its height, which could hide an entry that just fitted (#146), but only until the user
+ * clicks, types or scrolls.
+ */
+export function shouldPlaceRegister(landed: Landing | null, now: Landing, usedSinceLanding: boolean): boolean {
+  if (landed?.registerId !== now.registerId) return true
+  if (usedSinceLanding || now.scrollTop !== landed.scrollTop) return false
+  return now.visibleHeight !== landed.visibleHeight
+}
