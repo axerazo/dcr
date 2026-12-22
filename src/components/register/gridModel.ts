@@ -219,6 +219,11 @@ export function editText(field: EditField, v: RowValues): string {
 export const DEBIT_CREDIT_MESSAGE =
   'A transaction can only be a debit or a credit — not both. Please enter one or the other.'
 
+/** Debit and Credit (SPEC §17) */
+export const AMOUNT_MESSAGE = 'Enter an amount above 0 with up to 2 decimals, like 25.00 or 1,234.50.'
+/** The opening balance, which can be 0 or below (SPEC §17) */
+export const OPENING_MESSAGE = 'Enter an amount with up to 2 decimals, like 1,234.50 or -25.00.'
+
 export type ParsedCell =
   | { ok: true; changes: Partial<RowValues> }
   | { ok: false; message: string }
@@ -244,7 +249,7 @@ export function parseCell(field: EditField, raw: string, isEntry: boolean): Pars
     case 'credit': {
       if (text === '') return { ok: true, changes: { [field]: null } }
       const n = parseCurrencyInput(text)
-      if (!n) return refuse('Enter an amount above 0, like 25.00.')
+      if (n === null) return refuse(AMOUNT_MESSAGE)
       return { ok: true, changes: { [field]: n } }
     }
     case 'date':

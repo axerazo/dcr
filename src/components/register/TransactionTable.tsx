@@ -5,10 +5,10 @@
 // ============================================================
 
 import { useState, useRef, useEffect, useLayoutEffect } from 'react'
-import { formatCurrency } from '@/lib/balance'
+import { formatCurrency, parseAmount } from '@/lib/balance'
 import { RegisterGrid, type RegisterGridProps } from './RegisterGrid'
 import { findLandingTransactionId, openingScrollTop, shouldPlaceRegister, todayIso, type Landing } from './landingRow'
-import { COLUMN_ORDER, type GridField } from './gridModel'
+import { COLUMN_ORDER, OPENING_MESSAGE, type GridField } from './gridModel'
 import type { NewEntry } from './rowSaver'
 import { nextSort, sortNotice, type ColumnSort } from './sortView'
 import type { DbTransaction } from '@/types'
@@ -44,6 +44,7 @@ export function TransactionTable({
 }: TransactionTableProps) {
   const [editingOpeningBalance, setEditingOpeningBalance] = useState(false)
   const [openingBalanceDraft, setOpeningBalanceDraft] = useState('')
+  const [openingBalanceRefused, setOpeningBalanceRefused] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   // Where the register shown now was opened, and whether the user has done anything since
   const landedRef = useRef<Landing | null>(null)
@@ -113,8 +114,10 @@ export function TransactionTable({
   })
 
   function handleOpeningBalanceSave() {
-    const n = parseFloat(openingBalanceDraft.replace(/[$,]/g, ''))
-    if (!isNaN(n)) onOpeningBalanceChange(n)
+    const amount = parseAmount(openingBalanceDraft)
+    setOpeningBalanceRefused(amount === null)
+    if (amount === null) return // the field stays open, so the text can be fixed
+    onOpeningBalanceChange(amount)
     setEditingOpeningBalance(false)
   }
 
@@ -196,6 +199,7 @@ export function TransactionTable({
                 <button
                   onClick={() => {
                     setOpeningBalanceDraft(String(register.opening_balance))
+                    setOpeningBalanceRefused(false)
                     setEditingOpeningBalance(true)
                   }}
                   className="ml-2 opacity-0 group-hover/ob:opacity-40 hover:opacity-100! transition-opacity text-slate-500 hover:text-slate-800"
@@ -208,7 +212,7 @@ export function TransactionTable({
                 </button>
               )}
             </td>
-            <td className="px-3 py-1.5 text-right tabular-nums font-semibold text-slate-700">
+            <td className="relative px-3 py-1.5 text-right tabular-nums font-semibold text-slate-700">
               {editingOpeningBalance ? (
                 <span className="flex items-center justify-end gap-1">
                   <input
@@ -237,6 +241,14 @@ export function TransactionTable({
                 </span>
               ) : (
                 formatCurrency(register.opening_balance)
+              )}
+              {editingOpeningBalance && openingBalanceRefused && (
+                <span
+                  role="alert"
+                  className="absolute right-0 top-full max-w-xs w-max px-2 py-1 text-left text-xs font-normal text-red-700 bg-red-50 border border-red-200 rounded-sm shadow"
+                >
+                  {OPENING_MESSAGE}
+                </span>
               )}
             </td>
             <td />

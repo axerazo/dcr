@@ -144,6 +144,10 @@
   - Found by the #146 checker (2026-12-22), read from the code, not seen on screen; `main` did the same before #146. A cleared month can open with the close prompt showing and its latest entry not fitting under it, so it opens scrolled. After "Not Yet" the whole month would fit, but the view stays where it was, with the first rows hidden.
   - SPEC §11: the view isn't placed again once the user has clicked. Decide whether dismissing a prompt should be an exception.
 
+- **"Set Opening Balance" (account setup) drops characters while you type** (UI-only, plan)
+  - Found while building #148 (2026-12-22), read from the code. `OpeningBalanceModal.tsx` removes anything that isn't a digit, dot or minus as it is typed, so `1o0` becomes `10` and `25,00` becomes `2500` in the field. What it saves is what the field shows, unlike the bug in #148, but the last step ("Lock opening balance?") doesn't repeat the amount.
+  - Proposed: use the #148 rule (`parseAmount`, SPEC §17) there too, so a typo gets a message, and show the amount in the last step.
+
 ## **Decisions**
 
 - **Rows stay in date order; cut and paste works within a day** (decided by Alex, 2026-12-20)

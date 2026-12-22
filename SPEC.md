@@ -986,6 +986,13 @@ All entries are read-only.
 | Notes | Free text; no format constraints; no effect on status |
 | Sched. Date | Optional; valid date; stored as `YYYY-MM-DD`; drives `scheduled`/`in_flight` status on save |
 
+**How an amount may be typed** (#148). The whole text has to be one amount: it is never read in part and never rounded, so what is saved is what was typed.
+- Accepted: `25`, `25.5`, `25.50`, `.50`, `1234.50`, `1,234.50`, with or without a `$` in front, and with spaces before or after
+- A comma only separates thousands: `25,00` and `1,23` are refused
+- More than 2 decimals is refused, not rounded: `12.345`
+- Anything else in the text is refused: `1o0`, `12.5.0`, `1-2`
+- The opening balance, typed in the register or in the Initialize form, follows the same rule and can also be 0 or negative (`-25.00`). A refused one isn't saved: a message by the field says why, and the field stays open with its text
+
 ### Balance Validation
 | Rule |
 |---|
