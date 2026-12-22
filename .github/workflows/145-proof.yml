@@ -1,0 +1,157 @@
+# Throwaway: proof for #145. Lives only on agent/145-proof; never merged.
+name: 145 proof
+on:
+  push:
+    branches: [agent/145-proof]
+permissions:
+  contents: read
+env:
+  E2E_TARGET: preview
+  FORCE_COLOR: 0
+jobs:
+  flake:
+    name: Every spec 3x, no retries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e:flake
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: results, path: "test-results/", retention-days: 7 }
+
+  mutant:
+    name: "Mutant: ${{ matrix.name }}"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "the message never goes by itself"
+            file: src/components/register/RegisterGrid.tsx
+            find: "setTimeout(() => setMessage(null), MESSAGE_MS)"
+            replace: "setTimeout(() => {}, MESSAGE_MS)"
+            grep: "P1:|P7:|P8:"
+            expect: "P(1|7|8):"
+          - name: "the message goes almost at once"
+            file: src/components/register/RegisterGrid.tsx
+            find: "const MESSAGE_MS = 5000"
+            replace: "const MESSAGE_MS = 300"
+            grep: "P1:|P2:"
+            expect: "P(1|2):"
+          - name: "the message goes after 3 seconds"
+            file: src/components/register/RegisterGrid.tsx
+            find: "const MESSAGE_MS = 5000"
+            replace: "const MESSAGE_MS = 3000"
+            grep: "P11:"
+            expect: "P11:"
+          - name: "the message stays 30 seconds"
+            file: src/components/register/RegisterGrid.tsx
+            find: "const MESSAGE_MS = 5000"
+            replace: "const MESSAGE_MS = 30000"
+            grep: "P2:|P9:"
+            expect: "P(2|9):"
+          - name: "the message goes while its cell is still open"
+            file: src/components/register/RegisterGrid.tsx
+            find: "if (!message || onMessageCell) return"
+            replace: "if (!message) return"
+            grep: "P3:"
+            expect: "P3:"
+          - name: "moving to another cell in the grid doesn't start the 5 seconds"
+            file: src/components/register/RegisterGrid.tsx
+            find: "gridHasFocus && !!message && active?.rowId === message.rowId && active.field === message.field"
+            replace: "gridHasFocus && !!message"
+            grep: "P6:"
+            expect: "P6:"
+          - name: "clicking outside the grid doesn't start the 5 seconds"
+            file: src/components/register/RegisterGrid.tsx
+            find: "gridHasFocus && !!message && active?.rowId"
+            replace: "!!message && active?.rowId"
+            grep: "P1:|P10:"
+            expect: "P(1|10):"
+          - name: "the first message's timer cuts the second short"
+            file: src/components/register/RegisterGrid.tsx
+            find: "    return () => clearTimeout(timer)\n  }, [message, onMessageCell])"
+            replace: "  }, [message, onMessageCell])"
+            grep: "P11:"
+            expect: "P11:"
+          - name: "a click on another cell doesn't clear it"
+            file: src/components/register/RegisterGrid.tsx
+            find: "    setMessage(null)\n    commitEditor(false)\n    moveTo(cell)"
+            replace: "    commitEditor(false)\n    moveTo(cell)"
+            grep: "P4:"
+            expect: "P4:"
+          - name: "a key press doesn't clear it"
+            file: src/components/register/RegisterGrid.tsx
+            find: "    setMessage(null)\n    const row = rowIds"
+            replace: "    const row = rowIds"
+            grep: "P5:"
+            expect: "P5:"
+          - name: "a valid value doesn't clear it"
+            file: src/components/register/RegisterGrid.tsx
+            find: "      setMessage(null)\n      saveCell(rowId, parsed.changes)"
+            replace: "      saveCell(rowId, parsed.changes)"
+            grep: "P3:"
+            expect: "P3:"
+          - name: "Escape doesn't clear it"
+            file: src/components/register/RegisterGrid.tsx
+            find: "    if (how === 'escape') {\n      setMessage(null)"
+            replace: "    if (how === 'escape') {"
+            grep: "P3b:"
+            expect: "P3b:"
+          - name: "leaving a refused value saves something"
+            file: src/components/register/RegisterGrid.tsx
+            find: "      if (keepOpenIfRefused) return false\n    } else {"
+            replace: "      if (keepOpenIfRefused) return false\n      saveCell(rowId, { debit: 1 })\n    } else {"
+            grep: "P2:"
+            expect: "P2:"
+          - name: "the message closes the cell you moved to"
+            file: src/components/register/RegisterGrid.tsx
+            find: "setTimeout(() => setMessage(null), MESSAGE_MS)"
+            replace: "setTimeout(() => { setMessage(null); typed.current = null; setEditing(null) }, MESSAGE_MS)"
+            grep: "P12:"
+            expect: "P12:"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Plant the bug
+        env:
+          FIND: ${{ matrix.find }}
+          REPLACE: ${{ matrix.replace }}
+          FILE: ${{ matrix.file }}
+        run: |
+          node -e '
+            const fs = require("fs"), { FILE, FIND, REPLACE } = process.env
+            const un = (s) => s
+            const src = fs.readFileSync(FILE, "utf8")
+            if (src.split(un(FIND)).length !== 2) throw new Error("planted bug must match exactly once")
+            fs.writeFileSync(FILE, src.replace(un(FIND), () => un(REPLACE)))'
+          git diff
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - name: The specs must catch it, on the right line
+        env:
+          EXPECT: ${{ matrix.expect }}
+          GREP: ${{ matrix.grep }}
+        run: |
+          set +e
+          npx playwright test --grep "$GREP" --retries=0 --workers=1 --reporter=list > out.txt 2>&1
+          code=$?
+          cat out.txt
+          [ $code -ne 0 ] || { echo "SURVIVED: no spec failed"; exit 1; }
+          echo "---- failing lines"
+          grep -E '^ *> +[0-9]+ \|' out.txt
+          grep -E '^ *> +[0-9]+ \|' out.txt | grep -qvE "$EXPECT" && { echo "WRONG LINE"; exit 1; }
+          grep -E '^ *> +[0-9]+ \|' out.txt | grep -qE "$EXPECT" && echo "KILLED on the expected line"
