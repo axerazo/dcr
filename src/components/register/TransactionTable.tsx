@@ -4,8 +4,7 @@
 // SPEC §6: columns; §11: row behavior; §9: Formula D; §16: sorting
 // ============================================================
 
-import { useCallback, useState, useRef, useLayoutEffect } from 'react'
-import { flushSync } from 'react-dom'
+import { useState, useRef, useLayoutEffect } from 'react'
 import { formatCurrency } from '@/lib/balance'
 import { RegisterGrid, type RegisterGridProps } from './RegisterGrid'
 import { findLandingTransactionId, todayIso } from './landingRow'
@@ -56,11 +55,10 @@ export function TransactionTable({
     setSort(null)
   }
 
-  /** Shows the top of a sorted register, and where the month opens once the sort is cleared */
+  /** A new order starts at its first row, and so does register order once the sort is cleared */
   function changeSort(next: ColumnSort | null) {
-    flushSync(() => setSort(next)) // the rows have to be in place before scrolling to one
-    if (next) scrollRef.current!.scrollTop = 0
-    else scrollToLandingRow()
+    setSort(next)
+    scrollRef.current!.scrollTop = 0
   }
 
   function clearSort(field: GridField) {
@@ -69,7 +67,16 @@ export function TransactionTable({
     scrollRef.current?.querySelector<HTMLElement>(`th[data-sort="${field}"] button`)?.focus()
   }
 
-  const scrollToLandingRow = useCallback(() => {
+  // #61: when a register is first shown, open scrolled to its most recent entry dated on or
+  // before today. Once per register, so saves, edits and status changes (which change
+  // `transactions` but not the register) never move the view. Runs before paint (no jump).
+  useLayoutEffect(() => {
+    if (landedRegisterIdRef.current === register.id) return
+    // Insurance only: RegisterView shows its loading screen while a month's transactions
+    // load, so the table never sees another register's rows today. Vacuous for [].
+    if (transactions.some((t) => t.register_id !== register.id)) return
+    landedRegisterIdRef.current = register.id
+
     const container = scrollRef.current
     if (!container) return
     const landingId = findLandingTransactionId(transactions, todayIso())
@@ -87,19 +94,7 @@ export function TransactionTable({
     const rowTop = row.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop
     const visibleBelowHeader = container.clientHeight - headerHeight
     container.scrollTop = rowTop - headerHeight - (visibleBelowHeader - row.offsetHeight) / 2
-  }, [transactions])
-
-  // #61: when a register is first shown, open scrolled to its most recent entry dated on or
-  // before today. Once per register, so saves, edits and status changes (which change
-  // `transactions` but not the register) never move the view. Runs before paint (no jump).
-  useLayoutEffect(() => {
-    if (landedRegisterIdRef.current === register.id) return
-    // Insurance only: RegisterView shows its loading screen while a month's transactions
-    // load, so the table never sees another register's rows today. Vacuous for [].
-    if (transactions.some((t) => t.register_id !== register.id)) return
-    landedRegisterIdRef.current = register.id
-    scrollToLandingRow()
-  }, [register.id, transactions, scrollToLandingRow])
+  }, [register.id, transactions])
 
   function handleOpeningBalanceSave() {
     const n = parseFloat(openingBalanceDraft.replace(/[$,]/g, ''))

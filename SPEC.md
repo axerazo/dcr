@@ -937,7 +937,7 @@ When reconciled (all non-void transactions cleared):
 - Empty cells go last in both directions, and rows with equal values keep register order. Status sorts in §7's order, Recorded to Void
 - While a sort is on, blank rows and "Add 50 rows" are hidden. A new row you have started and that isn't saved yet stays at the bottom, so its typing is never hidden
 - While a sort is on, rows can't be cut, copied or pasted, and the line above the grid says why. A row that was already cut or copied stays on the clipboard for after the sort is cleared. Cells can still be edited. No row moves while focus is in the grid, whatever is saved; once focus leaves it, the rows are sorted again
-- Sorting shows the top of the list. Clearing the sort brings back register order and the blank rows, and scrolls to where the month opens
+- Every click on a header, and Clear sort, shows the list from its first row. Clearing the sort brings back register order and the blank rows, from row 1
 - The sort is never saved. A reload, or going to another month, shows register order
 - A locked month can be sorted too, and stays read-only. Its line says how to sort or which sort is on, and nothing about blank rows or moving rows
 
