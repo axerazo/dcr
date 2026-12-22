@@ -45,6 +45,7 @@ export function TransactionTable({
   const [editingOpeningBalance, setEditingOpeningBalance] = useState(false)
   const [openingBalanceDraft, setOpeningBalanceDraft] = useState('')
   const [openingBalanceRefused, setOpeningBalanceRefused] = useState(false)
+  const openingBalanceRef = useRef<HTMLInputElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   // Where the register shown now was opened, and whether the user has done anything since
   const landedRef = useRef<Landing | null>(null)
@@ -116,7 +117,10 @@ export function TransactionTable({
   function handleOpeningBalanceSave() {
     const amount = parseAmount(openingBalanceDraft)
     setOpeningBalanceRefused(amount === null)
-    if (amount === null) return // the field stays open, so the text can be fixed
+    if (amount === null) {
+      openingBalanceRef.current?.focus() // it stays open to be fixed, also after a click on ✓
+      return
+    }
     onOpeningBalanceChange(amount)
     setEditingOpeningBalance(false)
   }
@@ -216,6 +220,7 @@ export function TransactionTable({
               {editingOpeningBalance ? (
                 <span className="flex items-center justify-end gap-1">
                   <input
+                    ref={openingBalanceRef}
                     type="text"
                     value={openingBalanceDraft}
                     onChange={(e) => setOpeningBalanceDraft(e.target.value)}
