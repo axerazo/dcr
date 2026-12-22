@@ -5,7 +5,9 @@ import type { DbTransaction } from '@/types'
 import { valuesOf } from './gridModel'
 import {
   OTHER_DATE_MESSAGE,
+  SORTED_MESSAGE,
   VOID_TARGET_MESSAGE,
+  commandResult,
   copiedValues,
   liveClip,
   pasteRow,
@@ -211,5 +213,28 @@ describe('rowShortcut', () => {
     expect(rowShortcut(press('v', { shiftKey: true }), cell)).toBeNull()
     expect(rowShortcut(press('v', { altKey: true }), cell)).toBeNull()
     expect(rowShortcut(press('a'), cell)).toBeNull()
+  })
+})
+
+describe('commandResult: a sort blocks moves (#129)', () => {
+  const [entry, voided] = [MONTH[1], MONTH[4]]
+  const cut: RowClip = { id: 'gas', mode: 'cut' }
+  const open = { isLocked: false, isSorted: false }
+  const sorted = { isLocked: false, isSorted: true }
+
+  it('refuses cut, copy and paste while a sort is on, and runs them without one', () => {
+    for (const command of ['cut', 'copy', 'paste'] as const) {
+      expect(commandResult(command, entry, cut, sorted)).toEqual({ refused: SORTED_MESSAGE })
+      expect(commandResult(command, entry, cut, open)).toBe('run')
+    }
+  })
+
+  it('leaves the keys to the browser when there is nothing to cut, copy or paste, sorted or not', () => {
+    for (const isSorted of [false, true]) {
+      expect(commandResult('paste', entry, null, { isLocked: false, isSorted })).toBe('none') // pastes text
+      expect(commandResult('cut', null, cut, { isLocked: false, isSorted })).toBe('none')
+      expect(commandResult('cut', voided, null, { isLocked: false, isSorted })).toBe('none')
+      expect(commandResult('copy', entry, null, { isLocked: true, isSorted })).toBe('none')
+    }
   })
 })

@@ -1,18 +1,34 @@
 // ============================================================
-// TransactionTable — the register: headers, opening balance row, and the grid of rows
-// SPEC §6: columns; §11: row behavior; §9: Formula D
+// TransactionTable — the register: the line above it, headers, opening balance row, and the
+// grid of rows. The headers sort the grid as a view (#129).
+// SPEC §6: columns; §11: row behavior; §9: Formula D; §16: sorting
 // ============================================================
 
 import { useState, useRef, useLayoutEffect } from 'react'
 import { formatCurrency } from '@/lib/balance'
 import { RegisterGrid, type RegisterGridProps } from './RegisterGrid'
 import { findLandingTransactionId, todayIso } from './landingRow'
+import { COLUMN_ORDER, type GridField } from './gridModel'
 import type { NewEntry } from './rowSaver'
+import { nextSort, sortNotice, type ColumnSort } from './sortView'
 import type { DbTransaction } from '@/types'
 
-interface TransactionTableProps extends Omit<RegisterGridProps, 'onCreate'> {
+interface TransactionTableProps extends Omit<RegisterGridProps, 'onCreate' | 'sort'> {
   onCreate: (payload: NewEntry & { register_id: string }) => Promise<DbTransaction | null>
   onOpeningBalanceChange: (newBalance: number) => void
+}
+
+const HEADER: Record<GridField, { text: string; className: string }> = {
+  check_number: { text: 'Check #', className: 'text-center w-24' },
+  date: { text: 'Date', className: 'text-left w-32' },
+  description: { text: 'Description', className: 'text-left' },
+  status: { text: 'Status', className: 'text-center w-20' },
+  debit: { text: 'Debit (–)', className: 'text-right w-32' },
+  credit: { text: 'Credit (+)', className: 'text-right w-32' },
+  balance: { text: 'Balance', className: 'text-right w-36' },
+  notes: { text: 'Notes', className: 'text-left w-44' },
+  confirmation_number: { text: 'Confirmation #', className: 'text-left w-36' },
+  scheduled_date: { text: 'Sched. Date', className: 'text-left w-32' },
 }
 
 export function TransactionTable({
@@ -30,6 +46,26 @@ export function TransactionTable({
   const [openingBalanceDraft, setOpeningBalanceDraft] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
   const landedRegisterIdRef = useRef<string | null>(null)
+
+  // ---- Sort view (#129): held here only, so a reload or another month shows register order ----
+  const [sort, setSort] = useState<ColumnSort | null>(null)
+  const [sortedRegisterId, setSortedRegisterId] = useState(register.id)
+  if (sortedRegisterId !== register.id) {
+    setSortedRegisterId(register.id)
+    setSort(null)
+  }
+
+  /** A new order starts at its first row, and so does register order once the sort is cleared */
+  function changeSort(next: ColumnSort | null) {
+    setSort(next)
+    scrollRef.current!.scrollTop = 0
+  }
+
+  function clearSort(field: GridField) {
+    changeSort(null)
+    // The Clear sort button is gone, so the keyboard carries on from the column it was about
+    scrollRef.current?.querySelector<HTMLElement>(`th[data-sort="${field}"] button`)?.focus()
+  }
 
   // #61: when a register is first shown, open scrolled to its most recent entry dated on or
   // before today. Once per register, so saves, edits and status changes (which change
@@ -68,7 +104,34 @@ export function TransactionTable({
 
   // data-register-scroll: StatusCell measures this container to place the status menu (#59)
   return (
-    <div ref={scrollRef} className="overflow-auto flex-1" data-register-scroll>
+    <>
+    {/* One height, with room for two lines, so the headers don't move under the pointer between
+        the clicks of a sort */}
+    <div
+      className={`min-h-[41px] px-4 py-1 flex items-center gap-3 text-xs border-b ${
+        sort ? 'text-blue-900 bg-blue-50 border-blue-200' : 'text-slate-600 bg-slate-50 border-slate-200'
+      }`}
+    >
+      {/* Always there, so a screen reader announces the sort when its text changes */}
+      <p aria-live="polite" className={sort ? '' : 'sr-only'}>{sort && sortNotice(sort, isLocked)}</p>
+      {sort ? (
+        <button
+          type="button"
+          onClick={() => clearSort(sort.field)}
+          className="shrink-0 px-3 py-0.5 bg-white border border-blue-300 rounded-sm hover:bg-blue-100"
+        >
+          Clear sort
+        </button>
+      ) : (
+        <p>
+          {/* A locked month offers no cut or paste (#128) */}
+          {isLocked
+            ? 'To sort the register, click a column header.'
+            : 'To move a row within its date, click its number, press Ctrl+X, then press Ctrl+V on the row it should go above. Ctrl+C copies it instead. You can also right-click a row. To sort the register, click a column header.'}
+        </p>
+      )}
+    </div>
+    <div ref={scrollRef} className="overflow-auto flex-1 [scrollbar-gutter:stable]" data-register-scroll>
       <table
         role="grid"
         aria-label="Check register"
@@ -78,16 +141,35 @@ export function TransactionTable({
         <thead className="sticky top-0 z-20">
           <tr className="bg-slate-700 text-xs font-semibold text-slate-200 uppercase tracking-wider">
             <th className="px-2 py-3 text-center w-12" aria-label="Row number">#</th>
-            <th className="px-3 py-3 text-center w-24 whitespace-nowrap">Check #</th>
-            <th className="px-3 py-3 text-left w-32 whitespace-nowrap">Date</th>
-            <th className="px-3 py-3 text-left whitespace-nowrap">Description</th>
-            <th className="px-3 py-3 text-center w-20 whitespace-nowrap">Status</th>
-            <th className="px-3 py-3 text-right w-32 whitespace-nowrap">Debit (–)</th>
-            <th className="px-3 py-3 text-right w-32 whitespace-nowrap">Credit (+)</th>
-            <th className="px-3 py-3 text-right w-36 whitespace-nowrap">Balance</th>
-            <th className="px-3 py-3 text-left w-44 whitespace-nowrap">Notes</th>
-            <th className="px-3 py-3 text-left w-36 whitespace-nowrap">Confirmation #</th>
-            <th className="px-3 py-3 text-left w-32 whitespace-nowrap">Sched. Date</th>
+            {COLUMN_ORDER.map((field) => {
+              const { text, className } = HEADER[field]
+              const direction = sort?.field === field ? sort.direction : null
+              return (
+                <th
+                  key={field}
+                  scope="col"
+                  data-sort={field}
+                  aria-sort={direction ?? 'none'}
+                  className={`relative p-0 whitespace-nowrap ${className}`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => changeSort(nextSort(sort, field))}
+                    className={`w-full px-3 py-3 uppercase tracking-wider [text-align:inherit] cursor-pointer hover:bg-slate-600 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white ${
+                      direction ? 'bg-slate-600 text-white' : ''
+                    }`}
+                  >
+                    {text}
+                    {/* Out of the text's way, so a sort never changes a column's width */}
+                    {direction && (
+                      <span aria-hidden="true" className="absolute right-0.5 top-1/2 -translate-y-1/2 text-[8px]">
+                        {direction === 'ascending' ? '▲' : '▼'}
+                      </span>
+                    )}
+                  </button>
+                </th>
+              )
+            })}
           </tr>
           {/* Opening balance row — sticky directly below column headers */}
           <tr className="group/ob bg-slate-200 border-b border-slate-300 text-xs text-slate-600 font-medium">
@@ -150,6 +232,7 @@ export function TransactionTable({
           register={register}
           transactions={transactions}
           isLocked={isLocked}
+          sort={sort}
           onSave={onSave}
           onVoid={onVoid}
           onReorder={onReorder}
@@ -158,5 +241,6 @@ export function TransactionTable({
         />
       </table>
     </div>
+    </>
   )
 }

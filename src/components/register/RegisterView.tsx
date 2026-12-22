@@ -1211,14 +1211,6 @@ export function RegisterView({ account }: RegisterViewProps) {
         </div>
       )}
 
-      {/* How to move a row (#128). A locked month offers no cut or paste. */}
-      {!isLocked && (
-        <p className="px-4 py-1 text-xs text-slate-600 bg-slate-50 border-b border-slate-200">
-          To move a row within its date, click its number, press Ctrl+X, then press Ctrl+V on the
-          row it should go above. Ctrl+C copies it instead. You can also right-click a row.
-        </p>
-      )}
-
       {/* Transaction table */}
       <TransactionTable
         register={register}
