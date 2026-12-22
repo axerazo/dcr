@@ -1,0 +1,175 @@
+# Throwaway: proof for #129. Lives only on agent/129-proof; never merged.
+name: 129 proof
+on:
+  push:
+    branches: [agent/129-proof]
+permissions:
+  contents: read
+env:
+  E2E_TARGET: preview
+  FORCE_COLOR: 0
+jobs:
+  flake:
+    name: Every spec 3x, no retries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e:flake
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: results, path: "test-results/", retention-days: 7 }
+
+  mutant:
+    name: "Mutant: ${{ matrix.name }}"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "a third click doesn't clear the sort"
+            file: src/components/register/sortView.ts
+            find: "{ field, direction: 'descending' } : null"
+            replace: "{ field, direction: 'descending' } : { field, direction: 'ascending' }"
+            grep: "S1: header"
+            expect: "S1:"
+          - name: "empty cells come first when descending"
+            file: src/components/register/sortView.ts
+            find: "return Number(a === null) - Number(b === null)"
+            replace: "return sign * (Number(a === null) - Number(b === null))"
+            grep: "S1: header"
+            expect: "S1:"
+          - name: "amounts sort as text"
+            file: src/components/register/sortView.ts
+            find: "if (typeof a === 'number' && typeof b === 'number') return sign * (a - b)"
+            replace: "if (typeof a === 'number' && typeof b === 'number') return sign * (String(a) < String(b) ? -1 : 1)"
+            grep: "S1: header"
+            expect: "S1:"
+          - name: "balances are run again over the sorted rows"
+            file: src/components/register/RegisterGrid.tsx
+            find: "() => new Map(computeRunningBalance(register.opening_balance, transactions).map((t) => [t.id, t])),"
+            replace: "() => new Map(computeRunningBalance(register.opening_balance, sort ? [...transactions].sort((a, b) => (a.debit ?? 1e9) - (b.debit ?? 1e9)) : transactions).map((t) => [t.id, t])),"
+            grep: "S2:"
+            expect: "S2:"
+          - name: "blank rows show while sorted"
+            file: src/components/register/sortView.ts
+            find: "...blankIds.filter(isStarted)]"
+            replace: "...blankIds]"
+            grep: "S3:"
+            expect: "S3:"
+          - name: "rows can be cut and pasted while sorted"
+            file: src/components/register/RegisterGrid.tsx
+            find: "isSorted: !!sort }"
+            replace: "isSorted: false }"
+            grep: "S4:"
+            expect: "S4:"
+          - name: "the right-click menu opens while sorted"
+            file: src/components/register/RegisterGrid.tsx
+            find: "if (sort || rowCommands("
+            replace: "if (rowCommands("
+            grep: "S4: cut"
+            expect: "S4:"
+          - name: "the sort follows you to another month"
+            file: src/components/register/TransactionTable.tsx
+            find: "    setSortedRegisterId(register.id)\n    setSort(null)"
+            replace: "    setSortedRegisterId(register.id)"
+            grep: "S5:"
+            expect: "S5:"
+          - name: "Clear sort drops the focus"
+            file: src/components/register/TransactionTable.tsx
+            find: "scrollRef.current?.querySelector<HTMLElement>(`th[data-sort=\"${field}\"] button`)?.focus()"
+            replace: "void field"
+            grep: "S6:"
+            expect: "S6:"
+          - name: "the header has no aria-sort"
+            file: src/components/register/TransactionTable.tsx
+            find: "aria-sort={direction ?? 'none'}"
+            replace: "aria-sort={'none'}"
+            grep: "S1: header"
+            expect: "S1:"
+          - name: "rows move while you work in the grid"
+            file: src/components/register/RegisterGrid.tsx
+            find: "setKeptOrder((kept) => kept ?? rowIds)"
+            replace: "setKeptOrder(null)"
+            grep: "S7:|S15:"
+            expect: "S(7|15):"
+          - name: "rows never sort again after an edit"
+            file: src/components/register/RegisterGrid.tsx
+            find: "    setGridHasFocus(false)\n    setKeptOrder(null)"
+            replace: "    setGridHasFocus(false)"
+            grep: "S7:"
+            expect: "S7:"
+          - name: "a half-typed row is hidden"
+            file: src/components/register/RegisterGrid.tsx
+            find: "(id) => saver.editsOf(id) !== undefined"
+            replace: "() => false"
+            grep: "S8:"
+            expect: "S8:"
+          - name: "the locked month talks about pasting"
+            file: src/components/register/sortView.ts
+            find: "if (isLocked) return view"
+            replace: "if (isLocked && !field) return view"
+            grep: "S9:"
+            expect: "S9:"
+          - name: "sorting leaves you in the middle of the list"
+            file: src/components/register/TransactionTable.tsx
+            find: "if (next) scrollRef.current!.scrollTop = 0"
+            replace: "if (next) void 0"
+            grep: "S11: sorting"
+            expect: "S11:"
+          - name: "the line above the grid changes height"
+            file: src/components/register/TransactionTable.tsx
+            find: "min-h-[41px] px-4 py-1"
+            replace: "px-4 py-1"
+            grep: "S13:"
+            expect: "S13:"
+          - name: "the refusal stays after clearing"
+            file: src/components/register/RegisterGrid.tsx
+            find: "m?.text === SORTED_MESSAGE ? null : m"
+            replace: "m"
+            grep: "S16:"
+            expect: "S16:"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Plant the bug
+        env:
+          FIND: ${{ matrix.find }}
+          REPLACE: ${{ matrix.replace }}
+          FILE: ${{ matrix.file }}
+        run: |
+          node -e '
+            const fs = require("fs"), { FILE, FIND, REPLACE } = process.env
+            const un = (s) => s
+            const src = fs.readFileSync(FILE, "utf8")
+            if (src.split(un(FIND)).length !== 2) throw new Error("planted bug must match exactly once")
+            fs.writeFileSync(FILE, src.replace(un(FIND), () => un(REPLACE)))'
+          git diff
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - name: The specs must catch it, on the right line
+        env:
+          EXPECT: ${{ matrix.expect }}
+          GREP: ${{ matrix.grep }}
+        run: |
+          set +e
+          npx playwright test --grep "$GREP" --retries=0 --workers=1 --reporter=list > out.txt 2>&1
+          code=$?
+          cat out.txt
+          [ $code -ne 0 ] || { echo "SURVIVED: no spec failed"; exit 1; }
+          echo "---- failing lines"
+          grep -E '^ *> +[0-9]+ \|' out.txt
+          grep -E '^ *> +[0-9]+ \|' out.txt | grep -qvE "$EXPECT" && { echo "WRONG LINE"; exit 1; }
+          grep -E '^ *> +[0-9]+ \|' out.txt | grep -qE "$EXPECT" && echo "KILLED on the expected line"
