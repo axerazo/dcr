@@ -932,14 +932,14 @@ When reconciled (all non-void transactions cleared):
 
 ### Sorting by Column
 - Clicking a column's header sorts the register by that column, lowest first; clicking it again sorts highest first; a third click clears the sort. Clicking another header sorts by that column instead. The row-number column doesn't sort. The headers work from the keyboard: Tab to one, then Enter or Space (#129)
-- The sorted header shows an arrow and carries `aria-sort`. A line above the grid says which sort is on, with a Clear sort button
+- The sorted header shows an arrow and carries `aria-sort`. The line above the grid says which sort is on, with a Clear sort button
 - A sort is a view. The saved order, every running balance and the header balances stay the same: each row shows the balance it has in register order
 - Empty cells go last in both directions, and rows with equal values keep register order. Status sorts in §7's order, Recorded to Void
 - While a sort is on, blank rows and "Add 50 rows" are hidden. A new row you have started and that isn't saved yet stays at the bottom, so its typing is never hidden
-- While a sort is on, rows can't be cut, copied or pasted, and the line above the grid says why. A row that was already cut or copied stays on the clipboard for after the sort is cleared. Cells can still be edited, and the row being worked on stays where it is while focus is in it, then takes its sorted place
+- While a sort is on, rows can't be cut, copied or pasted, and the line above the grid says why. A row that was already cut or copied stays on the clipboard for after the sort is cleared. Cells can still be edited. No row moves while focus is in the grid, whatever is saved; once focus leaves it, the rows are sorted again
 - Sorting shows the top of the list. Clearing the sort brings back register order and the blank rows, and scrolls to where the month opens
 - The sort is never saved. A reload, or going to another month, shows register order
-- A locked month can be sorted too, and stays read-only
+- A locked month can be sorted too, and stays read-only. Its line says which sort is on, and nothing about blank rows or moving rows
 
 ### Sched. Date Field (Column J)
 - **Edit mode:** HTML date picker input; narrow column (date only, no label text)

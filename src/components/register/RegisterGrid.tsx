@@ -40,6 +40,7 @@ import {
 } from './gridModel'
 import { todayIso } from './landingRow'
 import {
+  SORTED_MESSAGE,
   commandResult,
   copiedValues,
   liveClip,
@@ -100,6 +101,9 @@ export function RegisterGrid({ register, transactions, isLocked, sort, onCreate,
   const [blankPool, setBlankPool] = useState(() => newIds(DEFAULT_DISPLAY_ROWS))
   // The row being typed into, kept in place until focus leaves it
   const [held, setHeld] = useState<{ id: string; index: number } | null>(null)
+  // While sorted: every row's place, kept until focus leaves the grid. One save can change where
+  // many rows belong, and none of them may move under the user (#129).
+  const [keptOrder, setKeptOrder] = useState<string[] | null>(null)
 
   const entries = useMemo(
     () => new Map(computeRunningBalance(register.opening_balance, transactions).map((t) => [t.id, t])),
@@ -109,9 +113,9 @@ export function RegisterGrid({ register, transactions, isLocked, sort, onCreate,
     const blankIds = isLocked
       ? [] // a locked month shows its entries only (SPEC §11)
       : blankPool.filter((id) => !entries.has(id)).slice(0, blankRowCount(displayRows, entries.size))
-    return visibleRowIds([...entries.values()], blankIds, sort, (id) => saver.editsOf(id) !== undefined, held)
+    return visibleRowIds([...entries.values()], blankIds, sort, (id) => saver.editsOf(id) !== undefined, held, keptOrder)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- savesVersion: which rows are started
-  }, [entries, blankPool, displayRows, isLocked, sort, held, saver, savesVersion])
+  }, [entries, blankPool, displayRows, isLocked, sort, held, keptOrder, saver, savesVersion])
 
   function addRows() {
     setDisplayRows(growDisplayRows(displayRows, transactions.length))
@@ -123,6 +127,14 @@ export function RegisterGrid({ register, transactions, isLocked, sort, onCreate,
   const [editing, setEditing] = useState<string | null>(null)
   const [message, setMessage] = useState<(Cell & { text: string }) | null>(null)
   const [notice, setNotice] = useState<{ rowId: string; text: string } | null>(null)
+  // A new sort, or none, puts every row in its place, and a refusal about the old one is out of date
+  const [drawnSort, setDrawnSort] = useState(sort)
+  if (drawnSort !== sort) {
+    setDrawnSort(sort)
+    setHeld(null)
+    setKeptOrder(null)
+    setMessage((m) => (m?.text === SORTED_MESSAGE ? null : m))
+  }
   // The active cell's whole row is selected (row number, Shift+Space, cut, copy)
   const [rowSelected, setRowSelected] = useState(false)
   const [heldClip, setClip] = useState<RowClip | null>(null)
@@ -171,11 +183,6 @@ export function RegisterGrid({ register, transactions, isLocked, sort, onCreate,
     )
     ;(cell?.querySelector<HTMLElement>('[data-cell-focus]') ?? cell)?.focus()
   })
-
-  /** Keeps a row where it is while it is being worked on, whatever a save does to the order */
-  function holdRow(rowId: string) {
-    setHeld({ id: rowId, index: rowIds.indexOf(rowId) })
-  }
 
   // ---- Leaving a row ----
   // Rows move only once the mouse button is up, or the click that left the row would land on
@@ -356,7 +363,7 @@ export function RegisterGrid({ register, transactions, isLocked, sort, onCreate,
       return
     }
 
-    if (!entry || sort || 'date' in changes) holdRow(rowId)
+    if (!entry || 'date' in changes) setHeld({ id: rowId, index: rowIds.indexOf(rowId) })
     if (!entry && after.date === '' && !('date' in changes)) changes = { ...changes, date: startDate }
     if (
       entry && changes.scheduled_date === null && before.scheduled_date &&
@@ -513,6 +520,7 @@ export function RegisterGrid({ register, transactions, isLocked, sort, onCreate,
   function handleFocus(e: React.FocusEvent) {
     focusInGrid.current = true
     setGridHasFocus(true)
+    if (sort) setKeptOrder((kept) => kept ?? rowIds)
     const td = (e.target as HTMLElement).closest<HTMLElement>('td[data-cell]')
     if (!td) return
     const cell = { rowId: td.dataset.rowId!, field: td.dataset.cell as GridField }
@@ -531,12 +539,12 @@ export function RegisterGrid({ register, transactions, isLocked, sort, onCreate,
     }
     focusInGrid.current = false
     setGridHasFocus(false)
+    setKeptOrder(null)
     tabLeavesGrid.current = false
     if (active) leaveRow(active.rowId)
   }
 
   function changeStatus(id: string, status: TransactionStatus) {
-    if (sort) holdRow(id)
     if (status === 'void') onVoid(id)
     else saver.edit(id, { status })
   }

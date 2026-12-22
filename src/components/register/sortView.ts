@@ -8,6 +8,8 @@
 //   Equal cells    keep register order
 //   Blank rows     hidden while a sort is on. A row you have started and not saved yet stays, at
 //                  the bottom, so a sort never hides unsaved typing.
+//   While you work rows keep their places until focus leaves the grid. A save can change where
+//                  many rows belong, and your next keys must not land in another entry.
 //
 // Kept free of React so it can be unit-tested.
 // ============================================================
@@ -33,6 +35,10 @@ const STATUS_ORDER: TransactionStatus[] = ['recorded', 'scheduled', 'in_flight',
 function sortValue(row: Transaction, field: GridField): number | string | null {
   if (field === 'status') return STATUS_ORDER.indexOf(row.status)
   const value = row[field]
+  // Running balances are sums of floats, so two that read the same can differ far past the cents
+  if (field === 'debit' || field === 'credit' || field === 'balance') {
+    return value == null ? null : Math.round(Number(value) * 100)
+  }
   return value === undefined || value === '' ? null : value
 }
 
@@ -50,16 +56,25 @@ export function sortRows(rows: readonly Transaction[], { field, direction }: Col
   })
 }
 
-/** The ids of the rows on screen, top to bottom */
+/**
+ * The ids of the rows on screen, top to bottom.
+ * `held`: see displayOrder. `keptOrder`: the order a sorted register keeps while it has the focus.
+ */
 export function visibleRowIds(
   rows: readonly Transaction[],
   blankIds: readonly string[],
   sort: ColumnSort | null,
   isStarted: (blankId: string) => boolean,
   held: { id: string; index: number } | null,
+  keptOrder: readonly string[] | null,
 ): string[] {
-  const shown = sort ? sortRows(rows, sort) : rows
-  return displayOrder(shown.map((r) => r.id), sort ? blankIds.filter(isStarted) : blankIds, held)
+  const entryIds = rows.map((r) => r.id)
+  if (!sort) return displayOrder(entryIds, blankIds, held)
+  const sorted = [...sortRows(rows, sort).map((r) => r.id), ...blankIds.filter(isStarted)]
+  if (!keptOrder) return sorted
+  const existing = new Set([...entryIds, ...blankIds])
+  const kept = new Set(keptOrder.filter((id) => existing.has(id)))
+  return [...kept, ...sorted.filter((id) => !kept.has(id))]
 }
 
 const NUMBERS = ['lowest first', 'highest first'] as const
@@ -83,5 +98,5 @@ export function sortNotice({ field, direction }: ColumnSort, isLocked: boolean):
   const how = ORDER_WORDS[field][direction === 'ascending' ? 0 : 1]
   const view = `Sorted by ${COLUMN_LABEL[field]}, ${how}. This is only a view: your row order and balances stay the same.`
   if (isLocked) return view
-  return `${view} Blank rows are hidden, and rows can't be cut, copied or pasted, because a row's place here isn't its place in the register.`
+  return `${view} Blank rows are hidden. Rows can't be cut, copied or pasted, because their places here aren't their places in the register.`
 }

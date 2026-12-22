@@ -110,30 +110,33 @@ export function TransactionTable({
   // data-register-scroll: StatusCell measures this container to place the status menu (#59)
   return (
     <>
-    {/* Always there, so a screen reader announces the sort when the text changes */}
-    <div aria-live="polite" className="text-xs">
+    {/* One height, with room for two lines, so the headers don't move under the pointer between
+        the clicks of a sort */}
+    <div
+      className={`min-h-10 px-4 py-1 flex items-center gap-3 text-xs border-b ${
+        sort ? 'text-blue-900 bg-blue-50 border-blue-200' : 'text-slate-600 bg-slate-50 border-slate-200'
+      }`}
+    >
+      {/* Always there, so a screen reader announces the sort when its text changes */}
+      <p aria-live="polite" className={sort ? '' : 'sr-only'}>{sort && sortNotice(sort, isLocked)}</p>
       {sort ? (
-        <div className="px-4 py-1 flex items-center gap-3 text-blue-900 bg-blue-50 border-b border-blue-200">
-          <p>{sortNotice(sort, isLocked)}</p>
-          <button
-            type="button"
-            onClick={() => clearSort(sort.field)}
-            className="shrink-0 px-3 py-1 bg-white border border-blue-300 rounded-sm hover:bg-blue-100"
-          >
-            Clear sort
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => clearSort(sort.field)}
+          className="shrink-0 px-3 py-0.5 bg-white border border-blue-300 rounded-sm hover:bg-blue-100"
+        >
+          Clear sort
+        </button>
       ) : (
-        // How to move a row (#128). A locked month offers no cut or paste.
-        !isLocked && (
-          <p className="px-4 py-1 text-slate-600 bg-slate-50 border-b border-slate-200">
-            To move a row within its date, click its number, press Ctrl+X, then press Ctrl+V on the
-            row it should go above. Ctrl+C copies it instead. You can also right-click a row.
-          </p>
-        )
+        <p>
+          {/* A locked month offers no cut or paste (#128) */}
+          {isLocked
+            ? 'To sort the register, click a column header.'
+            : 'To move a row within its date, click its number, press Ctrl+X, then press Ctrl+V on the row it should go above. Ctrl+C copies it instead. You can also right-click a row. To sort the register, click a column header.'}
+        </p>
       )}
     </div>
-    <div ref={scrollRef} className="overflow-auto flex-1" data-register-scroll>
+    <div ref={scrollRef} className="overflow-auto flex-1 [scrollbar-gutter:stable]" data-register-scroll>
       <table
         role="grid"
         aria-label="Check register"

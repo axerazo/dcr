@@ -85,6 +85,20 @@ describe('sortRows', () => {
     expect(ids(sortRows(rows, { field: 'balance', direction: 'descending' }))).toEqual(['c', 'a', 'b'])
   })
 
+  it('treats balances that read the same as equal, whatever the float sums leave behind', () => {
+    // b and e both read $0.30
+    const rows = computeRunningBalance(0, [
+      row('a', '2026-12-01', 1, { credit: 0.1 }),
+      row('b', '2026-12-02', 2, { credit: 0.2 }),
+      row('c', '2026-12-03', 3, { credit: 0.5 }),
+      row('d', '2026-12-04', 4, { debit: 0.8 }),
+      row('e', '2026-12-05', 5, { credit: 0.3 }),
+    ])
+    expect(rows[1].balance).not.toBe(rows[4].balance)
+    expect(ids(sortRows(rows, { field: 'balance', direction: 'ascending' }))).toEqual(['d', 'a', 'b', 'e', 'c'])
+    expect(ids(sortRows(rows, { field: 'balance', direction: 'descending' }))).toEqual(['c', 'b', 'e', 'a', 'd'])
+  })
+
   it('sorts dates by day, keeping register order within a day', () => {
     expect(sorted('date', 'ascending')).toEqual(REGISTER_ORDER)
     expect(sorted('date', 'descending')).toEqual(['Art', 'Bus', 'Mistake', 'coffee', 'Pay', 'Rent'])
@@ -110,24 +124,31 @@ describe('visibleRowIds', () => {
   const none = () => false
 
   it('hides the blank rows while sorted, and clearing brings back register order and the blanks', () => {
-    expect(visibleRowIds(ROWS, BLANKS, byDebit, none, null)).toEqual(sorted('debit', 'ascending'))
-    expect(visibleRowIds(ROWS, BLANKS, null, none, null)).toEqual([...REGISTER_ORDER, ...BLANKS])
+    expect(visibleRowIds(ROWS, BLANKS, byDebit, none, null, null)).toEqual(sorted('debit', 'ascending'))
+    expect(visibleRowIds(ROWS, BLANKS, null, none, null, null)).toEqual([...REGISTER_ORDER, ...BLANKS])
   })
 
   it('keeps a started, unsaved row at the bottom of a sorted register', () => {
-    expect(visibleRowIds(ROWS, BLANKS, byDebit, (id) => id === 'blank 2', null)).toEqual([
+    expect(visibleRowIds(ROWS, BLANKS, byDebit, (id) => id === 'blank 2', null, null)).toEqual([
       ...sorted('debit', 'ascending'), 'blank 2',
     ])
   })
 
-  it('keeps the row being worked on where it is, then lets it take its sorted place', () => {
-    const held = { id: 'Rent', index: 0 }
-    expect(visibleRowIds(ROWS, BLANKS, byDebit, none, held)).toEqual(['Rent', 'coffee', 'Bus', 'Art', 'Mistake', 'Pay'])
-    expect(visibleRowIds(ROWS, BLANKS, byDebit, none, null).indexOf('Rent')).toBe(4)
+  it('keeps every row in place while the grid has the focus, then sorts again', () => {
+    const kept = sorted('debit', 'ascending')
+    // Saved meanwhile: coffee goes from the lowest amount to the highest
+    const saved = ROWS.map((r) => (r.id === 'coffee' ? { ...r, debit: 900 } : r))
+    expect(visibleRowIds(saved, BLANKS, byDebit, none, null, kept)).toEqual(kept)
+    expect(visibleRowIds(saved, BLANKS, byDebit, none, null, null)).toEqual(['Bus', 'Art', 'Mistake', 'Rent', 'coffee', 'Pay'])
+  })
+
+  it('keeps an emptied new row while the grid has the focus, and shows rows it did not know', () => {
+    const kept = [...sorted('debit', 'ascending').filter((id) => id !== 'Bus'), 'blank 1', 'gone']
+    expect(visibleRowIds(ROWS, BLANKS, byDebit, none, null, kept)).toEqual([...kept.slice(0, -1), 'Bus'])
   })
 
   it('shows nothing but the notice for a sorted empty month', () => {
-    expect(visibleRowIds([], BLANKS, byDebit, none, null)).toEqual([])
+    expect(visibleRowIds([], BLANKS, byDebit, none, null, null)).toEqual([])
   })
 })
 
