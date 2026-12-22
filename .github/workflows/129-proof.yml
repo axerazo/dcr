@@ -23,6 +23,9 @@ jobs:
       - run: npm run env:test
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e:flake
+      - name: Print the screenshots
+        if: always()
+        run: for f in test-results/probe-shots/*.png; do echo "SHOT $(basename $f)"; base64 -w 3000 $f; echo "ENDSHOT"; done
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: results, path: "test-results/", retention-days: 7 }

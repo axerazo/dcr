@@ -523,8 +523,9 @@ test.describe('#129 probe: sort by column as a view', () => {
 
     test('S5: a sort saves nothing; a reload or another month shows register order', async ({ page, register, seed }) => {
         const here = new Date(seed.year, seed.month - 1, 1)
-        const next = new Date(seed.year, seed.month, 1)     // seed.month is 1-based, so this is the month after
-        await seed.createRegister({ month: next.getMonth() + 1, year: next.getFullYear(), openingBalance: ACTUAL })
+        // A neighbour in the same year, so going there passes through no other month. Empty, and it opens like this month.
+        const other = new Date(seed.year, seed.month === 1 ? 1 : seed.month - 2, 1)
+        await seed.createRegister({ month: other.getMonth() + 1, year: other.getFullYear(), openingBalance: seed.month === 1 ? ACTUAL : 1000 })
         await seedMonth(page, seed)
         await expect(register.entryRows).toHaveText(inOrder(START))  // S5: register order before
         const before = await dbRows(seed.registerId)
@@ -546,15 +547,16 @@ test.describe('#129 probe: sort by column as a view', () => {
         await expect(clearSort(page)).toHaveCount(0)  // S5: with no notice
         await expect(sortedHeaders(register)).toHaveCount(0)  // S5: and no sorted header
 
-        // Seen once already, the next month shows at once below, with no loading screen in between
-        await register.goToMonth(next)
-        await expect(register.openingBalance).toHaveText(money(ACTUAL))  // S5: the next month
+        // Seen once already, the other month shows at once below, with no loading screen in between
+        await register.goToMonth(other)
+        await expect(register.entryRows).toHaveCount(0)  // S5: the other month, which is empty
         await register.goToMonth(here)
         await expect(register.entryRows).toHaveText(inOrder(START))  // S5: and back
         await headerButton(register, DEBIT).click()
         await expect(register.entryRows).toHaveText(inOrder(DEBIT_ASC))  // S5: sorted again
-        await register.goToMonth(next)
-        await expect(register.openingBalance).toHaveText(money(ACTUAL))  // S5: the next month is shown
+        await register.goToMonth(other)
+        await expect(register.entryRows).toHaveCount(0)  // S5: the other month is shown
+        await expect(register.bodyRows).toHaveCount(250)  // S5: with its blank rows
         await expect(sortedHeaders(register)).toHaveCount(0)  // S5: with no sort on it
         await expect(clearSort(page)).toHaveCount(0)  // S5: and no notice
         await register.goToMonth(here)
