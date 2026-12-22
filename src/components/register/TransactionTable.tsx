@@ -21,6 +21,7 @@ export function TransactionTable({
   isLocked,
   onSave,
   onVoid,
+  onReorder,
   onCreate,
   onSavingChange,
   onOpeningBalanceChange,
@@ -76,6 +77,7 @@ export function TransactionTable({
       >
         <thead className="sticky top-0 z-20">
           <tr className="bg-slate-700 text-xs font-semibold text-slate-200 uppercase tracking-wider">
+            <th className="px-2 py-3 text-center w-12" aria-label="Row number">#</th>
             <th className="px-3 py-3 text-center w-24 whitespace-nowrap">Check #</th>
             <th className="px-3 py-3 text-left w-32 whitespace-nowrap">Date</th>
             <th className="px-3 py-3 text-left whitespace-nowrap">Description</th>
@@ -89,7 +91,7 @@ export function TransactionTable({
           </tr>
           {/* Opening balance row — sticky directly below column headers */}
           <tr className="group/ob bg-slate-200 border-b border-slate-300 text-xs text-slate-600 font-medium">
-            <td colSpan={6} className="px-3 py-1.5">
+            <td colSpan={7} className="px-3 py-1.5">
               <span className="italic">Opening Balance</span>
               {/* Pencil icon — only visible on row hover, only when unlocked and not already editing */}
               {!isLocked && !editingOpeningBalance && (
@@ -150,6 +152,7 @@ export function TransactionTable({
           isLocked={isLocked}
           onSave={onSave}
           onVoid={onVoid}
+          onReorder={onReorder}
           onSavingChange={onSavingChange}
           onCreate={(entry) => onCreate({ register_id: register.id, ...entry })}
         />
