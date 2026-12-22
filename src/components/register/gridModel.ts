@@ -129,6 +129,18 @@ export function startingDate(register: { month: number; year: number }, today: s
   return today.startsWith(prefix) ? today : ''
 }
 
+/**
+ * A started row with nothing left in it but its starting date is a blank row again. Unless that
+ * date is what was just entered (`entered`): today typed into the Date cell counts, though it is
+ * also the date a row starts with.
+ */
+export function isBlankAgain(v: RowValues, startDate: string, entered: Partial<RowValues> = {}): boolean {
+  if (entered.date) return false
+  return (Object.keys(BLANK_VALUES) as (keyof RowValues)[]).every(
+    (f) => v[f] === BLANK_VALUES[f] || (f === 'date' && v.date === startDate),
+  )
+}
+
 // ---- Tab order ----------------------------------------------
 
 /**
