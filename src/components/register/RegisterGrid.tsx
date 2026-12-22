@@ -21,7 +21,6 @@ import { computeRunningBalance } from '@/lib/balance'
 import type { DbRegister, DbTransaction, TransactionStatus } from '@/types'
 import type { FinishKey, TypedValue } from './CellEditor'
 import {
-  BLANK_VALUES,
   COLUMN_ORDER,
   DEBIT_CREDIT_MESSAGE,
   DEFAULT_DISPLAY_ROWS,
@@ -30,6 +29,7 @@ import {
   displayOrder,
   editText,
   growDisplayRows,
+  isBlankAgain,
   parseCell,
   startingDate,
   tabField,
@@ -74,13 +74,6 @@ interface Cell {
 
 const NOTICE_MS = 4000
 const newIds = (count: number) => Array.from({ length: count }, () => crypto.randomUUID())
-
-/** A started row with nothing left in it but its starting date is a blank row again */
-function isEmptied(v: RowValues, startDate: string): boolean {
-  return (Object.keys(BLANK_VALUES) as (keyof RowValues)[]).every(
-    (f) => v[f] === BLANK_VALUES[f] || (f === 'date' && v.date === startDate),
-  )
-}
 
 export function RegisterGrid({ register, transactions, isLocked, onCreate, onSave, onVoid, onReorder, onSavingChange }: RegisterGridProps) {
   const bodyRef = useRef<HTMLTableSectionElement>(null)
@@ -137,6 +130,10 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
   const justPasted = useRef(false)
   const [menu, setMenu] = useState<{ rowId: string; x: number; y: number } | null>(null)
   const typed = useRef<TypedValue | null>(null) // null: no editor open
+  // The Date cell's text was changed since it opened, even if back to what it was
+  const dateTouched = useRef(false)
+  // New rows whose Date was typed: today's date is then the user's, not just the starting one
+  const typedDates = useRef(new Set<string>())
   const focusWanted = useRef(false)
   const focusInGrid = useRef(false) // read in the same event that changes it
   const [gridHasFocus, setGridHasFocus] = useState(false) // the same, for drawing
@@ -196,7 +193,13 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
     }
   }, [])
 
+  function isBlank(rowId: string, values: RowValues): boolean {
+    return isBlankAgain(values, startingDate(register, todayIso()), typedDates.current.has(rowId))
+  }
+
   function leaveRow(rowId: string) {
+    // Only looked at: opening a blank row's Date and moving on doesn't start an entry
+    if (!entries.has(rowId) && isBlank(rowId, saver.valuesOf(rowId))) saver.discard(rowId)
     saver.leave(rowId)
     releaseHeld()
   }
@@ -300,6 +303,7 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
     let initial = keepsValue || text === undefined ? editText(cell.field, values) : text
     if (cell.field === 'date' && initial === '' && !clear) initial = startingDate(register, todayIso())
     typed.current = { text: initial, incomplete: false }
+    dateTouched.current = false
     setRowSelected(false)
     setEditing(initial)
   }
@@ -331,11 +335,13 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
     const entry = entries.get(rowId)
     const startDate = startingDate(register, todayIso())
 
-    if (!entry && isEmptied(after, startDate)) {
+    if (changes.date === '') typedDates.current.delete(rowId)
+    else if (changes.date && dateTouched.current) typedDates.current.add(rowId)
+    if ((Object.keys(changes) as (keyof RowValues)[]).every((f) => after[f] === before[f])) return
+    if (!entry && !changes.date && isBlank(rowId, after)) {
       saver.discard(rowId)
       return
     }
-    if ((Object.keys(changes) as (keyof RowValues)[]).every((f) => after[f] === before[f])) return
 
     if (!entry || 'date' in changes) setHeld({ id: rowId, index: rowIds.indexOf(rowId) })
     if (!entry && after.date === '' && !('date' in changes)) changes = { ...changes, date: startDate }
@@ -525,7 +531,14 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
   // redraws only when its own data changes
   const latest = useRef<RowActions>(null!)
   useLayoutEffect(() => {
-    latest.current = { type: (value) => { typed.current = value }, finish, changeStatus }
+    latest.current = {
+      type: (value) => {
+        if (value.text !== typed.current?.text) dateTouched.current = true
+        typed.current = value
+      },
+      finish,
+      changeStatus,
+    }
   })
   const [actions] = useState<RowActions>(() => ({
     type: (value) => latest.current.type(value),

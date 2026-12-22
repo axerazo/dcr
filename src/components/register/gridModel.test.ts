@@ -6,6 +6,7 @@ import {
   cellText,
   displayOrder,
   growDisplayRows,
+  isBlankAgain,
   isComplete,
   missingText,
   parseCell,
@@ -174,5 +175,24 @@ describe('cellText', () => {
     expect(cellText('debit', { ...BLANK_VALUES, debit: 1234.5 })).toBe('$1,234.50')
     expect(cellText('credit', BLANK_VALUES)).toBe('')
     expect(cellText('notes', BLANK_VALUES)).toBe('')
+  })
+})
+
+describe('isBlankAgain', () => {
+  const TODAY = '2026-12-21'
+
+  it("keeps a row whose Date was typed, today's date included", () => {
+    expect(isBlankAgain({ ...BLANK_VALUES, date: TODAY }, TODAY, true)).toBe(false)
+    expect(isBlankAgain({ ...BLANK_VALUES, date: '2026-12-20' }, TODAY, true)).toBe(false)
+  })
+
+  it('is blank with nothing in it, or only the date it started with', () => {
+    expect(isBlankAgain(BLANK_VALUES, TODAY, false)).toBe(true)
+    expect(isBlankAgain({ ...BLANK_VALUES, date: TODAY }, TODAY, false)).toBe(true)
+  })
+
+  it('is not blank with anything else in it', () => {
+    expect(isBlankAgain({ ...BLANK_VALUES, date: TODAY, description: 'Gas' }, TODAY, false)).toBe(false)
+    expect(isBlankAgain({ ...BLANK_VALUES, date: '2026-12-20' }, TODAY, false)).toBe(false)
   })
 })
