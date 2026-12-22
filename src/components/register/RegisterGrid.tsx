@@ -104,8 +104,8 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
   const typed = useRef<TypedValue | null>(null) // null: no editor open
   // The Date cell's text was changed since it opened, even if back to what it was
   const dateTouched = useRef(false)
-  // A row whose only value is the date it started with, accepted but never typed
-  const startDateOnly = useRef<string | null>(null)
+  // New rows whose Date was typed: today's date is then the user's, not just the starting one
+  const typedDates = useRef(new Set<string>())
   const focusWanted = useRef(false)
   const focusInGrid = useRef(false) // read in the same event that changes it
   const [gridHasFocus, setGridHasFocus] = useState(false) // the same, for drawing
@@ -164,12 +164,13 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
     }
   }, [])
 
+  function isBlank(rowId: string, values: RowValues): boolean {
+    return isBlankAgain(values, startingDate(register, todayIso()), typedDates.current.has(rowId))
+  }
+
   function leaveRow(rowId: string) {
     // Only looked at: opening a blank row's Date and moving on doesn't start an entry
-    if (startDateOnly.current === rowId && isBlankAgain(saver.valuesOf(rowId), startingDate(register, todayIso()))) {
-      saver.discard(rowId)
-    }
-    startDateOnly.current = null
+    if (!entries.has(rowId) && isBlank(rowId, saver.valuesOf(rowId))) saver.discard(rowId)
     saver.leave(rowId)
     releaseHeld()
   }
@@ -237,9 +238,10 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
     const entry = entries.get(rowId)
     const startDate = startingDate(register, todayIso())
 
-    if ('date' in changes) startDateOnly.current = dateTouched.current ? null : rowId
+    if (changes.date === '') typedDates.current.delete(rowId)
+    else if (changes.date && dateTouched.current) typedDates.current.add(rowId)
     if ((Object.keys(changes) as (keyof RowValues)[]).every((f) => after[f] === before[f])) return
-    if (!entry && isBlankAgain(after, startDate, changes)) {
+    if (!entry && !changes.date && isBlank(rowId, after)) {
       saver.discard(rowId)
       return
     }
