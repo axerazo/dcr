@@ -140,6 +140,10 @@
   - Again in #129: its checker found a serious bug this way (typing could land in a stored entry after emptying a new row while sorted). Unhooking the header clicks, or the block on cut and paste, still passes every unit test.
   - Decide: add `jsdom` and Testing Library (both MIT, dev only) and commit those tests, or leave it to E2E.
 
+- **Closing a prompt can leave row 1 out of view** (UI-only, plan)
+  - Found by the #146 checker (2026-12-22), read from the code, not seen on screen; `main` did the same before #146. A cleared month can open with the close prompt showing and its latest entry not fitting under it, so it opens scrolled. After "Not Yet" the whole month would fit, but the view stays where it was, with the first rows hidden.
+  - SPEC §11: the view isn't placed again once the user has clicked. Decide whether dismissing a prompt should be an exception.
+
 ## **Decisions**
 
 - **Rows stay in date order; cut and paste works within a day** (decided by Alex, 2026-12-20)

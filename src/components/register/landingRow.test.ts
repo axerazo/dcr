@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { findLandingTransactionId, openingScrollTop, todayIso } from './landingRow'
+import { findLandingTransactionId, openingScrollTop, shouldPlaceRegister, todayIso } from './landingRow'
 
 const TODAY = '2026-11-15'
 
@@ -80,7 +80,7 @@ describe('openingScrollTop (#146, SPEC §11)', () => {
   })
 
   it('opens at the top when the landing row is past the middle but fits', () => {
-    expect(at(320)).toBe(0) // row 7: opened 30px down before #146
+    expect(at(320)).toBe(0) // row 7: opened 50px down before #146
   })
 
   it('opens at the top when the landing row ends exactly at the bottom edge', () => {
@@ -97,6 +97,35 @@ describe('openingScrollTop (#146, SPEC §11)', () => {
     expect(top).toBe(1770)
     // As much space above the row (up to the header) as below it
     expect(rowTop - top - 80).toBe(500 - (rowTop - top + 40))
+  })
+})
+
+describe('shouldPlaceRegister (#61, #146, SPEC §11)', () => {
+  const landed = { registerId: 'dec', scrollTop: 0, visibleHeight: 500 }
+
+  it('places a register the first time any is shown', () => {
+    expect(shouldPlaceRegister(null, landed, false)).toBe(true)
+  })
+
+  it('places another month, whatever was done in the one before', () => {
+    expect(shouldPlaceRegister(landed, { ...landed, registerId: 'nov' }, true)).toBe(true)
+  })
+
+  it('leaves the view alone when only the data changed', () => {
+    expect(shouldPlaceRegister(landed, landed, false)).toBe(false)
+  })
+
+  it('places again when a notice changed the height before the user did anything', () => {
+    expect(shouldPlaceRegister(landed, { ...landed, visibleHeight: 440 }, false)).toBe(true)
+    expect(shouldPlaceRegister(landed, { ...landed, visibleHeight: 560 }, false)).toBe(true)
+  })
+
+  it('leaves the view alone once the user has clicked or typed', () => {
+    expect(shouldPlaceRegister(landed, { ...landed, visibleHeight: 440 }, true)).toBe(false)
+  })
+
+  it('leaves the view alone once the user has scrolled', () => {
+    expect(shouldPlaceRegister(landed, { ...landed, scrollTop: 60, visibleHeight: 440 }, false)).toBe(false)
   })
 })
 

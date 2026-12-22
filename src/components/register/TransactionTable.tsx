@@ -7,7 +7,7 @@
 import { useState, useRef, useEffect, useLayoutEffect } from 'react'
 import { formatCurrency } from '@/lib/balance'
 import { RegisterGrid, type RegisterGridProps } from './RegisterGrid'
-import { findLandingTransactionId, openingScrollTop, todayIso } from './landingRow'
+import { findLandingTransactionId, openingScrollTop, shouldPlaceRegister, todayIso, type Landing } from './landingRow'
 import { COLUMN_ORDER, type GridField } from './gridModel'
 import type { NewEntry } from './rowSaver'
 import { nextSort, sortNotice, type ColumnSort } from './sortView'
@@ -46,7 +46,7 @@ export function TransactionTable({
   const [openingBalanceDraft, setOpeningBalanceDraft] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
   // Where the register shown now was opened, and whether the user has done anything since
-  const landedRef = useRef<{ registerId: string; scrollTop: number; visibleHeight: number } | null>(null)
+  const landedRef = useRef<Landing | null>(null)
   const usedSinceLandingRef = useRef(false)
 
   // ---- Sort view (#129): held here only, so a reload or another month shows register order ----
@@ -71,28 +71,24 @@ export function TransactionTable({
 
   useEffect(() => {
     const markUsed = () => { usedSinceLandingRef.current = true }
-    window.addEventListener('pointerdown', markUsed, true)
-    window.addEventListener('keydown', markUsed, true)
-    return () => {
-      window.removeEventListener('pointerdown', markUsed, true)
-      window.removeEventListener('keydown', markUsed, true)
-    }
+    // 'click' too: assistive technology can press a button without a pointer or a key
+    const events = ['pointerdown', 'keydown', 'click']
+    events.forEach((type) => window.addEventListener(type, markUsed, true))
+    return () => events.forEach((type) => window.removeEventListener(type, markUsed, true))
   }, [])
 
-  // #61, #146: when a register is first shown, open it with its most recent entry dated on or
-  // before today in view (SPEC §11). Once per register, so saves, edits and status changes never
-  // move the view. One exception: a notice above the register can load a moment later and take
-  // some of its height, hiding an entry that just fitted. So until the user clicks, types or
-  // scrolls, a change of height places the register again. RegisterView draws the notices and
-  // redraws this component with them, so this runs on every render, before paint (no jump).
+  // Opens a register with its most recent entry dated on or before today in view (#61, #146,
+  // SPEC §11). shouldPlaceRegister says when. Runs on every render, because RegisterView draws
+  // the notices above the register and redraws this component with them. Before paint: no jump.
   useLayoutEffect(() => {
     const container = scrollRef.current
     if (!container) return
-    const landed = landedRef.current
-    if (landed?.registerId === register.id) {
-      if (usedSinceLandingRef.current) return
-      if (container.scrollTop !== landed.scrollTop || container.clientHeight === landed.visibleHeight) return
-    }
+    const position = (): Landing => ({
+      registerId: register.id,
+      scrollTop: container.scrollTop,
+      visibleHeight: container.clientHeight,
+    })
+    if (!shouldPlaceRegister(landedRef.current, position(), usedSinceLandingRef.current)) return
     // Insurance only: RegisterView shows its loading screen while a month's transactions
     // load, so the table never sees another register's rows today. Vacuous for [].
     if (transactions.some((t) => t.register_id !== register.id)) return
@@ -113,11 +109,7 @@ export function TransactionTable({
         })
       : 0
     usedSinceLandingRef.current = false
-    landedRef.current = {
-      registerId: register.id,
-      scrollTop: container.scrollTop, // as clamped
-      visibleHeight: container.clientHeight,
-    }
+    landedRef.current = position()
   })
 
   function handleOpeningBalanceSave() {
