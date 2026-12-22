@@ -1,0 +1,217 @@
+# Throwaway: proof for #148. Lives only on agent/148-proof; never merged.
+name: 148 proof
+on:
+  push:
+    branches: [agent/148-proof]
+permissions:
+  contents: read
+env:
+  E2E_TARGET: preview
+  FORCE_COLOR: 0
+jobs:
+  flake:
+    name: Every spec 3x, no retries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e:flake
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: results, path: "test-results/", retention-days: 7 }
+
+  mutant:
+    name: "Mutant: ${{ matrix.name }}"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "part of a typo is read as the amount, and past 2 decimals it is rounded (the reported bug)"
+            file: src/lib/balance.ts
+            find: "  if (!AMOUNT.test(text)) return null\n  return Number(text.replace(/[$,\\s]/g, '')) || 0 //"
+            replace: "  const n = parseFloat(text.replace(/[$,\\s]/g, ''))\n  if (isNaN(n)) return null\n  return Math.round(n * 100) / 100 //"
+            grep: "P1:|P2:|P3:|P4:|P5:|P10:|P11:|P12:|P13:|P14:|P15:|P16:|P21:"
+            expect: "P(1|2|3|4|5|10|11|12|13|14|15|16|21):"
+          - name: "text after the amount is ignored"
+            file: src/lib/balance.ts
+            find: "|\\.\\d{1,2})$/"
+            replace: "|\\.\\d{1,2})/"
+            grep: "P1:|P2:|P3:|P5:"
+            expect: "P(1|2|3|5):"
+          - name: "a comma may stand anywhere"
+            file: src/lib/balance.ts
+            find: "(?:\\d+|[1-9]\\d{0,2}(?:,\\d{3})+)"
+            replace: "[\\d,]+"
+            grep: "P1:|P2:|P4:|P15:|P21:"
+            expect: "P(1|2|4|15|21):"
+          - name: "a comma in the first group may follow a 0 or 4 digits"
+            file: src/lib/balance.ts
+            find: "[1-9]\\d{0,2}(?:,\\d{3})+"
+            replace: "\\d*(?:,\\d{3})+"
+            grep: "P4:"
+            expect: "P(4):"
+          - name: "any number of decimals is accepted"
+            file: src/lib/balance.ts
+            find: "(?:\\.\\d{0,2})?"
+            replace: "(?:\\.\\d*)?"
+            grep: "P3:|P10:|P12:|P13:|P15:|P21:"
+            expect: "P(3|10|12|13|15|21):"
+          - name: "a third decimal is cut off, silently"
+            file: src/lib/balance.ts
+            find: "  const text = raw.trim()\n"
+            replace: "  const text = raw.trim().replace(/(\\.\\d\\d)\\d+$/, '$1')\n"
+            grep: "P3:|P10:"
+            expect: "P(3|10):"
+          - name: "amounts with thousands commas are refused"
+            file: src/lib/balance.ts
+            find: "(?:\\d+|[1-9]\\d{0,2}(?:,\\d{3})+)"
+            replace: "(?:\\d+)"
+            grep: "P4:|P6:|P7:|P17:"
+            expect: "P(4|6|7|17):"
+          - name: "amounts with a $ are refused"
+            file: src/lib/balance.ts
+            find: "/^-?\\$?\\s*"
+            replace: "/^-?\\s*"
+            grep: "P6:|P7:|P17:"
+            expect: "P(6|7|17):"
+          - name: "amounts that start with a dot are refused"
+            file: src/lib/balance.ts
+            find: "|\\.\\d{1,2})$/"
+            replace: ")$/"
+            grep: "P6:|P7:"
+            expect: "P(6|7):"
+          - name: "spaces around an opening balance are refused"
+            file: src/lib/balance.ts
+            find: "raw.trim()"
+            replace: "raw"
+            grep: "P17:"
+            expect: "P(17):"
+          - name: "0 is accepted as a Debit or Credit"
+            file: src/lib/balance.ts
+            find: "amount > 0 ?"
+            replace: "amount >= 0 ?"
+            grep: "P8:"
+            expect: "P(8):"
+          - name: "a negative Debit or Credit is accepted"
+            file: src/lib/balance.ts
+            find: "amount !== null && amount > 0 ?"
+            replace: "amount !== null && amount !== 0 ?"
+            grep: "P8:"
+            expect: "P(8):"
+          - name: "a refused Debit or Credit gets no message"
+            file: src/components/register/gridModel.ts
+            find: "if (n === null) return refuse(AMOUNT_MESSAGE)"
+            replace: "if (n === null) return { ok: true, changes: {} }"
+            grep: "P1:|P2:|P14:"
+            expect: "P(1|2|14):"
+          - name: "an emptied Debit or Credit is refused"
+            file: src/components/register/gridModel.ts
+            find: "      if (text === '') return { ok: true, changes: { [field]: null } }\n      const n"
+            replace: "      const n"
+            grep: "P9:"
+            expect: "P(9):"
+          - name: "the pencil still reads part of a typo"
+            file: src/components/register/TransactionTable.tsx
+            find: "parseAmount(openingBalanceDraft)"
+            replace: "(parseFloat(openingBalanceDraft.replace(/[$,]/g, '')) as number | null)"
+            grep: "P15:|P16:"
+            expect: "P(15|16):"
+          - name: "the pencil refuses 0"
+            file: src/components/register/TransactionTable.tsx
+            find: "    if (amount === null) {"
+            replace: "    if (!amount) {"
+            grep: "P18:"
+            expect: "P(18):"
+          - name: "the pencil refuses negatives"
+            file: src/components/register/TransactionTable.tsx
+            find: "parseAmount(openingBalanceDraft)"
+            replace: "(openingBalanceDraft.includes('-') ? null : parseAmount(openingBalanceDraft))"
+            grep: "P19:"
+            expect: "P(19):"
+          - name: "the pencil refuses without a message"
+            file: src/components/register/TransactionTable.tsx
+            find: "setOpeningBalanceRefused(amount === null)"
+            replace: "setOpeningBalanceRefused(false)"
+            grep: "P15:|P16:|P20:"
+            expect: "P(15|16|20):"
+          - name: "the pencil closes on a refusal"
+            file: src/components/register/TransactionTable.tsx
+            find: "      return\n    }\n    onOpeningBalanceChange"
+            replace: "      setEditingOpeningBalance(false)\n      return\n    }\n    onOpeningBalanceChange"
+            grep: "P15:|P16:"
+            expect: "P(15|16):"
+          - name: "an old message shows when the pencil is opened again"
+            file: src/components/register/TransactionTable.tsx
+            find: "                    setOpeningBalanceRefused(false)\n"
+            replace: ""
+            grep: "P20:"
+            expect: "P(20):"
+          - name: "the Initialize form still reads part of a typo"
+            file: src/components/register/RegisterView.tsx
+            find: "parseAmount(value)"
+            replace: "(parseFloat(value.replace(/[$,]/g, '')) as number | null)"
+            grep: "P21:"
+            expect: "P(21):"
+          - name: "the Initialize form refuses 0"
+            file: src/components/register/RegisterView.tsx
+            find: "if (amount !== null) onInit(amount)"
+            replace: "if (amount) onInit(amount)"
+            grep: "P23:"
+            expect: "P(23):"
+          - name: "the Initialize form refuses negatives"
+            file: src/components/register/RegisterView.tsx
+            find: "if (amount !== null) onInit(amount)"
+            replace: "if (amount !== null && amount >= 0) onInit(amount)"
+            grep: "P24:"
+            expect: "P(24):"
+          - name: "the Initialize form refuses without a message"
+            file: src/components/register/RegisterView.tsx
+            find: "setRefused(amount === null)"
+            replace: "setRefused(false)"
+            grep: "P21:"
+            expect: "P(21):"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Plant the bug
+        env:
+          FIND: ${{ matrix.find }}
+          REPLACE: ${{ matrix.replace }}
+          FILE: ${{ matrix.file }}
+        run: |
+          node -e '
+            const fs = require("fs"), { FILE, FIND, REPLACE } = process.env
+            const un = (s) => s
+            const src = fs.readFileSync(FILE, "utf8")
+            if (src.split(un(FIND)).length !== 2) throw new Error("planted bug must match exactly once")
+            fs.writeFileSync(FILE, src.replace(un(FIND), () => un(REPLACE)))'
+          git diff
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - name: The specs must catch it, on the right line
+        env:
+          EXPECT: ${{ matrix.expect }}
+          GREP: ${{ matrix.grep }}
+        run: |
+          set +e
+          npx playwright test --grep "$GREP" --retries=0 --workers=1 --reporter=list > out.txt 2>&1
+          code=$?
+          cat out.txt
+          [ $code -ne 0 ] || { echo "SURVIVED: no spec failed"; exit 1; }
+          echo "---- failing lines"
+          grep -E '^ *> +[0-9]+ \|' out.txt
+          grep -E '^ *> +[0-9]+ \|' out.txt | grep -qvE "$EXPECT" && { echo "WRONG LINE"; exit 1; }
+          grep -E '^ *> +[0-9]+ \|' out.txt | grep -qE "$EXPECT" && echo "KILLED on the expected line"
