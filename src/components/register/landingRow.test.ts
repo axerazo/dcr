@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { findLandingTransactionId, todayIso } from './landingRow'
+import { findLandingTransactionId, openingScrollTop, todayIso } from './landingRow'
 
 const TODAY = '2026-11-15'
 
@@ -68,6 +68,35 @@ describe('findLandingTransactionId (#61)', () => {
       { id: 'futureDateSchedPast', date: '2026-11-25', scheduled_date: '2026-11-03' },
     ]
     expect(findLandingTransactionId(rows, TODAY)).toBe('past')
+  })
+})
+
+describe('openingScrollTop (#146, SPEC §11)', () => {
+  // A 500px-high register with an 80px sticky header and 40px rows: row n starts at 80 + 40(n - 1)
+  const at = (rowTop: number) => openingScrollTop({ rowTop, rowHeight: 40, headerHeight: 80, visibleHeight: 500 })
+
+  it('opens at the top when the landing row is row 1', () => {
+    expect(at(80)).toBe(0)
+  })
+
+  it('opens at the top when the landing row is past the middle but fits', () => {
+    expect(at(320)).toBe(0) // row 7: opened 30px down before #146
+  })
+
+  it('opens at the top when the landing row ends exactly at the bottom edge', () => {
+    expect(at(460)).toBe(0)
+  })
+
+  it('scrolls when the landing row is cut off by one pixel', () => {
+    expect(at(461)).toBe(191)
+  })
+
+  it('centers a landing row further down below the sticky header', () => {
+    const rowTop = 80 + 40 * 49 // row 50
+    const top = at(rowTop)
+    expect(top).toBe(1770)
+    // As much space above the row (up to the header) as below it
+    expect(rowTop - top - 80).toBe(500 - (rowTop - top + 40))
   })
 })
 

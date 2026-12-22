@@ -1,7 +1,8 @@
 // ============================================================
-// landingRow — where the register opens (#61)
-// The register opens scrolled to the most recent entry whose Date (not
-// Sched. Date) is on or before today, whatever its status.
+// landingRow — where the register opens (#61, #146; SPEC §11)
+// The register opens with the most recent entry whose Date (not Sched. Date) is on or
+// before today in view, whatever its status: at the top when that entry fits on screen
+// from there, otherwise scrolled to it.
 // ============================================================
 
 /** Today's local date as YYYY-MM-DD. Local, never UTC-shifted (CLAUDE.md Hard rule 6). */
@@ -26,4 +27,25 @@ export function findLandingTransactionId(
     if (transactions[i].date <= today) return transactions[i].id
   }
   return null
+}
+
+export interface OpeningScrollInput {
+  /** Landing row's top edge, measured from the top of the scrolled content (px). */
+  rowTop: number
+  /** Landing row's height (px). */
+  rowHeight: number
+  /** Height of the sticky header, opening balance row included (px). */
+  headerHeight: number
+  /** Visible height of the scroll container, sticky header included (px). */
+  visibleHeight: number
+}
+
+/**
+ * How far down the register opens. Stays at the top when the whole landing row shows from
+ * there, so a short month never hides row 1 (#146). Otherwise the row is centered in the
+ * area below the sticky header.
+ */
+export function openingScrollTop({ rowTop, rowHeight, headerHeight, visibleHeight }: OpeningScrollInput): number {
+  if (rowTop + rowHeight <= visibleHeight) return 0
+  return rowTop - headerHeight - (visibleHeight - headerHeight - rowHeight) / 2
 }

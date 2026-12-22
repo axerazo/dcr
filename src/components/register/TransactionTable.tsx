@@ -4,10 +4,10 @@
 // SPEC §6: columns; §11: row behavior; §9: Formula D; §16: sorting
 // ============================================================
 
-import { useState, useRef, useLayoutEffect } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect } from 'react'
 import { formatCurrency } from '@/lib/balance'
 import { RegisterGrid, type RegisterGridProps } from './RegisterGrid'
-import { findLandingTransactionId, todayIso } from './landingRow'
+import { findLandingTransactionId, openingScrollTop, todayIso } from './landingRow'
 import { COLUMN_ORDER, type GridField } from './gridModel'
 import type { NewEntry } from './rowSaver'
 import { nextSort, sortNotice, type ColumnSort } from './sortView'
@@ -45,7 +45,9 @@ export function TransactionTable({
   const [editingOpeningBalance, setEditingOpeningBalance] = useState(false)
   const [openingBalanceDraft, setOpeningBalanceDraft] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
-  const landedRegisterIdRef = useRef<string | null>(null)
+  // Where the register shown now was opened, and whether the user has done anything since
+  const landedRef = useRef<{ registerId: string; scrollTop: number; visibleHeight: number } | null>(null)
+  const usedSinceLandingRef = useRef(false)
 
   // ---- Sort view (#129): held here only, so a reload or another month shows register order ----
   const [sort, setSort] = useState<ColumnSort | null>(null)
@@ -67,34 +69,56 @@ export function TransactionTable({
     scrollRef.current?.querySelector<HTMLElement>(`th[data-sort="${field}"] button`)?.focus()
   }
 
-  // #61: when a register is first shown, open scrolled to its most recent entry dated on or
-  // before today. Once per register, so saves, edits and status changes (which change
-  // `transactions` but not the register) never move the view. Runs before paint (no jump).
+  useEffect(() => {
+    const markUsed = () => { usedSinceLandingRef.current = true }
+    window.addEventListener('pointerdown', markUsed, true)
+    window.addEventListener('keydown', markUsed, true)
+    return () => {
+      window.removeEventListener('pointerdown', markUsed, true)
+      window.removeEventListener('keydown', markUsed, true)
+    }
+  }, [])
+
+  // #61, #146: when a register is first shown, open it with its most recent entry dated on or
+  // before today in view (SPEC §11). Once per register, so saves, edits and status changes never
+  // move the view. One exception: a notice above the register can load a moment later and take
+  // some of its height, hiding an entry that just fitted. So until the user clicks, types or
+  // scrolls, a change of height places the register again. RegisterView draws the notices and
+  // redraws this component with them, so this runs on every render, before paint (no jump).
   useLayoutEffect(() => {
-    if (landedRegisterIdRef.current === register.id) return
+    const container = scrollRef.current
+    if (!container) return
+    const landed = landedRef.current
+    if (landed?.registerId === register.id) {
+      if (usedSinceLandingRef.current) return
+      if (container.scrollTop !== landed.scrollTop || container.clientHeight === landed.visibleHeight) return
+    }
     // Insurance only: RegisterView shows its loading screen while a month's transactions
     // load, so the table never sees another register's rows today. Vacuous for [].
     if (transactions.some((t) => t.register_id !== register.id)) return
-    landedRegisterIdRef.current = register.id
 
-    const container = scrollRef.current
-    if (!container) return
     const landingId = findLandingTransactionId(transactions, todayIso())
     const row = landingId
       ? container.querySelector<HTMLElement>(`tr[data-tx-id="${landingId}"]`) // ids are UUIDs
       : null
-    if (!row) {
-      container.scrollTop = 0
-      return
-    }
-    // Center the row in the visible area below the sticky header + opening-balance row.
     // Setting scrollTop on the container (not scrollIntoView) never scrolls the page itself;
     // the browser clamps the value to the scrollable range.
-    const headerHeight = container.querySelector('thead')?.getBoundingClientRect().height ?? 0
-    const rowTop = row.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop
-    const visibleBelowHeader = container.clientHeight - headerHeight
-    container.scrollTop = rowTop - headerHeight - (visibleBelowHeader - row.offsetHeight) / 2
-  }, [register.id, transactions])
+    const rowBox = row?.getBoundingClientRect()
+    container.scrollTop = rowBox
+      ? openingScrollTop({
+          rowTop: rowBox.top - container.getBoundingClientRect().top + container.scrollTop,
+          rowHeight: rowBox.height,
+          headerHeight: container.querySelector('thead')?.getBoundingClientRect().height ?? 0,
+          visibleHeight: container.clientHeight,
+        })
+      : 0
+    usedSinceLandingRef.current = false
+    landedRef.current = {
+      registerId: register.id,
+      scrollTop: container.scrollTop, // as clamped
+      visibleHeight: container.clientHeight,
+    }
+  })
 
   function handleOpeningBalanceSave() {
     const n = parseFloat(openingBalanceDraft.replace(/[$,]/g, ''))
