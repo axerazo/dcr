@@ -1,7 +1,8 @@
 # ADR 0001: The register grid is built by extending today's table
 
 - Status: **Accepted** (Alex, 2026-12-20)
-- Date: 2026-12-19, accepted 2026-12-20, amended 2026-12-20 (rows stay in date order)
+- Date: 2026-12-19, accepted 2026-12-20, amended 2026-12-20 (rows stay in date order) and
+  2026-12-21 (sort view without TanStack Table)
 - Issue: [#65](https://github.com/axerazo/dcr/issues/65)
 - Evidence: [Spike #65 write-up](../spikes/65-register-grid.md)
 
@@ -49,6 +50,10 @@ around the product) shaped the consequences below.
   the numbers are screen positions, never stored.
 - Sorting by column is in; filtering is left out of the build until Alex decides between a filter
   dialog that works like a query, or none (BACKLOG).
+- The sort view is our own code, without TanStack Table (Alex, 2026-12-21, #129). The prototype used
+  the library for sorting and filtering together; with filtering parked, sorting by one column is
+  one small function (`sortView.ts`), so the app gains no dependency. Look at the library again if
+  filtering comes back.
 - Tests are built around the product, not the other way around (Alex, 2026-12-19), so E2E
   rework is a cost to plan, not a reason to pick a grid.
 - The register lists rows by date, then by `row_order` within a date (SPEC §11), so moves inside

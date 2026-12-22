@@ -10,8 +10,9 @@
 //   Leaving a cell    saves it; a new row is stored on Enter or when focus leaves the row
 // Whole rows (#128): a click on a row number or Shift+Space selects the row; Ctrl+X, Ctrl+C and
 // Ctrl+V, or the right-click menu, cut, copy and paste it within its date.
-// The rules are in gridModel.ts and rowClipboard.ts, and the saves in rowSaver.ts; all three are
-// unit-tested.
+// Sorted (#129): the same entries in another order, without the blank rows; rows can't be moved.
+// The rules are in gridModel.ts, rowClipboard.ts and sortView.ts, and the saves in rowSaver.ts;
+// all four are unit-tested.
 // ============================================================
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -26,7 +27,6 @@ import {
   DEFAULT_DISPLAY_ROWS,
   GROW_BY,
   blankRowCount,
-  displayOrder,
   editText,
   growDisplayRows,
   isBlankAgain,
@@ -40,6 +40,7 @@ import {
 } from './gridModel'
 import { todayIso } from './landingRow'
 import {
+  commandResult,
   copiedValues,
   liveClip,
   pasteRow,
@@ -51,6 +52,7 @@ import {
 } from './rowClipboard'
 import { RowMenu } from './RowMenu'
 import { RowSaver, type SaveHandlers } from './rowSaver'
+import { visibleRowIds, type ColumnSort } from './sortView'
 import { TransactionRow, type RowActions } from './TransactionRow'
 
 export interface RegisterGridProps {
@@ -58,6 +60,8 @@ export interface RegisterGridProps {
   /** In register order: date, then row_order (useTransactions) */
   transactions: DbTransaction[]
   isLocked: boolean
+  /** Null: register order */
+  sort: ColumnSort | null
   onCreate: SaveHandlers['onCreate']
   onSave: SaveHandlers['onSave']
   onVoid: (id: string) => void
@@ -75,12 +79,12 @@ interface Cell {
 const NOTICE_MS = 4000
 const newIds = (count: number) => Array.from({ length: count }, () => crypto.randomUUID())
 
-export function RegisterGrid({ register, transactions, isLocked, onCreate, onSave, onVoid, onReorder, onSavingChange }: RegisterGridProps) {
+export function RegisterGrid({ register, transactions, isLocked, sort, onCreate, onSave, onVoid, onReorder, onSavingChange }: RegisterGridProps) {
   const bodyRef = useRef<HTMLTableSectionElement>(null)
 
   // ---- Saves ----
   const [saver] = useState(() => new RowSaver({ onCreate, onSave }))
-  useSyncExternalStore(saver.subscribe, saver.getVersion)
+  const savesVersion = useSyncExternalStore(saver.subscribe, saver.getVersion)
   useLayoutEffect(() => saver.setHandlers({ onCreate, onSave }), [saver, onCreate, onSave])
   useLayoutEffect(() => saver.setEntries(transactions), [saver, transactions])
   const [pasting, setPasting] = useState(false)
@@ -102,12 +106,12 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
     [register.opening_balance, transactions],
   )
   const rowIds = useMemo(() => {
-    const entryIds = transactions.map((t) => t.id)
     const blankIds = isLocked
       ? [] // a locked month shows its entries only (SPEC §11)
-      : blankPool.filter((id) => !entries.has(id)).slice(0, blankRowCount(displayRows, entryIds.length))
-    return displayOrder(entryIds, blankIds, held)
-  }, [transactions, entries, blankPool, displayRows, isLocked, held])
+      : blankPool.filter((id) => !entries.has(id)).slice(0, blankRowCount(displayRows, entries.size))
+    return visibleRowIds([...entries.values()], blankIds, sort, (id) => saver.editsOf(id) !== undefined, held)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- savesVersion: which rows are started
+  }, [entries, blankPool, displayRows, isLocked, sort, held, saver, savesVersion])
 
   function addRows() {
     setDisplayRows(growDisplayRows(displayRows, transactions.length))
@@ -168,6 +172,11 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
     ;(cell?.querySelector<HTMLElement>('[data-cell-focus]') ?? cell)?.focus()
   })
 
+  /** Keeps a row where it is while it is being worked on, whatever a save does to the order */
+  function holdRow(rowId: string) {
+    setHeld({ id: rowId, index: rowIds.indexOf(rowId) })
+  }
+
   // ---- Leaving a row ----
   // Rows move only once the mouse button is up, or the click that left the row would land on
   // whatever slid under the pointer.
@@ -223,14 +232,18 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
   /** False when the row has nothing to cut, copy or paste, so the browser may handle the key */
   function runCommand(command: RowCommand, cell: Cell): boolean {
     const entry = entries.get(cell.rowId) ?? null
+    const result = commandResult(command, entry, clip, { isLocked, isSorted: !!sort })
     setMessage(null)
-    if (command === 'paste') {
-      if (!clip) return justPasted.current
-      moveTo(cell)
-      void paste(clip, cell)
+    if (result === 'none') return command === 'paste' && justPasted.current
+    if (result !== 'run') {
+      setMessage({ ...cell, text: result.refused })
       return true
     }
-    if (!rowCommands(entry, false, isLocked).some((c) => c.command === command)) return false
+    if (command === 'paste') {
+      moveTo(cell)
+      void paste(clip!, cell)
+      return true
+    }
     setClip({ id: cell.rowId, mode: command })
     selectRow(cell)
     return true
@@ -270,7 +283,7 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
     const td = target.closest<HTMLElement>('[data-row-id]')
     if (!td || target.closest('input, select')) return // an open cell keeps the browser's menu
     const rowId = td.dataset.rowId!
-    if (rowCommands(entries.get(rowId) ?? null, !!clip, isLocked).length === 0) return
+    if (sort || rowCommands(entries.get(rowId) ?? null, !!clip, isLocked).length === 0) return
     e.preventDefault()
     justPasted.current = false
     setMessage(null)
@@ -343,7 +356,7 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
       return
     }
 
-    if (!entry || 'date' in changes) setHeld({ id: rowId, index: rowIds.indexOf(rowId) })
+    if (!entry || sort || 'date' in changes) holdRow(rowId)
     if (!entry && after.date === '' && !('date' in changes)) changes = { ...changes, date: startDate }
     if (
       entry && changes.scheduled_date === null && before.scheduled_date &&
@@ -523,6 +536,7 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
   }
 
   function changeStatus(id: string, status: TransactionStatus) {
+    if (sort) holdRow(id)
     if (status === 'void') onVoid(id)
     else saver.edit(id, { status })
   }
@@ -581,7 +595,7 @@ export function RegisterGrid({ register, transactions, isLocked, onCreate, onSav
           )
         })}
       </tbody>
-      {!isLocked && (
+      {!isLocked && !sort && (
         <tfoot>
           <tr>
             <td colSpan={COLUMN_ORDER.length + 1} className="px-4 py-2">
