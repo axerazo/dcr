@@ -917,7 +917,7 @@ When reconciled (all non-void transactions cleared):
 - Autosave on blur (clicking away from cell). Switching to another window doesn't count: the cell stays open
 - Arrow keys move between cells when none is being edited
 - Debit and credit fields disable each other reactively; clearing one frees the other
-- A value that breaks a §17 rule isn't saved, and a message under the cell says why
+- A value that breaks a §17 rule isn't saved, and a message under the cell says why. A message under a cell stays while you are on that cell. About 5 seconds after you leave it, the message goes by itself, or sooner if you carry on in the grid
 - Tab enters the grid at one cell. To leave it with the keyboard, press Escape, then Tab
 - Void rows and locked months take no typing
 

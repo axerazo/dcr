@@ -78,6 +78,8 @@ interface Cell {
 }
 
 const NOTICE_MS = 4000
+/** How long a message stays once the user has left its cell (SPEC §16) */
+const MESSAGE_MS = 5000
 const newIds = (count: number) => Array.from({ length: count }, () => crypto.randomUUID())
 
 export function RegisterGrid({ register, transactions, isLocked, sort, onCreate, onSave, onVoid, onReorder, onSavingChange }: RegisterGridProps) {
@@ -169,6 +171,16 @@ export function RegisterGrid({ register, transactions, isLocked, sort, onCreate,
     const timer = setTimeout(() => setNotice(null), NOTICE_MS)
     return () => clearTimeout(timer)
   }, [notice])
+
+  // A message stays while the user is on its cell. Once they leave, nothing there is left to
+  // fix, so it goes by itself (#145).
+  const onMessageCell =
+    gridHasFocus && !!message && active?.rowId === message.rowId && active.field === message.field
+  useEffect(() => {
+    if (!message || onMessageCell) return
+    const timer = setTimeout(() => setMessage(null), MESSAGE_MS)
+    return () => clearTimeout(timer)
+  }, [message, onMessageCell])
 
   // Runs on every render, before paint: put the focus where the keyboard asked for it, and
   // back on the active cell when a redraw removed the element that had it.
