@@ -6,6 +6,8 @@
 //     → 'voided' when the new status is void, else 'status_changed'
 //   Field edit, only while the register is an unlocked closed month
 //     → one 'edited' entry per changed column (SPEC §12 rule 6)
+//   Row moved by cut and paste, only in the same registers
+//     → one 'edited' entry for the moved row (#128)
 //
 // Kept free of Supabase so it can be unit-tested; callers pass the
 // result to writeAuditEntry().
@@ -104,4 +106,27 @@ export function buildTransactionAuditEntries(
   }
 
   return entries
+}
+
+/**
+ * The entry for a row moved by cut and paste: its place before and after. The rows it passed
+ * weren't edited, so they get none. A date edit changes row_order too, but it is audited as the
+ * date edit it is (above).
+ */
+export function buildMoveAuditEntries(
+  before: DbTransaction,
+  rowOrderAfter: number,
+  ctx: { user_id: string; account_id: string; auditEdits: boolean },
+): TransactionAuditEntry[] {
+  if (!ctx.auditEdits || before.row_order === rowOrderAfter) return []
+  return [{
+    user_id: ctx.user_id,
+    account_id: ctx.account_id,
+    register_id: before.register_id,
+    transaction_id: before.id,
+    action: 'edited',
+    field_changed: 'row_order',
+    value_before: String(before.row_order),
+    value_after: String(rowOrderAfter),
+  }]
 }

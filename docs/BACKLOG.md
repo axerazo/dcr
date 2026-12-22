@@ -130,8 +130,13 @@
   - SPEC §9 Formula E and §11's opening-balance formula describe the carry as the running balance at the last amount-bearing, non-void row "in `row_order` sequence". Since #126 the register order is date, then `row_order` within a date. The value doesn't change (`computeClosingBalance` is a plain sum, so order can't affect it); only the wording is stale. Found by the #126 checker (2026-12-20).
   - Proposed: say "in register order (date, then `row_order`)" in both places.
 
+- **SPEC §12 rule 6 vs. added entries: no audit entry when one is added in an unlocked closed month** (plan)
+  - SPEC §12 rule 6 says "Every save in an unlocked past month writes an audit entry". Adding an entry there writes none (`transactionAudit.ts`; TEST_PLAN §6 says "Adding a transaction writes none"). Pasting a copy (#128) follows the same behavior. Older than #128; found by its checker (2026-12-21).
+  - Decide: does an added entry get an audit entry (`created` is already allowed by migration 008), or does rule 6 say "every edit"?
+
 - **The register grid has no component tests** (test, needs-decision)
   - #127 unit-tests the grid's rules (`gridModel.ts`) and saves (`rowSaver.ts`), and the E2E suite covers the main path. Focus, Escape, window switching, pasting and leaving a month mid-save were checked only by a throwaway jsdom test outside the repo, because Vitest runs in `node` here. Found by the #127 checker (2026-12-21).
+  - Again in #128: its checker found a real bug this way (Ctrl+V did nothing in a cell you had clicked into) that no committed test could catch.
   - Decide: add `jsdom` and Testing Library (both MIT, dev only) and commit those tests, or leave it to E2E.
 
 ## **Decisions**

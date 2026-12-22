@@ -164,6 +164,28 @@ export class RowSaver {
     this.changed(id)
   }
 
+  /** A free row_order, last in the month. Two rows can be created before the register reloads, so
+   *  it never gives out the same one twice. */
+  takeRowOrder(): number {
+    this.lastRowOrder = Math.max(nextRowOrder([...this.loaded.values()]), this.lastRowOrder + 1)
+    return this.lastRowOrder
+  }
+
+  /**
+   * Stores a finished row at a given place: a pasted copy (#128). False when the save failed.
+   * Unlike a typed row, a failed copy keeps nothing, because the row it came from is still there.
+   */
+  async insert(id: string, values: RowValues, row_order: number): Promise<boolean> {
+    const row: RowWork = { edits: {}, sent: { ...values }, stored: null, overlay: {} }
+    this.work.set(id, row)
+    this.changed(id)
+    row.stored = await this.handlers.onCreate({ id, row_order, ...values }).catch(() => null)
+    row.sent = null
+    const saved = row.stored !== null
+    this.changed(id)
+    return saved
+  }
+
   private flush(id: string) {
     const row = this.work.get(id)
     if (!row || row.sent) return
@@ -173,9 +195,7 @@ export class RowSaver {
     if (!stored) {
       if (!isComplete(values)) return
       row.sent = { ...row.edits }
-      // Two rows can be created before the register reloads; never give both the same place
-      this.lastRowOrder = Math.max(nextRowOrder([...this.loaded.values()]), this.lastRowOrder + 1)
-      this.track(id, this.handlers.onCreate({ id, row_order: this.lastRowOrder, ...values }))
+      this.track(id, this.handlers.onCreate({ id, row_order: this.takeRowOrder(), ...values }))
       return
     }
 

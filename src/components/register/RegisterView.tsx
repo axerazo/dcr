@@ -13,9 +13,9 @@
 
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useRegister, useCreateRegister, useUpdateRegister, useMostRecentRegisterBefore } from '@/hooks/useRegister'
-import { useTransactions, useAddTransaction, useUpdateTransaction, useUpdateTransactionStatus, useDeleteTransaction } from '@/hooks/useTransactions'
+import { useTransactions, useAddTransaction, useUpdateTransaction, useUpdateTransactionStatus, useDeleteTransaction, useReorderTransactions } from '@/hooks/useTransactions'
 import { computeBalanceSummary, computeClosingBalance, formatCurrency } from '@/lib/balance'
-import { withRowOrderForDateChange } from '@/lib/rowOrder'
+import { withRowOrderForDateChange, type RowOrderChange } from '@/lib/rowOrder'
 import { pendingTransactionCount } from '@/lib/monthStatus'
 import {
   autoCreateOpeningBalance,
@@ -43,7 +43,7 @@ import {
 import { fetchCarryForwardMonths } from '@/hooks/relockCarryForwardData'
 import { relockSuccessMessage, relockSuccessDuration } from './relockMessage'
 import { writeAuditEntry } from '@/lib/audit'
-import { buildTransactionAuditEntries, isAuditedEditRegister } from '@/lib/transactionAudit'
+import { buildMoveAuditEntries, buildTransactionAuditEntries, isAuditedEditRegister } from '@/lib/transactionAudit'
 import { buildReconciliationContext } from '@/lib/reconciliation/buildContext'
 import { runReconciliationSession } from '@/lib/reconciliation/reconciliationService'
 import { useAuthStore } from '@/store/authStore'
@@ -147,6 +147,7 @@ export function RegisterView({ account }: RegisterViewProps) {
   const updateTransaction = useUpdateTransaction()
   const updateTransactionStatus = useUpdateTransactionStatus()
   const deleteTransaction = useDeleteTransaction()
+  const reorderTransactions = useReorderTransactions()
 
   // --- Computed values ---
   const balances = register
@@ -861,6 +862,41 @@ export function RegisterView({ account }: RegisterViewProps) {
     [addTransaction, clearSaveError],
   )
 
+  // A pasted row (#128). Resolves to false when nothing was saved. For a copy this makes room
+  // before the insert (handleCreate); only a move is an edit of an entry, so only a move is
+  // audited, once, for the row that moved (SPEC §12).
+  const handleReorder = useCallback(
+    async (
+      changes: RowOrderChange[],
+      row: DbTransaction,
+      mode: 'cut' | 'copy',
+      rowOrder: number,
+    ): Promise<boolean> => {
+      if (!register || !user) return false
+      try {
+        await reorderTransactions.mutateAsync({ register_id: register.id, changes })
+      } catch (err) {
+        setSaveError({
+          key: 'move',
+          message: describeSaveError(mode === 'cut' ? 'move' : 'add', err, row.description),
+        })
+        setRelockAfterSaves(null)
+        return false
+      }
+      clearSaveError('move')
+      if (mode === 'cut') {
+        const entries = buildMoveAuditEntries(row, rowOrder, {
+          user_id: user.id,
+          account_id: account.id,
+          auditEdits: isAuditedEditRegister(register),
+        })
+        for (const entry of entries) await writeAuditEntry(entry)
+      }
+      return true
+    },
+    [register, user, account.id, reorderTransactions, clearSaveError],
+  )
+
   const handleOpeningBalanceChange = useCallback(
     (newBalance: number) => {
       if (!register) return
@@ -1175,6 +1211,14 @@ export function RegisterView({ account }: RegisterViewProps) {
         </div>
       )}
 
+      {/* How to move a row (#128). A locked month offers no cut or paste. */}
+      {!isLocked && (
+        <p className="px-4 py-1 text-xs text-slate-600 bg-slate-50 border-b border-slate-200">
+          To move a row within its date, click its number, press Ctrl+X, then press Ctrl+V on the
+          row it should go above. Ctrl+C copies it instead. You can also right-click a row.
+        </p>
+      )}
+
       {/* Transaction table */}
       <TransactionTable
         register={register}
@@ -1183,6 +1227,7 @@ export function RegisterView({ account }: RegisterViewProps) {
         onSave={handleSave}
         onVoid={handleVoid}
         onCreate={handleCreate}
+        onReorder={handleReorder}
         onSavingChange={setGridSaving}
         onOpeningBalanceChange={handleOpeningBalanceChange}
       />
