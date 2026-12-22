@@ -1,37 +1,19 @@
 // ============================================================
-// TransactionTable — full register table with running balance
-// SPEC §6: columns B–I; §11: row limit 220; §9: Formula D
+// TransactionTable — the register: headers, opening balance row, and the grid of rows
+// SPEC §6: columns; §11: row behavior; §9: Formula D
 // ============================================================
 
 import { useState, useRef, useLayoutEffect } from 'react'
-import { computeRunningBalance, formatCurrency } from '@/lib/balance'
-import { TransactionRow, NewTransactionRow } from './TransactionRow'
+import { formatCurrency } from '@/lib/balance'
+import { RegisterGrid, type RegisterGridProps } from './RegisterGrid'
 import { findLandingTransactionId, todayIso } from './landingRow'
-import { nextRowOrder as nextRowOrderFor } from '@/lib/rowOrder'
-import type { DbTransaction, DbRegister } from '@/types'
+import type { NewEntry } from './rowSaver'
+import type { DbTransaction } from '@/types'
 
-interface TransactionTableProps {
-  register: DbRegister
-  transactions: DbTransaction[]
-  isLocked: boolean
-  onSave: (id: string, changes: Partial<DbTransaction>) => void
-  onVoid: (id: string) => void
-  onCreate: (payload: {
-    register_id: string
-    row_order: number
-    date: string
-    description: string
-    debit?: number | null
-    credit?: number | null
-    check_number?: number | null
-    notes?: string | null
-    scheduled_date?: string | null
-    confirmation_number?: string | null
-  }) => void
+interface TransactionTableProps extends Omit<RegisterGridProps, 'onCreate'> {
+  onCreate: (payload: NewEntry & { register_id: string }) => Promise<DbTransaction | null>
   onOpeningBalanceChange: (newBalance: number) => void
 }
-
-const MAX_ROWS = 220
 
 export function TransactionTable({
   register,
@@ -40,6 +22,7 @@ export function TransactionTable({
   onSave,
   onVoid,
   onCreate,
+  onSavingChange,
   onOpeningBalanceChange,
 }: TransactionTableProps) {
   const [editingOpeningBalance, setEditingOpeningBalance] = useState(false)
@@ -76,21 +59,21 @@ export function TransactionTable({
     container.scrollTop = rowTop - headerHeight - (visibleBelowHeader - row.offsetHeight) / 2
   }, [register.id, transactions])
 
-  const withBalances = computeRunningBalance(register.opening_balance, transactions)
-  // New entries land last on their own date (SPEC §11, #126)
-  const nextRowOrder = nextRowOrderFor(transactions)
-  const atLimit = transactions.length >= MAX_ROWS
-
   function handleOpeningBalanceSave() {
     const n = parseFloat(openingBalanceDraft.replace(/[$,]/g, ''))
     if (!isNaN(n)) onOpeningBalanceChange(n)
     setEditingOpeningBalance(false)
   }
 
-  // data-register-scroll: TransactionRow measures this container to place the status menu (#59)
+  // data-register-scroll: StatusCell measures this container to place the status menu (#59)
   return (
     <div ref={scrollRef} className="overflow-auto flex-1" data-register-scroll>
-      <table className="w-full text-sm border-collapse min-w-[800px]">
+      <table
+        role="grid"
+        aria-label="Check register"
+        aria-readonly={isLocked}
+        className="w-full text-sm border-collapse min-w-[800px]"
+      >
         <thead className="sticky top-0 z-20">
           <tr className="bg-slate-700 text-xs font-semibold text-slate-200 uppercase tracking-wider">
             <th className="px-3 py-3 text-center w-24 whitespace-nowrap">Check #</th>
@@ -159,35 +142,17 @@ export function TransactionTable({
             <td />
           </tr>
         </thead>
-        <tbody>
-          {withBalances.map((tx, i) => (
-            <TransactionRow
-              key={tx.id}
-              transaction={tx}
-              rowIndex={i}
-              isLocked={isLocked}
-              accountId={register.account_id}
-              onSave={onSave}
-              onVoid={onVoid}
-            />
-          ))}
-          {!atLimit && (
-            <NewTransactionRow
-              registerId={register.id}
-              nextRowOrder={nextRowOrder}
-              isLocked={isLocked}
-              accountId={register.account_id}
-              onCreate={onCreate}
-            />
-          )}
-          {atLimit && !isLocked && (
-            <tr>
-              <td colSpan={10} className="px-4 py-2 text-xs text-amber-600 text-center">
-                Maximum of {MAX_ROWS} transactions per month reached.
-              </td>
-            </tr>
-          )}
-        </tbody>
+        {/* key: another month starts with a fresh grid (its own blank rows, nothing half-typed) */}
+        <RegisterGrid
+          key={register.id}
+          register={register}
+          transactions={transactions}
+          isLocked={isLocked}
+          onSave={onSave}
+          onVoid={onVoid}
+          onSavingChange={onSavingChange}
+          onCreate={(entry) => onCreate({ register_id: register.id, ...entry })}
+        />
       </table>
     </div>
   )

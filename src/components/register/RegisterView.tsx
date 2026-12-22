@@ -425,6 +425,19 @@ export function RegisterView({ account }: RegisterViewProps) {
     }
   }
 
+  // --- Re-lock waits for the grid's saves (#127) ---
+  // Clicking Relock straight from a cell saves that cell first. handleRelock has to count it,
+  // so it runs once the saved row is back. (Close & Archive is disabled meanwhile instead.)
+  const [gridSaving, setGridSaving] = useState(false)
+  const [relockAfterSaves, setRelockAfterSaves] = useState<string | null>(null) // register id
+  useEffect(() => {
+    if (!relockAfterSaves || gridSaving) return
+    setRelockAfterSaves(null)
+    // Another id: the user has gone to another month
+    if (relockAfterSaves === register?.id) void handleRelock()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [relockAfterSaves, gridSaving])
+
   // --- Mismatch prompt: Use this month's closing balance ---
   async function handleMismatchUseClosing() {
     if (!nextMonthReg || !user || closingBalance == null) return
@@ -776,11 +789,13 @@ export function RegisterView({ account }: RegisterViewProps) {
     [register, user, account.id],
   )
 
+  // handleSave and handleCreate hand back the stored row, or null when the save failed: the
+  // grid keeps showing what was typed until then (rowSaver, #127). `tx` is the row as last
+  // stored, which can be newer than `transactions`, so the audit log compares the right two.
   const handleSave = useCallback(
-    async (id: string, changes: Partial<DbTransaction>) => {
-      if (!register) return
-      const tx = transactions.find((t) => t.id === id)
-      if (!tx) return
+    async (tx: DbTransaction, changes: Partial<DbTransaction>): Promise<DbTransaction | null> => {
+      if (!register) return null
+      const id = tx.id
       let updated: DbTransaction
       try {
         updated = await updateTransaction.mutateAsync({
@@ -789,15 +804,17 @@ export function RegisterView({ account }: RegisterViewProps) {
           currentStatus: tx.status,
           // A changed Date moves the row to the last place on its new date, in the same
           // save (SPEC §11, #126).
-          ...withRowOrderForDateChange(tx, changes, transactions),
+          ...withRowOrderForDateChange(tx, changes, [...transactions, tx]),
         })
       } catch (err) {
         // Nothing to audit; tell the user instead of failing silently (#119).
         setSaveError({ key: id, message: describeSaveError('edit', err, tx.description) })
-        return
+        setRelockAfterSaves(null)
+        return null
       }
       clearSaveError(id)
       await auditTransactionSave(tx, updated)
+      return updated
     },
     [register, transactions, updateTransaction, auditTransactionSave, clearSaveError],
   )
@@ -827,16 +844,19 @@ export function RegisterView({ account }: RegisterViewProps) {
   )
 
   const handleCreate = useCallback(
-    async (payload: Parameters<typeof addTransaction.mutate>[0]) => {
+    async (payload: Parameters<typeof addTransaction.mutate>[0]): Promise<DbTransaction | null> => {
+      let created: DbTransaction
       // mutateAsync, not mutate with per-call callbacks: TanStack only runs those for the
       // latest call, so a failed add followed quickly by another could lose its message.
       try {
-        await addTransaction.mutateAsync(payload)
+        created = await addTransaction.mutateAsync(payload)
       } catch (err) {
         setSaveError({ key: 'add', message: describeSaveError('add', err, payload.description) })
-        return
+        setRelockAfterSaves(null)
+        return null
       }
       clearSaveError('add')
+      return created
     },
     [addTransaction, clearSaveError],
   )
@@ -992,6 +1012,9 @@ export function RegisterView({ account }: RegisterViewProps) {
             closingBalance={closingBalance!}
             hasNextMonth={nextMonthReg != null}
             isClosing={isClosing}
+            // The month is about to change under the prompt: a row is saving, or it has just
+            // saved and moves the month out of ready_to_close (decision: readyToCloseTransition)
+            isStale={gridSaving || readyToCloseTransition(register, transactions) !== null}
             onClose={() => doSoftClose(!closeKeepAcknowledged)}
             onDismiss={() => setClosePromptDismissed(true)}
           />
@@ -1017,7 +1040,7 @@ export function RegisterView({ account }: RegisterViewProps) {
               ⚠️ Editing a closed register. All changes are logged.
             </span>
             <button
-              onClick={handleRelock}
+              onClick={() => setRelockAfterSaves(register.id)}
               className="px-3 py-1 text-xs bg-amber-100 border border-amber-300 rounded-sm hover:bg-amber-200 text-amber-800"
             >
               {'Relock Register'}
@@ -1160,6 +1183,7 @@ export function RegisterView({ account }: RegisterViewProps) {
         onSave={handleSave}
         onVoid={handleVoid}
         onCreate={handleCreate}
+        onSavingChange={setGridSaving}
         onOpeningBalanceChange={handleOpeningBalanceChange}
       />
 
@@ -1350,6 +1374,7 @@ interface ClosePromptHappyProps {
   closingBalance: number
   hasNextMonth: boolean
   isClosing: boolean
+  isStale: boolean
   onClose: () => void
   onDismiss: () => void
 }
@@ -1360,6 +1385,7 @@ function ClosePromptHappy({
   closingBalance,
   hasNextMonth,
   isClosing,
+  isStale,
   onClose,
   onDismiss,
 }: ClosePromptHappyProps) {
@@ -1390,7 +1416,7 @@ function ClosePromptHappy({
         </button>
         <button
           onClick={onClose}
-          disabled={isClosing}
+          disabled={isClosing || isStale}
           className="px-4 py-1.5 text-sm bg-green-700 text-white rounded-sm hover:bg-green-800 disabled:opacity-50 font-medium"
         >
           {isClosing ? 'Archiving…' : `Close & Archive ${monthLabel}`}

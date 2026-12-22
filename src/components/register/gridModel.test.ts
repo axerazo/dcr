@@ -1,0 +1,178 @@
+import { describe, it, expect } from 'vitest'
+import {
+  BLANK_VALUES,
+  EDIT_ORDER,
+  blankRowCount,
+  cellText,
+  displayOrder,
+  growDisplayRows,
+  isComplete,
+  missingText,
+  parseCell,
+  startingDate,
+  tabField,
+  type EditField,
+} from './gridModel'
+
+// The register grid's rules (SPEC §11, §16, §17; #127)
+
+const NONE = { debit: null, credit: null }
+const WITH_DEBIT = { debit: 25, credit: null }
+const WITH_CREDIT = { debit: null, credit: 25 }
+
+function walk(from: EditField, direction: 1 | -1, amounts: typeof NONE | typeof WITH_DEBIT | typeof WITH_CREDIT) {
+  const path: EditField[] = [from]
+  for (let f = tabField(from, direction, amounts); f; f = tabField(f, direction, amounts)) path.push(f)
+  return path
+}
+
+describe('tabField (#127)', () => {
+  it('visits every cell in order when the row has no amount, and stops at the end', () => {
+    expect(walk('check_number', 1, NONE)).toEqual([...EDIT_ORDER])
+  })
+
+  it('goes from Debit to Notes when Debit has a value', () => {
+    expect(tabField('status', 1, WITH_DEBIT)).toBe('debit')
+    expect(tabField('debit', 1, WITH_DEBIT)).toBe('notes')
+  })
+
+  it('goes from Status to Notes when Credit is filled', () => {
+    expect(tabField('status', 1, WITH_CREDIT)).toBe('notes')
+    expect(tabField('credit', 1, WITH_CREDIT)).toBe('notes')
+  })
+
+  it.each([['no amount', NONE], ['a debit', WITH_DEBIT], ['a credit', WITH_CREDIT]])(
+    'Shift+Tab walks the same cells backwards with %s',
+    (_name, amounts) => {
+      const forward = walk('check_number', 1, amounts)
+      expect(walk('scheduled_date', -1, amounts)).toEqual(forward.reverse())
+    },
+  )
+
+  it('never stops on Balance', () => {
+    expect(tabField('credit', 1, NONE)).toBe('notes')
+    expect(tabField('notes', -1, NONE)).toBe('credit')
+    expect(tabField('balance', 1, NONE)).toBe('notes')
+  })
+
+  it('returns null past either end of the row', () => {
+    expect(tabField('scheduled_date', 1, NONE)).toBeNull()
+    expect(tabField('check_number', -1, NONE)).toBeNull()
+  })
+})
+
+describe('display rows (#127)', () => {
+  it('fills an open month up to 250 rows', () => {
+    expect(blankRowCount(250, 0)).toBe(250)
+    expect(blankRowCount(250, 30)).toBe(220)
+  })
+
+  it('adds 50 blank rows each time', () => {
+    const grown = growDisplayRows(250, 30)
+    expect(grown).toBe(300)
+    expect(blankRowCount(grown, 30)).toBe(270)
+    expect(growDisplayRows(grown, 30)).toBe(350)
+  })
+
+  it('has no cap: a month past 250 entries shows them all and still grows by 50 blank rows', () => {
+    expect(blankRowCount(250, 251)).toBe(0)
+    expect(blankRowCount(growDisplayRows(250, 251), 251)).toBe(50)
+    expect(displayOrder(Array.from({ length: 251 }, (_, i) => `e${i}`), [], null)).toHaveLength(251)
+  })
+})
+
+describe('displayOrder (#127)', () => {
+  it('lists entries, then blank rows', () => {
+    expect(displayOrder(['e1', 'e2'], ['b1', 'b2'], null)).toEqual(['e1', 'e2', 'b1', 'b2'])
+  })
+
+  it('keeps the row being typed into where it was, though its date puts it first', () => {
+    // b1 was typed in place 3 and became the earliest entry
+    expect(displayOrder(['b1', 'e1', 'e2'], ['b2'], { id: 'b1', index: 2 })).toEqual(['e1', 'e2', 'b1', 'b2'])
+  })
+
+  it('puts it in its place by date once focus leaves, and the next blank row stays put', () => {
+    const rows = displayOrder(['b1', 'e1', 'e2'], ['b2'], null)
+    expect(rows).toEqual(['b1', 'e1', 'e2', 'b2'])
+    expect(rows.indexOf('b2')).toBe(3)
+  })
+
+  it('ignores a held row that is no longer shown', () => {
+    expect(displayOrder(['e1'], [], { id: 'b1', index: 1 })).toEqual(['e1'])
+  })
+})
+
+describe('what a row needs before it is stored (SPEC §17)', () => {
+  const full = { ...BLANK_VALUES, date: '2026-12-21', description: 'Groceries', debit: 40 }
+
+  it('needs a date, a description and a debit or credit', () => {
+    expect(isComplete(full)).toBe(true)
+    expect(isComplete({ ...full, debit: null, credit: 40 })).toBe(true)
+    expect(isComplete({ ...full, date: '' })).toBe(false)
+    expect(isComplete({ ...full, description: '' })).toBe(false)
+    expect(isComplete({ ...full, debit: null })).toBe(false)
+  })
+
+  it('says what is missing', () => {
+    expect(missingText(full)).toBe('')
+    expect(missingText({ ...full, debit: null })).toBe('a debit or credit')
+    expect(missingText(BLANK_VALUES)).toBe('a date, a description and a debit or credit')
+  })
+})
+
+describe('startingDate (#127)', () => {
+  it('is today in the month today belongs to', () => {
+    expect(startingDate({ month: 12, year: 2026 }, '2026-12-21')).toBe('2026-12-21')
+    expect(startingDate({ month: 1, year: 2027 }, '2027-01-05')).toBe('2027-01-05')
+  })
+
+  it('is left for the user in any other month', () => {
+    expect(startingDate({ month: 10, year: 2026 }, '2026-12-21')).toBe('')
+    expect(startingDate({ month: 12, year: 2025 }, '2026-12-21')).toBe('')
+  })
+})
+
+describe('parseCell (SPEC §17)', () => {
+  it('reads amounts and rounds them to cents', () => {
+    expect(parseCell('debit', '$1,234.567', false)).toEqual({ ok: true, changes: { debit: 1234.57 } })
+    expect(parseCell('credit', ' ', false)).toEqual({ ok: true, changes: { credit: null } })
+  })
+
+  it.each(['abc', '0', '-5', '0.001'])('refuses the amount "%s"', (text) => {
+    expect(parseCell('debit', text, false).ok).toBe(false)
+  })
+
+  it('takes only whole check numbers above 0', () => {
+    expect(parseCell('check_number', '1042', false)).toEqual({ ok: true, changes: { check_number: 1042 } })
+    expect(parseCell('check_number', '', false)).toEqual({ ok: true, changes: { check_number: null } })
+    for (const text of ['0', '-1', '10.5', '12a', '9999999999']) {
+      expect(parseCell('check_number', text, false).ok).toBe(false)
+    }
+  })
+
+  it('keeps a date and a description on a stored entry, but lets a blank row be emptied', () => {
+    expect(parseCell('description', '  ', true).ok).toBe(false)
+    expect(parseCell('date', '', true).ok).toBe(false)
+    expect(parseCell('description', '', false)).toEqual({ ok: true, changes: { description: '' } })
+    expect(parseCell('date', '', false)).toEqual({ ok: true, changes: { date: '' } })
+  })
+
+  it('stores empty notes, confirmation number and Sched. Date as nothing', () => {
+    expect(parseCell('notes', ' ', true)).toEqual({ ok: true, changes: { notes: null } })
+    expect(parseCell('confirmation_number', ' A1 ', true)).toEqual({ ok: true, changes: { confirmation_number: 'A1' } })
+    expect(parseCell('scheduled_date', '', true)).toEqual({ ok: true, changes: { scheduled_date: null } })
+  })
+})
+
+describe('cellText', () => {
+  it('shows dates as MM/DD/YYYY without shifting the day', () => {
+    expect(cellText('date', { ...BLANK_VALUES, date: '2026-12-01' })).toBe('12/01/2026')
+    expect(cellText('scheduled_date', BLANK_VALUES)).toBe('')
+  })
+
+  it('shows amounts as currency and empty cells as nothing', () => {
+    expect(cellText('debit', { ...BLANK_VALUES, debit: 1234.5 })).toBe('$1,234.50')
+    expect(cellText('credit', BLANK_VALUES)).toBe('')
+    expect(cellText('notes', BLANK_VALUES)).toBe('')
+  })
+})

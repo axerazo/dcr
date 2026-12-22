@@ -1,0 +1,251 @@
+// ============================================================
+// gridModel — the register grid's rules, free of React (#127, ADR 0001)
+//
+//   Display rows   entries first, then blank rows up to 250; "Add 50 rows" grows it
+//   Tab order      Check # → … → Sched. Date, with the smart skips
+//   Cell parsing   what a typed value becomes, or why it is refused (SPEC §17)
+//
+// Kept pure so it can be unit-tested. Nothing here touches balances or saves.
+// ============================================================
+
+import { formatCurrency, parseCurrencyInput } from '@/lib/balance'
+import type { DbTransaction, TransactionStatus } from '@/types'
+
+// ---- Columns ------------------------------------------------
+
+/** The cells you can type into, in Tab order (SPEC §16 Inline Editing) */
+export const EDIT_ORDER = [
+  'check_number',
+  'date',
+  'description',
+  'status',
+  'debit',
+  'credit',
+  'notes',
+  'confirmation_number',
+  'scheduled_date',
+] as const
+
+export type EditField = (typeof EDIT_ORDER)[number]
+/** Balance can be reached with the arrow keys but never edited (SPEC §9: computed) */
+export type GridField = EditField | 'balance'
+
+/** Screen order, left to right: what the arrow keys follow */
+export const COLUMN_ORDER: readonly GridField[] = [
+  'check_number',
+  'date',
+  'description',
+  'status',
+  'debit',
+  'credit',
+  'balance',
+  'notes',
+  'confirmation_number',
+  'scheduled_date',
+]
+
+export const COLUMN_LABEL: Record<GridField, string> = {
+  check_number: 'Check #',
+  date: 'Date',
+  description: 'Description',
+  status: 'Status',
+  debit: 'Debit',
+  credit: 'Credit',
+  balance: 'Balance',
+  notes: 'Notes',
+  confirmation_number: 'Confirmation #',
+  scheduled_date: 'Sched. Date',
+}
+
+// ---- Row values ---------------------------------------------
+
+/** What the user can set on a row */
+export interface RowValues {
+  check_number: number | null
+  date: string // YYYY-MM-DD, '' when not entered yet
+  description: string
+  status: TransactionStatus
+  debit: number | null
+  credit: number | null
+  notes: string | null
+  confirmation_number: string | null
+  scheduled_date: string | null
+}
+
+export const BLANK_VALUES: RowValues = {
+  check_number: null,
+  date: '',
+  description: '',
+  status: 'recorded',
+  debit: null,
+  credit: null,
+  notes: null,
+  confirmation_number: null,
+  scheduled_date: null,
+}
+
+export function valuesOf(tx: DbTransaction): RowValues {
+  return {
+    check_number: tx.check_number,
+    date: tx.date,
+    description: tx.description,
+    status: tx.status,
+    debit: tx.debit,
+    credit: tx.credit,
+    notes: tx.notes,
+    confirmation_number: tx.confirmation_number ?? null,
+    scheduled_date: tx.scheduled_date,
+  }
+}
+
+type Amounts = Pick<RowValues, 'debit' | 'credit'>
+
+export function hasAmount(v: Amounts): boolean {
+  return v.debit != null || v.credit != null
+}
+
+/** An entry needs a Date, a Description and a Debit or Credit (SPEC §17) before it is stored */
+export function isComplete(v: RowValues): boolean {
+  return v.date !== '' && v.description !== '' && hasAmount(v)
+}
+
+/** What a started row still needs, in words, e.g. "a description and a debit or credit" */
+export function missingText(v: RowValues): string {
+  const missing: string[] = []
+  if (v.date === '') missing.push('a date')
+  if (v.description === '') missing.push('a description')
+  if (!hasAmount(v)) missing.push('a debit or credit')
+  if (missing.length < 2) return missing.join('')
+  return `${missing.slice(0, -1).join(', ')} and ${missing[missing.length - 1]}`
+}
+
+/**
+ * The date a new row starts with: today, as the old Add row did, but only in the month today
+ * belongs to. In any other month today would file the entry under the wrong month, so the
+ * date is left for the user to enter.
+ */
+export function startingDate(register: { month: number; year: number }, today: string): string {
+  const prefix = `${register.year}-${String(register.month).padStart(2, '0')}-`
+  return today.startsWith(prefix) ? today : ''
+}
+
+// ---- Tab order ----------------------------------------------
+
+/**
+ * The next (or previous) cell for Tab (or Shift+Tab) within a row, or null at the row's end.
+ * Smart skips, both ways: a row with a Credit skips Debit and Credit (Status ↔ Notes); a row
+ * with a Debit skips Credit (Debit ↔ Notes).
+ */
+export function tabField(from: GridField, direction: 1 | -1, amounts: Amounts): EditField | null {
+  const skipped = (f: GridField) =>
+    f === 'balance' ||
+    (amounts.credit != null && (f === 'debit' || f === 'credit')) ||
+    (amounts.debit != null && f === 'credit')
+  for (let i = COLUMN_ORDER.indexOf(from) + direction; COLUMN_ORDER[i]; i += direction) {
+    const f = COLUMN_ORDER[i]
+    if (!skipped(f)) return f as EditField
+  }
+  return null
+}
+
+// ---- Display rows -------------------------------------------
+
+export const DEFAULT_DISPLAY_ROWS = 250
+export const GROW_BY = 50
+
+/** Blank rows to show under the entries. A month may hold more entries than display rows. */
+export function blankRowCount(displayRows: number, entryCount: number): number {
+  return Math.max(0, displayRows - entryCount)
+}
+
+/** The display-row total after "Add 50 rows": always 50 more blank rows than before. */
+export function growDisplayRows(displayRows: number, entryCount: number): number {
+  return Math.max(displayRows, entryCount) + GROW_BY
+}
+
+/**
+ * The ids of the rows on screen, top to bottom: entries in register order, then blank rows.
+ * `held` keeps the row being worked on where it was typed, so a new date never moves it from
+ * under the user; it takes its place by date once focus leaves it (#127 planning comment).
+ */
+export function displayOrder(
+  entryIds: readonly string[],
+  blankIds: readonly string[],
+  held: { id: string; index: number } | null,
+): string[] {
+  const rows = [...entryIds, ...blankIds]
+  if (!held || !rows.includes(held.id)) return rows
+  const rest = rows.filter((id) => id !== held.id)
+  rest.splice(held.index, 0, held.id)
+  return rest
+}
+
+// ---- Cell text and parsing ----------------------------------
+
+export function formatDate(dateStr: string): string {
+  const [y, m, d] = dateStr.split('-')
+  return `${m}/${d}/${y}`
+}
+
+/** What a cell shows when it isn't being edited */
+export function cellText(field: Exclude<EditField, 'status'>, v: RowValues): string {
+  switch (field) {
+    case 'debit':
+    case 'credit':
+      return formatCurrency(v[field])
+    case 'date':
+    case 'scheduled_date':
+      return v[field] ? formatDate(v[field]) : ''
+    default:
+      return v[field] == null ? '' : String(v[field])
+  }
+}
+
+/** The text an editor opens with */
+export function editText(field: EditField, v: RowValues): string {
+  return v[field] == null ? '' : String(v[field])
+}
+
+export const DEBIT_CREDIT_MESSAGE =
+  'A transaction can only be a debit or a credit — not both. Please enter one or the other.'
+
+export type ParsedCell =
+  | { ok: true; changes: Partial<RowValues> }
+  | { ok: false; message: string }
+
+/**
+ * Turns typed text into the value to save, or says why it can't be saved (SPEC §17).
+ * `isEntry`: a stored entry can't lose its Date or Description; a blank row can.
+ */
+export function parseCell(field: EditField, raw: string, isEntry: boolean): ParsedCell {
+  const text = raw.trim()
+  const refuse = (message: string): ParsedCell => ({ ok: false, message })
+  switch (field) {
+    case 'check_number': {
+      if (text === '') return { ok: true, changes: { check_number: null } }
+      const n = Number(text)
+      // The column is a 4-byte integer, so a longer number would fail to save
+      if (!/^\d+$/.test(text) || n < 1 || n > 2147483647) {
+        return refuse('Check # must be a whole number above 0.')
+      }
+      return { ok: true, changes: { check_number: n } }
+    }
+    case 'debit':
+    case 'credit': {
+      if (text === '') return { ok: true, changes: { [field]: null } }
+      const n = parseCurrencyInput(text)
+      if (!n) return refuse('Enter an amount above 0, like 25.00.')
+      return { ok: true, changes: { [field]: n } }
+    }
+    case 'date':
+      if (text === '' && isEntry) return refuse('An entry needs a date.')
+      return { ok: true, changes: { date: text } }
+    case 'description':
+      if (text === '' && isEntry) return refuse('An entry needs a description.')
+      return { ok: true, changes: { description: text } }
+    case 'status':
+      return { ok: true, changes: { status: text as TransactionStatus } }
+    default:
+      return { ok: true, changes: { [field]: text || null } }
+  }
+}

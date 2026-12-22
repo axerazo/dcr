@@ -101,9 +101,9 @@
     - **Header balances:** `actualBalance` / `availableBalance` find the amount by its label text, then `xpath=preceding-sibling::span`. Fix: label the amount itself (e.g. `aria-label="Actual Balance"`, or a `<dl>`/`<dt>`/`<dd>` pair).
     - **Shown year in month navigation:** `shownYear` uses `:scope > div > span` inside the "Month navigation" landmark. Fix: give the year an accessible name or role (e.g. `aria-label="Shown year"` or `aria-live` text).
     - **Opening balance cell:** `openingBalance` finds the row containing "Opening Balance", then the cell whose text contains `$` (#69). It still relies on visible text. Fix: an accessible name such as `aria-label="Opening balance"`.
-    - **Row status button:** its accessible name is its icon glyph. A recorded row's button is named `○` (`TransactionRow.tsx`), because the `title` ("Status: … — click to change") doesn't count as the name when there is text content. Menu options read as e.g. "Cleared Cleared" (icon plus label). Fix: `aria-label` on the button (e.g. "Status: recorded"), and hide the decorative icon from the options (`aria-hidden`).
+    - **Row status button:** its accessible name is its icon glyph. A recorded row's button is named `○` (`StatusCell.tsx`), because the `title` ("Status: … — click to change") doesn't count as the name when there is text content. Menu options read as e.g. "Cleared Cleared" (icon plus label). Fix: `aria-label` on the button (e.g. "Status: recorded"), and hide the decorative icon from the options (`aria-hidden`).
     - **Unlock confirmation dialog:** the "Unlock Closed Register?" modal (`RegisterView.tsx`) is a plain `div` with no `role="dialog"` or accessible name, so `unlockDialogMessage` finds it by its message text and its buttons are found page-wide (CUJ-07). Fix: `role="dialog"`, `aria-modal="true"` and `aria-labelledby` pointing at the heading, so the page object can scope to `getByRole('dialog', { name: 'Unlock Closed Register?' })`.
-    - **Open status menu:** the dropdown (`TransactionRow.tsx`) is a plain `div` with no role or accessible name, so `statusMenu()` finds it as the parent of its "Cleared Cleared" option (`xpath=..`) (#60). Fix: `role="menu"` with an `aria-label` (e.g. "Change status"), and `role="menuitem"` on the options, so the page object can use `getByRole('menu')`.
+    - **Open status menu:** the dropdown (`StatusCell.tsx`) is a plain `div` with no role or accessible name, so `statusMenu()` finds it as the parent of its "Cleared Cleared" option (`xpath=..`) (#60). Fix: `role="menu"` with an `aria-label` (e.g. "Change status"), and `role="menuitem"` on the options, so the page object can use `getByRole('menu')`.
   - When a fix lands, a spec agent updates the matching `RegisterPage` locator in its own PR.
   - Note: a similar `aria-label` item was recorded in an untracked local BACKLOG copy on 2026-10-12 and lost. That copy was not found in either worktree or in git history, so this entry was rebuilt from the current code, not from memory.
 
@@ -130,13 +130,9 @@
   - SPEC §9 Formula E and §11's opening-balance formula describe the carry as the running balance at the last amount-bearing, non-void row "in `row_order` sequence". Since #126 the register order is date, then `row_order` within a date. The value doesn't change (`computeClosingBalance` is a plain sum, so order can't affect it); only the wording is stale. Found by the #126 checker (2026-12-20).
   - Proposed: say "in register order (date, then `row_order`)" in both places.
 
-- **SPEC drift: the Confirmation # column (#63) isn't in the SPEC yet** (plan)
-  - #63 adds a Confirmation # column between Notes and Sched. Date (`transactions.confirmation_number`, migration 007; position decided by Alex, 2026-12-18). The SPEC doesn't have it in four places: §6's Transaction Row table (Notes is I, Sched. Date is J) and its Notes row, which says notes hold confirmation numbers; the `transactions` table in the data model and its `notes` comment; the Sched. Date field section's tab orders; and the "clearing Sched. Date" rule, which says confirmation numbers in notes are untouched.
-  - New tab orders: add row Notes → Confirmation # → Sched. Date → Save (Enter on Notes or Confirmation # saves; Tab or Enter on Sched. Date still submits). Edit row Notes → Confirmation # → Sched. Date, with autosave when focus leaves the row.
-  - The Notes placeholder is now "Notes..." (Alex, 2026-12-18).
-
-- **E2E page object: the Notes locator still uses the old placeholder** (test)
-  - `addTransaction` in `e2e/pages/RegisterPage.ts` finds the Notes field by the name "Notes / Confirmation number...", which #63 changed to "Notes...". No spec passes `notes` today, so nothing fails yet, but the first one that does will. Fix in a spec agent worktree: find the field by "Notes", add `confirmationNumber` to `addTransaction`, and add Confirmation # to the `COL` comment.
+- **The register grid has no component tests** (test, needs-decision)
+  - #127 unit-tests the grid's rules (`gridModel.ts`) and saves (`rowSaver.ts`), and the E2E suite covers the main path. Focus, Escape, window switching, pasting and leaving a month mid-save were checked only by a throwaway jsdom test outside the repo, because Vitest runs in `node` here. Found by the #127 checker (2026-12-21).
+  - Decide: add `jsdom` and Testing Library (both MIT, dev only) and commit those tests, or leave it to E2E.
 
 ## **Decisions**
 
@@ -144,7 +140,7 @@
   - Within a month the register lists rows by date, then by `row_order` within a date. Cut and paste reorders rows only within the same date (to show how the day went); a wrong date is fixed by editing it. The register never follows the bank's order. Replaces the 2026-12-19 note about moving rows across dates. ADR 0001 and SPEC §11 updated; built in #126 and #128.
 
 - **Lift the 220-transaction cap per month** (decided by Alex, 2026-12-19)
-  - SPEC §11 and `MAX_ROWS` in `TransactionTable.tsx` cap a month at 220 transactions to match the Excel workbook. Alex decided the Excel-style register grows past 250 display rows when needed, so the cap goes. The SPEC edit and code change belong to the grid build issue that follows [#65](https://github.com/axerazo/dcr/issues/65).
+  - SPEC §11 and `MAX_ROWS` in `TransactionTable.tsx` cap a month at 220 transactions to match the Excel workbook. Alex decided the Excel-style register grows past 250 display rows when needed, so the cap goes. Done in [#127](https://github.com/axerazo/dcr/issues/127).
 
 - **Builder and checker agents replace the two fixed lanes** (decided by Alex, 2026-12-17)
   - A Claude Code cloud session builds each issue on an `agent/<issue>-<slug>` branch and opens a draft PR; a separate checker session with a fresh context reviews it; Alex marks ready and merges. `dcr-dev` is retired; local agent worktrees stay for work that needs local E2E runs. Piloted on #99 (PR #103). Rules in CLAUDE.md, "Who builds, who checks"; reasoning in Brief §4 item 10.
