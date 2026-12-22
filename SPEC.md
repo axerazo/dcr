@@ -396,6 +396,7 @@ Audit entry created for every status transition
 - One month displayed at a time
 - Month navigation: left/right arrows + tab bar at bottom (January–December + Yearly Summary)
 - Current month is default view on login
+- A month opens at the top, with row 1 in view, when its most recent entry dated on or before today fits on screen from there, or when it has no such entry. Otherwise it opens scrolled to that entry. "Dated" means the Date column, whatever the entry's status. After that, saving, editing or changing a status never moves the view. If a notice above the register appears or goes before you click, type or scroll, the month is placed again by the same rule (#61, #146)
 - Register title: `Check Register — [Month Name] [YYYY]`
 
 ### Row Behavior
