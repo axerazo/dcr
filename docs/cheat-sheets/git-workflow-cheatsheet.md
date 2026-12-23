@@ -50,12 +50,13 @@ npm run lint                            # whole repo (eslint .)
 npm run build                           # tsc -b + vite build (catches what dev server hides)
 npm run test:run                        # unit tests
 npx tsc -p e2e/tsconfig.json --noEmit   # e2e type-check
-npm run test:e2e:flake                  # 3x repeat, 0 retries, 1 worker (zero-flake bar)
+npm run test:e2e:flake -- e2e/[spec]    # only for a new or changed spec: 3x, 0 retries, 1 worker
 ```
 
 Quick e2e-only lint: `npx eslint e2e; echo $?`
 
-`test:e2e:flake` needs local Supabase running (`supabase start`, `npm run env:test`).
+`test:e2e:flake` needs local Supabase running (`supabase start`, `npm run env:test`). GitHub's
+**Flake check** runs it on every spec for each push to a PR, so there is no need to run them all here.
 
 ## 4. Stage — explicit paths only
 
@@ -98,7 +99,8 @@ gh pr create --draft --fill             # or open the compare URL GitHub prints 
   That's the "checked" signal, and it starts the Claude review. Every later push re-runs it.
 - QA's sign-off starts after the review has posted (CLAUDE.md "PR flow" step 5): read the review
   (`claude[bot]`) and address it on the same branch → manual steps, if any →
-  `npm run test:e2e:flake` → `core-change-approved` last (core PRs only) → merge.
+  confirm **Flake check** is green on the last commit (plus `npm run test:e2e:flake -- e2e/[spec]`
+  on your PC if the PR adds or changes a spec) → `core-change-approved` last (core PRs only) → merge.
 - **Lint, build, test**, **E2E (Playwright)** and **Core guard** must be green (required by the
   ruleset).
 - Your merge is the approval.

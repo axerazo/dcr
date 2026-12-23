@@ -20,7 +20,7 @@ updates:
       prefix: deps
     ignore:
       # The Supabase CLI is pinned in package.json to match the version in ci.yml
-      # (supabase/setup-cli). Bump both together by hand, never one alone.
+      # and flake-check.yml (supabase/setup-cli). Bump all three together by hand.
       - dependency-name: supabase
     groups:
       # Routine bumps: one PR a week per group. Major versions are left out of

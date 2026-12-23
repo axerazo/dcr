@@ -1,0 +1,98 @@
+name: Flake check
+
+# The zero-flake bar (TEST_PLAN §6): every E2E spec 3 times, no retries, against the
+# production build. ci.yml's E2E job allows 2 retries, so it can go green on a flaky test;
+# this one can't. Alex confirms it is green at sign-off (CLAUDE.md "PR flow" step 5).
+#
+# Runs on every push to a PR, drafts included, so the result is there before the PR is
+# marked ready and always belongs to the PR's latest commit.
+#
+# pull_request, so a PR runs its own copy of this file and could weaken it. That shows in
+# the diff, and the checker and Alex review it. Don't switch to pull_request_target to close
+# that gap: it would run PR code with main's trust (see core-guard.yml).
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push cancels a check still running for an older commit.
+concurrency:
+  group: flake-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  scope:
+    name: "Flake check: docs only?"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.files.outputs.docs_only }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2 # the PR merged into main, plus main itself (HEAD^1)
+
+      - name: Look for anything other than .md files
+        id: files
+        # The whole PR against main, not the last push. --no-renames lists both names, so a
+        # spec renamed to .md still counts as a spec. An empty list runs the check.
+        run: |
+          files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          echo "$files"
+          if [ -n "$files" ] && ! grep -qv '\.md$' <<< "$files"; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Only .md files changed, so the flake check is skipped."
+          fi
+
+  flake:
+    name: Flake check
+    needs: scope
+    # Skipped only on a clear "docs only". If the job above fails, this still runs: GitHub
+    # counts a skipped job as passing a required check, so it must never skip by accident.
+    if: ${{ !cancelled() && needs.scope.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # Same setup as ci.yml's E2E job; keep the two in step (the Supabase version too).
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: 2.122.0
+
+      - name: Start Supabase
+        run: supabase start
+
+      - name: Write .env.test
+        run: npm run env:test
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Run every spec 3 times, no retries
+        # The same command as on a PC, plus one flag. It covers a spec that sets its own
+        # retries, which --retries=0 doesn't override.
+        run: npm run test:e2e:flake -- --fail-on-flaky-tests
+
+      - name: Upload Playwright report
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: flake-check-report
+          path: playwright-report/
+          retention-days: 7

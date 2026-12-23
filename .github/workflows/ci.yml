@@ -43,6 +43,8 @@ jobs:
     # Deliberately a separate job from `verify`, not extra steps on it: the unit
     # suite stays fast, and a Playwright failure is distinguishable at a glance.
     #
+    # flake-check.yml repeats this setup; change both together.
+    #
     # No secrets are required. The Supabase keys this job writes into .env.test
     # are the CLI's public demo keys — the same fixed JWTs every local stack
     # ships with. Nothing here is missing; do not add a secret.
