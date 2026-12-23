@@ -247,7 +247,7 @@ Never add the Excel workbook or anything derived from it (Hard rule 3).
    (`.github/workflows/flake-check.yml`). Both run again on every push, drafts included. A PR that
    changes its own checks (`.github/workflows/`, `playwright.config.ts`, the `test:e2e*` scripts)
    says so in its description, and the checker reviews that part first: GitHub runs a PR's own
-   copy of them. A local worktree that pushed a branch **releases it**
+   copy of them (except `Core guard`, which runs from `main`). A local worktree that pushed a branch **releases it**
    (`git switch --detach origin/main`): Git allows a branch to be checked out in only one
    worktree, so otherwise another worktree's `gh pr checkout <N>` fails with "already used by
    worktree".
@@ -260,7 +260,8 @@ Never add the Excel workbook or anything derived from it (Hard rule 3).
      (`gh pr checkout <N>`), makes the change and pushes to the same PR.
 4. **Ready for review is the "checked" signal.** When the builder is done (lint, unit tests,
    build and `Flake check` green, PR description complete, any unblock commit pushed) and the
-   checker has reviewed the PR with no open findings, Alex marks it ready: `gh pr ready <N>`. Spec PRs follow the same
+   checker has reviewed the PR with no open findings, Alex marks it ready: `gh pr ready <N>`. On
+   a `.md`-only PR, `Flake check` shows Skipped instead of green. Spec PRs follow the same
    pattern. Agents open drafts only and never mark a PR ready. Marking ready starts the Claude
    review, and every later push re-runs it. Claude still never merges and never applies
    `core-change-approved`.
@@ -342,7 +343,7 @@ layer (formula correctness, float boundaries) belongs in Vitest, not here.
   - **CI** (`E2E_TARGET=preview` in `ci.yml`), which then uploads that exact `dist/` as the
     `dcr-build-<sha>` artifact.
   - **`npm run test:e2e:flake`**, on GitHub (`Flake check`, every spec) and on a PC (new or
-    changed specs), so both test the same bundle CI does.
+    changed specs), so both test the same kind of build CI does.
 
   Everyday commands (`test:e2e`, `test:e2e:ui`, `test:e2e:headed`) use the fast dev server. To
   run any of them against the build, prefix with `E2E_TARGET=preview` (Git Bash). Service

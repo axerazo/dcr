@@ -85,7 +85,7 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run every spec 3 times, no retries
-        # The same command as on a PC. The extra flag covers a spec that sets its own
+        # The same command as on a PC, plus one flag. It covers a spec that sets its own
         # retries, which --retries=0 doesn't override.
         run: npm run test:e2e:flake -- --fail-on-flaky-tests
 
