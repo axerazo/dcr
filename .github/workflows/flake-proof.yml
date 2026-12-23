@@ -36,7 +36,8 @@ jobs:
       - run: npm run env:test
       - run: npx playwright install --with-deps chromium
       - if: matrix.own
-        run: echo "test.describe.configure({ retries: 2 })" >> e2e/95-planted-flaky.spec.ts
+        run: |
+          echo "test.describe.configure({ retries: 2 })" >> e2e/95-planted-flaky.spec.ts
       - run: ${{ matrix.run }}
         env:
           E2E_TARGET: preview
