@@ -1,0 +1,90 @@
+# Throwaway: the final start step against a real outgoing connection on 54322. Never merged.
+name: Final start step
+on:
+  push:
+    branches: [agent/retry-supabase-start-proof]
+permissions:
+  contents: read
+jobs:
+  s75:
+    name: "FINAL step, connection held through the first start: green expected"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - name: An outgoing connection holds 54322
+        run: |
+          cat > /tmp/srv.py <<'P'
+          import socket
+          s=socket.socket(); s.bind(('127.0.0.1',9999)); s.listen(); c,_=s.accept()
+          while c.recv(99): pass
+          c.close()
+          P
+          cat > /tmp/cli.py <<'P'
+          import socket,time,os
+          s=socket.socket(); s.bind(('0.0.0.0',54322)); s.connect(('127.0.0.1',9999)); open('/tmp/pid','w').write(str(os.getpid())); time.sleep(1800)
+          P
+          nohup python3 /tmp/srv.py >/dev/null 2>&1 & sleep 1
+          nohup python3 /tmp/cli.py >/dev/null 2>&1 & sleep 1
+          ss -tan | grep ':54322 '
+          real=$(command -v supabase); mkdir -p /tmp/bin
+          printf '#!/bin/bash\n"%s" "$@"; rc=$?\nif [ "$1" = stop ]; then kill $(cat /tmp/pid); sleep 1; echo "PROOF: connection closed"; ss -tan | grep ":54322 "; fi\nexit $rc\n' "$real" > /tmp/bin/supabase
+          chmod +x /tmp/bin/supabase; echo /tmp/bin >> "$GITHUB_PATH"
+      - name: Start Supabase
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
+          supabase start || {
+            echo "::warning::Supabase didn't start. Trying once more in 75 seconds."
+            supabase stop --no-backup || true
+            sleep 75
+            supabase start
+          }
+      - run: supabase status -o env | grep -c URL
+  s30:
+    name: "Same with a 30 second wait: red expected"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - name: An outgoing connection holds 54322
+        run: |
+          cat > /tmp/srv.py <<'P'
+          import socket
+          s=socket.socket(); s.bind(('127.0.0.1',9999)); s.listen(); c,_=s.accept()
+          while c.recv(99): pass
+          c.close()
+          P
+          cat > /tmp/cli.py <<'P'
+          import socket,time,os
+          s=socket.socket(); s.bind(('0.0.0.0',54322)); s.connect(('127.0.0.1',9999)); open('/tmp/pid','w').write(str(os.getpid())); time.sleep(1800)
+          P
+          nohup python3 /tmp/srv.py >/dev/null 2>&1 & sleep 1
+          nohup python3 /tmp/cli.py >/dev/null 2>&1 & sleep 1
+          ss -tan | grep ':54322 '
+          real=$(command -v supabase); mkdir -p /tmp/bin
+          printf '#!/bin/bash\n"%s" "$@"; rc=$?\nif [ "$1" = stop ]; then kill $(cat /tmp/pid); sleep 1; echo "PROOF: connection closed"; ss -tan | grep ":54322 "; fi\nexit $rc\n' "$real" > /tmp/bin/supabase
+          chmod +x /tmp/bin/supabase; echo /tmp/bin >> "$GITHUB_PATH"
+      - name: Start Supabase
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
+          supabase start || {
+            echo "::warning::Supabase didn't start. Trying once more in 75 seconds."
+            supabase stop --no-backup || true
+            sleep 30
+            supabase start
+          }
+      - run: supabase status -o env | grep -c URL
+  reserve:
+    name: "Reserved ports are never handed out"
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          IP=$(getent ahostsv4 github.com | head -1 | cut -d' ' -f1)
+          sudo sysctl -qw net.ipv4.ip_local_port_range="54320 54359"
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
+          python3 -c "
+          import socket
+          c=[socket.create_connection(('$IP',443),10) for _ in range(28)]
+          p=sorted(s.getsockname()[1] for s in c); print(len(p),'connections:',p); assert not [x for x in p if x<54330]"
