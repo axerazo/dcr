@@ -142,6 +142,41 @@ opening − debit + credit. Same invariant the golden suite proves at unit level
 through the assembled UI — one invariant, two layers of the pyramid.
 **Traceability:** SPEC §9 Formulas A/C/D.
 
+**Date order, cut and paste (#126, #128)**
+- **Preconditions:** The current month is open, with entries on three dates and at least three
+  entries on the middle date. Next month's register exists and its opening is auto-carried.
+- **Path:** Add an entry dated on the middle date and leave its row → change another entry's Date
+  to the middle date → cut an entry and paste it on another entry of the same date → reload →
+  check next month's opening → copy an entry and paste it on the same date → paste again → cut an
+  entry and paste it on another date.
+- **D1:** A new entry with an earlier date goes last on that date once you leave its row.
+- **D2:** Changing an entry's Date moves it to last on its new date.
+- **C1:** A cut row lands directly above the row you paste on, and is still there after a reload.
+- **C2:** Only the balances between the old and new place change. Actual Balance and next month's
+  opening don't.
+- **P1:** A copied row becomes a new Recorded entry directly above the row you paste on, and the
+  original is unchanged.
+- **P2:** Pasting on another date is refused with a message, and no row or date changes.
+- **P3:** Pasting twice in a row adds only one copy.
+- **Out of scope:** Which fields a copy keeps and void rows (unit tests cover those), and today's
+  date in a blank row (#142; unit tests cover its rule).
+- **Traceability:** SPEC §11 Row Behavior, §16 Row Numbers, Cut, Copy and Paste.
+
+**Sorting is only a view (#129)**
+- **Preconditions:** An open month with several entries whose register order differs from their
+  order by amount.
+- **Path:** Cut a row → click the Debit header → try to cut, copy and paste → edit a Debit →
+  click outside the grid → click the header again, then a third time → sort again → reload.
+- **S1:** The first click sorts lowest first, the second highest first, and the third brings back
+  register order with row 1 in view.
+- **S2:** Sorting changes no entry's running balance and no header balance.
+- **S3:** While sorted, blank rows are hidden, and cut, copy and paste are refused with a message.
+  Clearing the sort brings them all back.
+- **S4:** After a reload, the month shows register order.
+- **S5:** After an edit while sorted, no row moves until you click outside the grid.
+- **Out of scope:** The sort order of each column and where empty cells go (unit tests).
+- **Traceability:** SPEC §16 Sorting by Column.
+
 ### CUJ-03 — Void a transaction (P0)
 **Goal:** User voids an erroneous entry; the record stays visible but no longer counts
 toward any balance.
