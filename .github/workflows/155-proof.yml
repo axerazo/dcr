@@ -1,0 +1,212 @@
+# Throwaway: proof for #155. Lives only on agent/155-proof; never merged.
+name: 155 proof
+on:
+  push:
+    branches: [agent/155-proof]
+permissions:
+  contents: read
+env:
+  E2E_TARGET: preview
+  FORCE_COLOR: 0
+jobs:
+  flake:
+    name: "Probes and every spec 3x, no retries"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start || (supabase stop --no-backup; sleep 30; supabase start)
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e:flake
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: results, path: "test-results/", retention-days: 7 }
+
+  neither:
+    name: "What must not change: passes on main's code and database"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: git fetch --depth=1 origin main && git checkout FETCH_HEAD -- src && git rm -q supabase/migrations/012_*.sql && git status --short
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start || (supabase stop --no-backup; sleep 30; supabase start)
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --grep "Q8:|Q9:|Q20:|Q21:|Q22:|Q23:|Q24:|Q25:|Q26:|Q27:|Q28:|Q29:" --retries=0 --workers=1 --reporter=list
+
+  database-first:
+    name: "Database first: main's app with the new database"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: git fetch --depth=1 origin main && git checkout FETCH_HEAD -- src && git status --short
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start || (supabase stop --no-backup; sleep 30; supabase start)
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --grep "Q8:|Q9:|Q20:|Q21:|Q22:|Q23:|Q24:|Q25:|Q26:|Q27:|Q28:|Q29:|Q18:|Q19:" --retries=0 --workers=1 --reporter=list
+
+  app-first:
+    name: "App first: the new app with main's database"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: git rm -q supabase/migrations/012_*.sql && git status --short
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start || (supabase stop --no-backup; sleep 30; supabase start)
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --grep "Q1:|Q2:|Q3:|Q4:|Q5:|Q6:|Q7:|Q8:|Q9:|Q20:|Q21:|Q22:|Q23:|Q24:|Q25:|Q26:|Q27:|Q28:|Q29:" --retries=0 --workers=1 --reporter=list
+
+  mutant:
+    name: "Mutant: ${{ matrix.name }}"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "main's code and database, before this fix"
+            file: MAIN
+            find: ""
+            replace: ""
+            ids: "1 2 3 4 5 6 7 10 11 12 13 14 15 16 17 18 19 30"
+          - name: "the month stays editable while the lock is being saved"
+            file: src/components/register/monthLock.ts
+            find: "isReadOnly: isLocked || isClosing || relockWaits"
+            replace: "isReadOnly: isLocked || relockWaits"
+            ids: "6 7"
+          - name: "blank rows stay while the lock is being saved"
+            file: src/components/register/monthLock.ts
+            find: "showBlankRows: !isLocked && !isClosing"
+            replace: "showBlankRows: !isLocked"
+            ids: "6 7"
+          - name: "a close is over before the lock shows"
+            file: src/components/register/RegisterView.tsx
+            find: "      if (closed) showStoredLock(closed)\n      else void"
+            replace: "      if (!closed) void"
+            ids: "1 4"
+          - name: "a re-lock is over before the lock shows"
+            file: src/components/register/RegisterView.tsx
+            find: "    showStoredLock(relocked)\n"
+            replace: "    void relocked\n"
+            ids: "3 5"
+          - name: "a failed close leaves the month read-only"
+            file: src/components/register/RegisterView.tsx
+            find: "      endClosing(register.id)\n    }\n  }"
+            replace: "    }\n  }"
+            ids: "8"
+          - name: "a failed re-lock leaves the month read-only"
+            file: src/components/register/RegisterView.tsx
+            find: "void handleRelock().finally(() => endClosing(relockAfterSaves))"
+            replace: "void handleRelock()"
+            ids: "9"
+          - name: "a month being closed holds up every month"
+            file: src/components/register/RegisterView.tsx
+            find: "closing.includes(register.id)"
+            replace: "closing.length > 0"
+            ids: "28"
+          - name: "a refused save doesn't read the month again"
+            file: src/components/register/RegisterView.tsx
+            find: "        queryClient.invalidateQueries({ queryKey: registerKey(month) }),\n"
+            replace: ""
+            ids: "10 11 12 13 14 15 30"
+          - name: "old rows can still reopen a closed month"
+            file: src/components/register/RegisterView.tsx
+            find: "void queryClient.refetchQueries({ queryKey }, { throwOnError: true }).then("
+            replace: "void Promise.resolve().then("
+            ids: "16"
+          - name: "the database lets every entry change through"
+            file: supabase/migrations/012_refuse_changes_to_locked_month.sql
+            find: "BEFORE INSERT OR UPDATE OR DELETE ON public.transactions"
+            replace: "BEFORE DELETE ON public.transactions"
+            ids: "10 11 12 13 18 30"
+          - name: "the database lets new entries through"
+            file: supabase/migrations/012_refuse_changes_to_locked_month.sql
+            find: "BEFORE INSERT OR UPDATE OR DELETE ON public.transactions"
+            replace: "BEFORE UPDATE OR DELETE ON public.transactions"
+            ids: "11 18"
+          - name: "an entry can be moved out of a locked month"
+            file: supabase/migrations/012_refuse_changes_to_locked_month.sql
+            find: "r.id IN (OLD.register_id, NEW.register_id)"
+            replace: "r.id = NEW.register_id"
+            ids: "18"
+          - name: "the database takes any opening that isn't entered by hand"
+            file: supabase/migrations/012_refuse_changes_to_locked_month.sql
+            find: "IF OLD.is_manual_opening OR NEW.is_manual_opening OR NEW.opening_balance IS DISTINCT FROM carried THEN"
+            replace: "IF NEW.is_manual_opening THEN"
+            ids: "19"
+          - name: "the database takes an opening entered by hand"
+            file: supabase/migrations/012_refuse_changes_to_locked_month.sql
+            find: "IF OLD.is_manual_opening OR NEW.is_manual_opening OR NEW.opening_balance IS DISTINCT FROM carried THEN"
+            replace: "IF NEW.opening_balance IS DISTINCT FROM carried AND NOT NEW.is_manual_opening THEN"
+            ids: "15 19"
+          - name: "the database refuses the re-lock carry too"
+            file: supabase/migrations/012_refuse_changes_to_locked_month.sql
+            find: "IF OLD.is_manual_opening OR NEW.is_manual_opening OR NEW.opening_balance IS DISTINCT FROM carried THEN"
+            replace: "IF TRUE THEN"
+            ids: "22 23 30"
+          - name: "the carry works only within one year"
+            file: supabase/migrations/012_refuse_changes_to_locked_month.sql
+            find: "prev.year * 12 + prev.month = OLD.year * 12 + OLD.month - 1"
+            replace: "prev.year = OLD.year AND prev.month = OLD.month - 1"
+            ids: "23"
+          - name: "a window that is out of date can set a closed month to ready to close"
+            file: supabase/migrations/012_refuse_changes_to_locked_month.sql
+            find: "  IF NEW.is_locked\n    AND OLD"
+            replace: "  IF FALSE\n    AND OLD"
+            ids: "17"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Plant the bug
+        env:
+          FIND: ${{ matrix.find }}
+          REPLACE: ${{ matrix.replace }}
+          FILE: ${{ matrix.file }}
+        run: |
+          if [ "$FILE" = MAIN ]; then git fetch --depth=1 origin main && git checkout FETCH_HEAD -- src && git rm -q supabase/migrations/012_*.sql && git status --short; exit; fi
+          node -e '
+            const fs = require("fs"), { FILE, FIND, REPLACE } = process.env
+            const un = (s) => s
+            const src = fs.readFileSync(FILE, "utf8")
+            if (src.split(un(FIND)).length !== 2) throw new Error("planted bug must match exactly once")
+            fs.writeFileSync(FILE, src.replace(un(FIND), () => un(REPLACE)))'
+          git diff
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start || (supabase stop --no-backup; sleep 30; supabase start)
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - name: Every listed test must catch it, on a line with its own id
+        env:
+          IDS: ${{ matrix.ids }}
+        run: |
+          set +e
+          grep=$(for i in $IDS; do printf 'Q%s:|' "$i"; done); grep=${grep%|}
+          npx playwright test --grep "$grep" --retries=0 --workers=1 --reporter=list > out.txt 2>&1
+          cat out.txt
+          echo "---- failing lines"
+          grep -E '^ *> +[0-9]+ \|' out.txt | tee lines.txt
+          bad=0
+          for i in $IDS; do grep -q "'Q$i: " lines.txt && echo "Q$i KILLED" || { echo "Q$i SURVIVED"; bad=1; }; done
+          grep -qvE "$grep" lines.txt && { echo "WRONG LINE"; bad=1; }
+          exit $bad
