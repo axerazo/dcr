@@ -1,0 +1,42 @@
+# Throwaway: what the flake check is compared with. Never merged.
+name: Flake check proof
+on:
+  push:
+    branches: [agent/flake-check-proof]
+permissions:
+  contents: read
+concurrency:
+  group: flake-proof-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    name: "${{ matrix.name }}"
+    if: contains(github.event.head_commit.message, '[compare]')
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "Normal CI command, all specs + the planted flaky test"
+            run: "npm run test:e2e"
+          - name: "Spec sets its own retries: flake command WITHOUT the extra flag"
+            own: true
+            run: "npm run test:e2e:flake -- e2e/95-planted-flaky.spec.ts"
+          - name: "Spec sets its own retries: flake command WITH the extra flag"
+            own: true
+            run: "npm run test:e2e:flake -- --fail-on-flaky-tests e2e/95-planted-flaky.spec.ts"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - if: matrix.own
+        run: echo "test.describe.configure({ retries: 2 })" >> e2e/95-planted-flaky.spec.ts
+      - run: ${{ matrix.run }}
+        env:
+          E2E_TARGET: preview

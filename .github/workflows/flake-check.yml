@@ -11,16 +11,17 @@ name: Flake check
 # the diff, and the checker and Alex review it. Don't switch to pull_request_target to close
 # that gap: it would run PR code with main's trust (see core-guard.yml).
 
+# THROWAWAY COPY for the proof: runs on a push instead of a PR. Never merged.
 on:
-  pull_request:
-    branches: [main]
+  push:
+    branches: [agent/flake-check-proof]
 
 permissions:
   contents: read
 
 # A newer push cancels a check still running for an older commit.
 concurrency:
-  group: flake-check-${{ github.event.pull_request.number }}
+  group: flake-check-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
