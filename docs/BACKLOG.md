@@ -149,9 +149,12 @@
   - Found by the #154 checker (2026-12-22) by running the components against a stand-in database, not in a browser; `main` did the same before #154. Save a new opening balance in November with ✓, then open a December that doesn't exist yet before that save is back: December is created from November's old closing balance. It corrects itself the next time November is opened, unless one of the two has been closed by then.
   - Cause: the new month is created from the balance the database holds at that moment (SPEC §11 auto-carry), and nothing waits for a save still under way in another month.
 
-- **A month that was just closed or re-locked can take edits until the screen catches up** (build)
-  - Found by the #152 checker (2026-12-22) by running the components against a stand-in database with slow reads, not in a browser. The lock is stored first and the month is read again after that. If that read is slow or fails, the month still looks open: opening the pencil again and saving changed the opening of a month that was already locked. From the code, a register cell can do the same. `main` did this before #152.
-  - Cause: `useUpdateRegister` doesn't wait for the new read, and nothing refuses the write in a locked month. Proposed: wait for the read before the close or re-lock counts as done, and decide whether the database should refuse writes to a locked month.
+- **Close & Archive in a window that is out of date can put an old amount in the next month** (plan)
+  - Found while building #155 (2026-12-23) by running the components against a stand-in database, not in a browser; `main` does the same. Two windows show November ready to close. In one, change an entry and close November: December opens with the new balance. Then click Close & Archive in the other window, which still shows the old amounts: December's opening goes back to the old closing balance, and nothing says so. From the code, Relock Register can do the same.
+  - #155 doesn't stop it, because December is open: a locked month refuses the wrong amount, an open one takes it. Proposed: read the month again when either button is clicked, and carry on only if nothing changed.
+
+- **Some closes and re-locks are logged twice** (plan)
+  - Found while building #155 (2026-12-23), the same way; `main` does the same. Closing a month whose next month is already archived writes `month_hard_closed` twice: once from the close itself and once from the correction that runs when the month is shown. A double click on Relock Register re-locks twice, so it writes `re-locked` and each `opening_balance_updated` twice. No balance is wrong.
 
 - **"Set Opening Balance" (account setup) drops characters while you type** (UI-only, plan)
   - Found while building #148 (2026-12-22), read from the code. `OpeningBalanceModal.tsx` removes anything that isn't a digit, dot or minus as it is typed, so `1o0` becomes `10` and `25,00` becomes `2500` in the field. What it saves is what the field shows, unlike the bug in #148, but the last step ("Lock opening balance?") doesn't repeat the amount.

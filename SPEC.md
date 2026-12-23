@@ -532,6 +532,9 @@ There is no intermediate "acknowledged but not yet archived" suppression state. 
 - The **current month** is always editable
 - **Past months** are locked by default (read-only)
 - **Future months** have no register until the user creates one; once created via the Initialize modal (§11), the month is editable like any other `month_status = 'open'` month — no lock, no unlock flow required
+- A month is read-only from the moment Close & Archive or Relock Register is clicked, not only once it shows as locked. If the close or re-lock fails or is refused, it can be edited again (#155)
+- The database refuses changes to a locked month too, so a window that still shows it as open can't change it: adding, editing, voiding or moving an entry, changing a status, and changing the opening balance. That window shows a red message with the reason, and then the month as locked. A cell still open there closes as Escape does (#155)
+- One change to a locked month is allowed: the opening balance a re-lock carries forward (§11). The database accepts it only when it equals the closing balance of the month right before, that month is locked too, and the opening wasn't entered by hand (#155)
 
 ### Unlocking a Locked Month
 1. User navigates to a past month
@@ -813,6 +816,8 @@ timestamp       TIMESTAMPTZ DEFAULT now() NOT NULL
 ```
 
 ### Balance Computation (Application Layer — Never SQL Stored)
+The database works out one closing balance itself, only to check the opening a re-lock carries into a locked month (§12, migration 012). It is never stored.
+
 ```typescript
 function computeRunningBalance(
   openingBalance: number,
