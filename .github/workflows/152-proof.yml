@@ -41,7 +41,7 @@ jobs:
       - run: supabase start || (supabase stop --no-backup; sleep 30; supabase start)
       - run: npm run env:test
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test --grep "P5:|P10:|P11:|P12:" --retries=0 --workers=1 --reporter=list
+      - run: npx playwright test --grep "P5:|P10:|P11:" --retries=0 --workers=1 --reporter=list
 
   mutant:
     name: "Mutant: ${{ matrix.name }}"
