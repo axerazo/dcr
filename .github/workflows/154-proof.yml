@@ -1,0 +1,153 @@
+# Throwaway: proof for #154. Lives only on agent/154-proof; never merged.
+name: 154 proof
+on:
+  push:
+    branches: [agent/154-proof]
+permissions:
+  contents: read
+env:
+  E2E_TARGET: preview
+  FORCE_COLOR: 0
+jobs:
+  flake:
+    name: Every spec 3x, no retries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start || (supabase stop --no-backup; sleep 30; supabase start)
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e:flake
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: results, path: "test-results/", retention-days: 7 }
+
+  same-as-main:
+    name: "What must not change: the same tests pass on main's code"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: git fetch --depth=1 origin main && git checkout FETCH_HEAD -- src && git status --short
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start || (supabase stop --no-backup; sleep 30; supabase start)
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --grep "Q8:|Q9:|Q11:|Q12:" --retries=0 --workers=1 --reporter=list
+
+  mutant:
+    name: "Mutant: ${{ matrix.name }}"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "main's code, before this fix"
+            file: MAIN
+            ids: "1 2 3 4 5 6 7 10 13"
+          - name: "neither waits for the opening balance (the reported bug)"
+            file: src/components/register/RegisterView.tsx
+            find: "const isSaving = gridSaving || (!!register && openingSaves.includes(register.id))"
+            replace: "const isSaving = gridSaving"
+            ids: "1 2 4 7 10 13"
+          - name: "only Close & Archive doesn't wait"
+            file: src/components/register/RegisterView.tsx
+            find: "isStale={isSaving ||"
+            replace: "isStale={gridSaving ||"
+            ids: "1 2"
+          - name: "only a re-lock doesn't wait"
+            file: src/components/register/RegisterView.tsx
+            find: "    if (!relockAfterSaves || isSaving) return"
+            replace: "    if (!relockAfterSaves || gridSaving) return"
+            ids: "4 7 10 13"
+          - name: "the wait ends before the new balance is on screen"
+            file: src/components/register/RegisterView.tsx
+            find: "          queryClient.setQueryData<DbRegister | null>(\n            queryKey,\n            (shown) => shown && { ...shown, opening_balance, is_manual_opening },\n          )\n"
+            replace: ""
+            ids: "3 5"
+          - name: "a re-lock no longer waits for a register cell (#127)"
+            file: src/components/register/RegisterView.tsx
+            find: "const isSaving = gridSaving || (!!register && openingSaves.includes(register.id))"
+            replace: "const isSaving = !!register && openingSaves.includes(register.id)"
+            ids: "9"
+          - name: "a save in one month holds up every month"
+            file: src/components/register/RegisterView.tsx
+            find: "openingSaves.includes(register.id))"
+            replace: "openingSaves.length > 0)"
+            ids: "12"
+          - name: "a re-lock goes ahead after the save fails"
+            file: src/components/register/RegisterView.tsx
+            find: "          setRelockAfterSaves((waiting) => (waiting === id ? null : waiting))\n"
+            replace: ""
+            ids: "7"
+          - name: "a failed save says nothing"
+            file: src/components/register/RegisterView.tsx
+            find: "          setSaveError({ key: `opening:${id}`, message: describeSaveError('opening', err, MONTH_NAMES[month - 1]) })\n"
+            replace: ""
+            ids: "6 7"
+          - name: "the red message stays after a good save"
+            file: src/components/register/RegisterView.tsx
+            find: "          clearSaveError(`opening:${id}`)\n"
+            replace: ""
+            ids: "6"
+          - name: "the wait never ends after a failed save"
+            file: src/components/register/RegisterView.tsx
+            find: "          await queryClient.invalidateQueries({ queryKey })\n        }\n"
+            replace: "          await queryClient.invalidateQueries({ queryKey })\n          return\n        }\n"
+            ids: "6 7"
+          - name: "Close & Archive can never be pressed"
+            file: src/components/register/RegisterView.tsx
+            find: "isStale={isSaving ||"
+            replace: "isStale={true || isSaving ||"
+            ids: "8"
+          - name: "an opening change no longer rolls over live"
+            file: src/components/register/RegisterView.tsx
+            find: "    if (!shouldAutoUpdateNextOpening({ register, nextMonthReg, closingBalance })) return"
+            replace: "    if (nextMonthReg || !shouldAutoUpdateNextOpening({ register, nextMonthReg, closingBalance })) return"
+            ids: "11"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Plant the bug
+        env:
+          FIND: ${{ matrix.find }}
+          REPLACE: ${{ matrix.replace }}
+          FILE: ${{ matrix.file }}
+        run: |
+          if [ "$FILE" = MAIN ]; then git fetch --depth=1 origin main && git checkout FETCH_HEAD -- src && git status --short; exit; fi
+          node -e '
+            const fs = require("fs"), { FILE, FIND, REPLACE } = process.env
+            const un = (s) => s
+            const src = fs.readFileSync(FILE, "utf8")
+            if (src.split(un(FIND)).length !== 2) throw new Error("planted bug must match exactly once")
+            fs.writeFileSync(FILE, src.replace(un(FIND), () => un(REPLACE)))'
+          git diff
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: supabase start || (supabase stop --no-backup; sleep 30; supabase start)
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - name: Every listed test must catch it, on a line with its own id
+        env:
+          IDS: ${{ matrix.ids }}
+        run: |
+          set +e
+          grep=$(for i in $IDS; do printf 'Q%s:|' "$i"; done); grep=${grep%|}
+          npx playwright test --grep "$grep" --retries=0 --workers=1 --reporter=list > out.txt 2>&1
+          cat out.txt
+          echo "---- failing lines"
+          grep -E '^ *> +[0-9]+ \|' out.txt | tee lines.txt
+          bad=0
+          for i in $IDS; do grep -q "'Q$i: " lines.txt && echo "Q$i KILLED" || { echo "Q$i SURVIVED"; bad=1; }; done
+          grep -qvE "$grep" lines.txt && { echo "WRONG LINE"; bad=1; }
+          exit $bad
