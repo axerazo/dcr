@@ -153,6 +153,10 @@
   - Found while building #155 (2026-12-23) by running the components against a stand-in database, not in a browser; `main` does the same. Two windows show November ready to close. In one, change an entry and close November: December opens with the new balance. Then click Close & Archive in the other window, which still shows the old amounts: December's opening goes back to the old closing balance, and nothing says so. From the code, Relock Register can do the same.
   - #155 doesn't stop it, because December is open: a locked month refuses the wrong amount, an open one takes it. Proposed: read the month again when either button is clicked, and carry on only if nothing changed.
 
+- **An edit and a row move at the same instant can block each other** (touches-data, plan)
+  - Found by the #155 checker (2026-12-23) under an artificial load on Postgres 16. Since migration 012 an edit holds the entry and then the month, while a move (migration 011) holds the month and then its entries. If two windows do both on the same date within the same few milliseconds, Postgres stops one after about a second. That window shows the red message ("deadlock detected") and nothing of it is saved, so trying again works.
+  - Proposed: leave it, unless it ever shows up in real use.
+
 - **Some closes and re-locks are logged twice** (plan)
   - Found while building #155 (2026-12-23), the same way; `main` does the same. Closing a month whose next month is already archived writes `month_hard_closed` twice: once from the close itself and once from the correction that runs when the month is shown. A double click on Relock Register re-locks twice, so it writes `re-locked` and each `opening_balance_updated` twice. No balance is wrong.
 

@@ -462,6 +462,7 @@ export function RegisterView({ account }: RegisterViewProps) {
       // Together, so the month never looks open in between. At the end, because the stale
       // soft_closed correction above would repeat the hard close.
       if (closed) showStoredLock(closed)
+      else void rereadMonth(register) // it may have been stored all the same
       endClosing(register.id)
     }
   }
@@ -648,11 +649,16 @@ export function RegisterView({ account }: RegisterViewProps) {
     // effect will immediately promote to hard_closed if the next month is already archived.
     // Decision: statusAfterRelock.
     const relockStatus = statusAfterRelock(register)
-    const relocked = await updateRegister.mutateAsync({
-      id: register.id,
-      is_locked: true,
-      ...(relockStatus ? { month_status: relockStatus } : {}),
-    })
+    const relocked = await updateRegister
+      .mutateAsync({
+        id: register.id,
+        is_locked: true,
+        ...(relockStatus ? { month_status: relockStatus } : {}),
+      })
+      .catch((err) => {
+        void rereadMonth(register) // it may have been stored all the same
+        throw err
+      })
     showStoredLock(relocked)
     await writeAuditEntry({
       user_id: user.id,
@@ -772,11 +778,17 @@ export function RegisterView({ account }: RegisterViewProps) {
       if (suggestion.suggested_status && suggestion.transaction_id) {
         const tx = transactions.find((t) => t.id === suggestion.transaction_id)
         if (tx) {
-          await updateTransactionStatus.mutateAsync({
-            id: tx.id,
-            register_id: register.id,
-            status: suggestion.suggested_status,
-          })
+          try {
+            await updateTransactionStatus.mutateAsync({
+              id: tx.id,
+              register_id: register.id,
+              status: suggestion.suggested_status,
+            })
+          } catch (err) {
+            setSaveError({ key: tx.id, message: describeSaveError('edit', err, tx.description) })
+            void rereadMonth(register)
+            throw err // so the panel doesn't show it as accepted
+          }
           await writeAuditEntry({
             user_id: user.id,
             account_id: account.id,
@@ -792,7 +804,7 @@ export function RegisterView({ account }: RegisterViewProps) {
       }
       // No-op accept for informational / no-status suggestions
     },
-    [register, user, account.id, transactions, updateTransactionStatus],
+    [register, user, account.id, transactions, updateTransactionStatus, rereadMonth],
   )
 
   const handleIgnoreSuggestion = useCallback(
@@ -1233,7 +1245,8 @@ export function RegisterView({ account }: RegisterViewProps) {
           </span>
           <button
             onClick={handleReopen}
-            className="px-3 py-1 text-xs bg-blue-700 text-white rounded-sm hover:bg-blue-600"
+            disabled={isClosing} // the close is still finishing
+            className="px-3 py-1 text-xs bg-blue-700 text-white rounded-sm hover:bg-blue-600 disabled:opacity-50"
           >
             Reopen {MONTH_NAMES[activeMonth - 1]}
           </button>
@@ -1248,7 +1261,8 @@ export function RegisterView({ account }: RegisterViewProps) {
           </span>
           <button
             onClick={() => setShowUnlockDialog(true)}
-            className="px-3 py-1 text-xs bg-white border border-slate-400 rounded-sm hover:bg-slate-50 text-slate-700"
+            disabled={isClosing} // the close or re-lock is still finishing
+            className="px-3 py-1 text-xs bg-white border border-slate-400 rounded-sm hover:bg-slate-50 text-slate-700 disabled:opacity-50"
           >
             Unlock to Edit
           </button>
@@ -1263,7 +1277,8 @@ export function RegisterView({ account }: RegisterViewProps) {
           </span>
           <button
             onClick={() => setShowUnlockDialog(true)}
-            className="px-3 py-1 text-xs bg-white border border-slate-300 rounded-sm hover:bg-slate-50 text-slate-700"
+            disabled={isClosing}
+            className="px-3 py-1 text-xs bg-white border border-slate-300 rounded-sm hover:bg-slate-50 text-slate-700 disabled:opacity-50"
           >
             Unlock to Edit
           </button>
@@ -1324,7 +1339,7 @@ export function RegisterView({ account }: RegisterViewProps) {
       />
 
       {/* AI Reconciliation panel — slide-in from right */}
-      {showReconciliationPanel && reconciliationResult && balances && (
+      {showReconciliationPanel && !isReadOnly && reconciliationResult && balances && (
         <ReconciliationPanel
           monthLabel={monthLabel}
           accountNickname={account.nickname}
