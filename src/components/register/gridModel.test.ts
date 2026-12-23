@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  AMOUNT_MESSAGE,
   BLANK_VALUES,
   EDIT_ORDER,
   blankRowCount,
@@ -134,13 +135,19 @@ describe('startingDate (#127)', () => {
 })
 
 describe('parseCell (SPEC §17)', () => {
-  it('reads amounts and rounds them to cents', () => {
-    expect(parseCell('debit', '$1,234.567', false)).toEqual({ ok: true, changes: { debit: 1234.57 } })
+  it('reads an amount exactly as typed, and an emptied cell clears it', () => {
+    expect(parseCell('debit', '$1,234.56', false)).toEqual({ ok: true, changes: { debit: 1234.56 } })
+    expect(parseCell('credit', '.50', true)).toEqual({ ok: true, changes: { credit: 0.5 } })
+    expect(parseCell('debit', '', true)).toEqual({ ok: true, changes: { debit: null } })
     expect(parseCell('credit', ' ', false)).toEqual({ ok: true, changes: { credit: null } })
   })
 
-  it.each(['abc', '0', '-5', '0.001'])('refuses the amount "%s"', (text) => {
-    expect(parseCell('debit', text, false).ok).toBe(false)
+  it.each([
+    'abc', '0', '-5', '0.001',
+    '1o0', '10abc', '12.5.0', '1-2', '25,00', '1,23', '12.345', '$1,234.567', // #148
+  ])('refuses the amount "%s"', (text) => {
+    expect(parseCell('debit', text, false)).toEqual({ ok: false, message: AMOUNT_MESSAGE })
+    expect(parseCell('credit', text, true)).toEqual({ ok: false, message: AMOUNT_MESSAGE })
   })
 
   it('takes only whole check numbers above 0', () => {

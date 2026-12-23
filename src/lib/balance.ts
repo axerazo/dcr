@@ -141,15 +141,24 @@ export function formatCurrency(value: number | null | undefined): string {
 }
 
 /**
- * Parse a currency input string to a number.
- * Strips $, commas, leading/trailing whitespace.
- * Returns null if the result is not a valid positive number.
+ * One amount and nothing else: an optional minus and $, digits with or without thousands
+ * commas, at most 2 decimals. 1,234.50 is an amount; 1o0, 25,00 and 12.345 are not.
  */
+const AMOUNT = /^-?\$?\s*(?:(?:\d+|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d{0,2})?|\.\d{1,2})$/
+
+/**
+ * Read a typed amount: any sign, 0 included (an opening balance; SPEC §17).
+ * Returns null unless the whole text is an amount. It never reads part of it, and never
+ * rounds, so what is saved is what was typed (#148).
+ */
+export function parseAmount(raw: string): number | null {
+  const text = raw.trim()
+  if (!AMOUNT.test(text)) return null
+  return Number(text.replace(/[$,\s]/g, '')) || 0 // || 0: "-0" is plain 0
+}
+
+/** Read a typed Debit or Credit: an amount above 0 (SPEC §17), or null. */
 export function parseCurrencyInput(raw: string): number | null {
-  const stripped = raw.replace(/[$,\s]/g, '')
-  if (stripped === '' || stripped === '-') return null
-  const n = parseFloat(stripped)
-  if (isNaN(n) || n <= 0) return null
-  // Round to 2 decimal places
-  return Math.round(n * 100) / 100
+  const amount = parseAmount(raw)
+  return amount !== null && amount > 0 ? amount : null
 }

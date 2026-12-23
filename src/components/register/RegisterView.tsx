@@ -14,7 +14,7 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useRegister, useCreateRegister, useUpdateRegister, useMostRecentRegisterBefore } from '@/hooks/useRegister'
 import { useTransactions, useAddTransaction, useUpdateTransaction, useUpdateTransactionStatus, useDeleteTransaction, useReorderTransactions } from '@/hooks/useTransactions'
-import { computeBalanceSummary, computeClosingBalance, formatCurrency } from '@/lib/balance'
+import { computeBalanceSummary, computeClosingBalance, formatCurrency, parseAmount } from '@/lib/balance'
 import { withRowOrderForDateChange, type RowOrderChange } from '@/lib/rowOrder'
 import { pendingTransactionCount } from '@/lib/monthStatus'
 import {
@@ -41,6 +41,7 @@ import {
   type RelockCarryForward,
 } from '@/lib/rollover'
 import { fetchCarryForwardMonths } from '@/hooks/relockCarryForwardData'
+import { OPENING_MESSAGE } from './gridModel'
 import { relockSuccessMessage, relockSuccessDuration } from './relockMessage'
 import { writeAuditEntry } from '@/lib/audit'
 import { buildMoveAuditEntries, buildTransactionAuditEntries, isAuditedEditRegister } from '@/lib/transactionAudit'
@@ -1265,12 +1266,14 @@ interface InitRegisterFormProps {
 
 function InitRegisterForm({ month, year, onInit, isLoading }: InitRegisterFormProps) {
   const [value, setValue] = useState('')
+  const [refused, setRefused] = useState(false)
   const monthName = MONTH_NAMES[month - 1]
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    const n = parseFloat(value.replace(/[$,]/g, ''))
-    if (!isNaN(n)) onInit(n)
+    const amount = parseAmount(value)
+    setRefused(amount === null)
+    if (amount !== null) onInit(amount)
   }
 
   return (
@@ -1295,6 +1298,7 @@ function InitRegisterForm({ month, year, onInit, isLoading }: InitRegisterFormPr
             className="w-full border border-slate-300 rounded-sm px-3 py-2 text-sm focus:outline-hidden focus:border-blue-400"
             autoFocus
           />
+          {refused && <p role="alert" className="mt-1 text-xs text-red-700">{OPENING_MESSAGE}</p>}
         </div>
         <button
           type="submit"
