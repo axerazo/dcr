@@ -2,7 +2,7 @@ import { test, expect as baseExpect } from './fixtures/register'
 import { RegisterPage } from './pages/RegisterPage'
 
 // Throwaway: the PR's manual steps for #154, clicked through on a slow connection like the "3G" setting in Chrome's
-// DevTools (2 seconds a request). Checks that a person sees the fix, and that the same steps fail on main.
+// DevTools (2 seconds a request). soft: on main every step still runs, so each one's failure shows (Q15: the re-lock). Checks that a person sees the fix, and that the same steps fail on main.
 const expect = baseExpect.configure({ timeout: 60_000 })
 test.use({ viewport: { width: 1440, height: 900 }, actionTimeout: 30_000 })
 
@@ -35,7 +35,7 @@ test('Q14: the manual steps', async ({ page, seed }) => {
     // 2. Close & Archive waits
     await slow(true)
     await change('1100')
-    await expect(register.closeArchiveButton, 'Q14: greyed out right after ✓').toBeDisabled({ timeout: 1_000 })
+    await expect.soft(register.closeArchiveButton, 'Q14: greyed out right after ✓').toBeDisabled({ timeout: 1_000 })
     await expect(register.closeArchiveButton, 'Q14: then it can be pressed').toBeEnabled()
     await slow(false)
     await expect(opening, 'Q14: the new opening shows').toContainText('$1,100.00')
@@ -59,10 +59,10 @@ test('Q14: the manual steps', async ({ page, seed }) => {
     await page.waitForTimeout(700)      // a person's click
     await register.relockButton.click()
     const from = Date.now()
-    await expect(register.relockSuccess, 'Q14: the message names September').toHaveText('Success! August has been re-locked. September\'s opening updated to $1,990.00.')
+    await expect.soft(register.relockSuccess, 'Q15: the message names September').toHaveText('Success! August has been re-locked. September\'s opening updated to $1,990.00.', { timeout: 40_000 })
     test.info().annotations.push({ type: 'seconds until the message', description: String((Date.now() - from) / 1000) })
     console.log('Q14 seconds until the message', (Date.now() - from) / 1000)
     await slow(false)
     await register.goToMonth(september)
-    await expect(opening, 'Q14: September has the new opening').toContainText('$1,990.00')
+    await expect.soft(opening, 'Q15: September has the new opening').toContainText('$1,990.00')
 })

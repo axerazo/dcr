@@ -52,7 +52,7 @@ jobs:
         include:
           - name: "main's code, before this fix"
             file: MAIN
-            ids: "1 2 3 4 5 6 7 10 13 14"
+            ids: "1 2 3 4 5 6 7 10 13 14 15"
           - name: "neither waits for the opening balance (the reported bug)"
             file: src/components/register/RegisterView.tsx
             find: "const isSaving = gridSaving || (!!register && openingSaves.includes(register.id))"
