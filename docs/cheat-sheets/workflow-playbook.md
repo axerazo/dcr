@@ -14,10 +14,7 @@ in CLAUDE.md ("Who builds, who checks", "PR flow"). Git and PR commands are in
       match. Done in #57; the contract is `docs/PLANNING_HANDOFF.md`.
 - [x] Core guard is listed as Required in the "main: PR + CI required" ruleset, with
       "Lint, build, test" and "E2E (Playwright)" (confirmed 2026-12-18).
-- [ ] Add **Flake check** to the same ruleset as Required, once its PR has merged: repo Settings →
-      Rules → Rulesets → "main: PR + CI required" → Require status checks to pass → Add checks →
-      `Flake check` → Save changes. Until then a red or unfinished flake check doesn't stop a merge.
-      Afterwards, add it to the required checks named in CLAUDE.md and the Git cheat sheet.
+- [x] **Flake check** is Required in the same ruleset. Done 2026-12-23.
 - [x] Allow the safe commands in `.claude/settings.json`: the agent allow tier covers lint, unit
       and E2E tests, build, `git add`/`commit`, pushes to `agent/*` and draft PRs. It grows only
       through PRs you approve (progressive autonomy).
