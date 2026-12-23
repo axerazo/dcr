@@ -104,10 +104,10 @@ export function RegisterView({ account }: RegisterViewProps) {
   // AI Reconciliation session — SPEC §13 §14
   const [isReconciling, setIsReconciling] = useState(false)
   const [reconcileError, setReconcileError] = useState<string | null>(null)
-  // A failed transaction edit, add or void (#119): shown until dismissed, a later
-  // successful save of the same transaction (or of a new one, for a failed add), or a
-  // move to another month. Before #119 these failed silently. `key` is the
-  // transaction id, or 'add' for the new-transaction row.
+  // A failed transaction edit, add or void (#119), or opening balance (#154): shown until
+  // dismissed, a later successful save of the same thing (or of a new transaction, for a
+  // failed add), or a move to another month. Before #119 these failed silently. `key` is the
+  // transaction id, 'add' for the new-transaction row, or 'opening:' and the register id.
   const [saveError, setSaveError] = useState<{ key: string; message: string } | null>(null)
   const clearSaveError = useCallback(
     (key: string) => setSaveError((e) => (e?.key === key ? null : e)),
@@ -928,10 +928,10 @@ export function RegisterView({ account }: RegisterViewProps) {
             queryKey,
             (shown) => shown && { ...shown, opening_balance, is_manual_opening },
           )
-          clearSaveError('opening')
+          clearSaveError(`opening:${id}`)
         } catch (err) {
           setRelockAfterSaves((waiting) => (waiting === id ? null : waiting))
-          setSaveError({ key: 'opening', message: describeSaveError('opening', err, MONTH_NAMES[month - 1]) })
+          setSaveError({ key: `opening:${id}`, message: describeSaveError('opening', err, MONTH_NAMES[month - 1]) })
           // It may have been stored all the same (only the answer was lost), so read it again
           await queryClient.invalidateQueries({ queryKey })
         }
@@ -1133,7 +1133,7 @@ export function RegisterView({ account }: RegisterViewProps) {
         </div>
       )}
 
-      {/* Failed transaction save (#119) */}
+      {/* Failed transaction (#119) or opening balance (#154) save */}
       {saveError && (
         <div
           role="alert"

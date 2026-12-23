@@ -123,7 +123,7 @@
 - **Save failures: decide what the user sees when a save fails** (touches-core, needs-decision)
   - Raised by Alex on 2026-12-05 while revising CUJ-07's oracle. He left it out of CUJ-07 on purpose: it is a product decision for the whole app, not a re-lock detail, so discuss it first, then implement.
   - Today: register and transaction saves have no error handling for the user. `handleRelock`, `handleUnlockConfirm`, `handleReopen` and the close flow in `RegisterView.tsx` await the update with no `try`/`catch`, and the TanStack Query mutation hooks in `src/hooks/` define no `onError`. A failed save shows nothing, and `handleRelock` has already cleared the session unlock state before its write. Only account setup, the opening-balance modal, login and the AI reconciliation run show an error.
-  - Since then: a failed transaction save shows a red message (#119), and so does a failed opening balance save (#154, decided by Alex 2026-12-22). Still silent: closing, re-locking, unlocking, reopening and the automatic carry-forward.
+  - Since then: a failed transaction save shows a red message (#119), and so does a failed opening balance save (#154, decided by Alex 2026-12-22). Still silent: closing, unlocking, reopening, storing the lock itself on a re-lock, and the automatic carry-forward.
   - Decide before building: which failures count (network down, session expired, permission or RLS refusal, validation); what the user sees (inline message, banner, toast) and whether it needs a click; whether the screen rolls back to the last saved state or keeps the edit for a retry; and whether a failed write to a closed month still writes an audit entry.
   - Once decided: a SPEC line (§16 UI or §17 Validation), then the code. The handlers live in `RegisterView.tsx`, which is no longer core (#64); a fix that changes a status or roll-over decision still goes in `rollover.ts` and through the Core guard. E2E would fake the failure with `page.route()`, so check it against the 12-CUJ cap before adding a journey for it.
 
@@ -144,6 +144,10 @@
 - **Closing a prompt can leave row 1 out of view** (UI-only, plan)
   - Found by the #146 checker (2026-12-22), read from the code, not seen on screen; `main` did the same before #146. A cleared month can open with the close prompt showing and its latest entry not fitting under it, so it opens scrolled. After "Not Yet" the whole month would fit, but the view stays where it was, with the first rows hidden.
   - SPEC §11: the view isn't placed again once the user has clicked. Decide whether dismissing a prompt should be an exception.
+
+- **Opening a new month right after changing the month before can create it from the old balance** (touches-core, plan)
+  - Found by the #154 checker (2026-12-22) by running the components against a stand-in database, not in a browser; `main` did the same before #154. Save a new opening balance in November with ✓, then open a December that doesn't exist yet before that save is back: December is created from November's old closing balance. It corrects itself the next time November is opened, unless one of the two has been closed by then.
+  - Cause: the new month is created from the balance the database holds at that moment (SPEC §11 auto-carry), and nothing waits for a save still under way in another month.
 
 - **A month that was just closed or re-locked can take edits until the screen catches up** (build)
   - Found by the #152 checker (2026-12-22) by running the components against a stand-in database with slow reads, not in a browser. The lock is stored first and the month is read again after that. If that read is slow or fails, the month still looks open: opening the pencil again and saving changed the opening of a month that was already locked. From the code, a register cell can do the same. `main` did this before #152.
