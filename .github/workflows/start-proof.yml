@@ -1,0 +1,95 @@
+# Throwaway: proof for the Supabase start retry. Never merged.
+name: Start retry proof
+on:
+  push:
+    branches: [agent/retry-supabase-start-proof]
+permissions:
+  contents: read
+jobs:
+  old:
+    name: "OLD step, port taken: red expected"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - name: Take port 54322
+        run: |
+          python3 -c "
+          import socket,time
+          s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); s.bind(('0.0.0.0',54322)); s.listen(); time.sleep(900)" & 
+          sleep 2; ss -ltn | grep 54322
+      - name: Start Supabase
+        id: start
+        run: |
+          supabase start
+  new_ok:
+    name: "NEW step, port taken then released: green expected"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - name: Take port 54322
+        run: |
+          python3 -c "
+          import socket,time
+          s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); s.bind(('0.0.0.0',54322)); s.listen(); open('/tmp/pid','w').write(str(__import__('os').getpid())); time.sleep(900)" &
+          sleep 2; ss -ltn | grep 54322
+          real=$(command -v supabase); mkdir -p /tmp/bin
+          printf '#!/bin/bash\n"%s" "$@"; rc=$?\nif [ "$1" = stop ]; then kill $(cat /tmp/pid); echo "PROOF: port released"; fi\nexit $rc\n' "$real" > /tmp/bin/supabase
+          chmod +x /tmp/bin/supabase; echo /tmp/bin >> "$GITHUB_PATH"
+      - name: Start Supabase
+        id: start
+        run: |
+          supabase start || {
+            echo "::warning::Supabase didn't start. Trying once more in 30 seconds."
+            supabase stop --no-backup || true
+            sleep 30
+            supabase start
+          }
+      - name: It is up
+        run: supabase status -o env | grep -c URL
+  new_bad:
+    name: "NEW step, port taken throughout: red expected"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - name: Take port 54322
+        run: |
+          python3 -c "
+          import socket,time
+          s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); s.bind(('0.0.0.0',54322)); s.listen(); time.sleep(1800)" & 
+          sleep 2; ss -ltn | grep 54322
+      - name: Start Supabase
+        id: start
+        run: |
+          supabase start || {
+            echo "::warning::Supabase didn't start. Trying once more in 30 seconds."
+            supabase stop --no-backup || true
+            sleep 30
+            supabase start
+          }
+  cause:
+    name: "Can an ordinary outgoing connection take 54322?"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Which ports the machine hands out
+        run: |
+          sysctl net.ipv4.ip_local_port_range net.ipv4.ip_local_reserved_ports
+          docker pull -q nginx:alpine
+          cat > /tmp/c.py <<'P'
+          import socket,time,sys
+          s=socket.create_connection(('github.com',443),10); print('outgoing connection uses local port',s.getsockname()[1],flush=True); time.sleep(20)
+          P
+          echo "--- only 54322 left to hand out"
+          sudo sysctl -qw net.ipv4.ip_local_port_range="54322 54322"
+          python3 /tmp/c.py & sleep 3
+          docker run --rm -d -p 54322:80 nginx:alpine && echo "bind OK" || echo "bind FAILED"
+          wait
+          echo "--- same, with 54320-54329 reserved"
+          sudo sysctl -qw net.ipv4.ip_local_reserved_ports=54320-54329
+          timeout 15 python3 /tmp/c.py || echo "outgoing connection could not take 54322"
+          docker run --rm -d -p 54322:80 nginx:alpine && echo "bind OK" || echo "bind FAILED"
