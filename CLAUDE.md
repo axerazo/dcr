@@ -130,14 +130,14 @@ it. Alex hand-wrote CUJ-01–06; CUJ-07–12 are agent-generated, and Alex revie
 - **Cloud builders.** Each session starts from a fresh copy of `main`. That copy is the task's
   worktree, and it is thrown away when the session ends. It runs isolated from Alex's PC. The cloud
   has no Docker and no local Supabase, so builders verify with `npm run lint`, `npm run test:run`
-  and `npm run build`, and CI runs the full E2E suite on the branch. No `.env*` file is ever
-  copied into a builder session.
+  and `npm run build`, and GitHub runs the full E2E suite (CI) and the `Flake check` on the branch.
+  No `.env*` file is ever copied into a builder session.
 - **Local agent worktrees** (`C:\workspace\dcr-agent-<task>`) are only for work that needs local
   E2E runs, such as generating a spec and its mutation proof. Their rules are in "Agent worktrees
   and permissions" below.
 - **Alex's checkout** is `C:\workspace\dcr`, on the shared dev Supabase stack and port 5173
-  (`dev:test` is `--strictPort`). He uses it for review, manual steps and `npm run test:e2e:flake`.
-  The old dev lane, `C:\workspace\dcr-dev`, is retired.
+  (`dev:test` is `--strictPort`). He uses it for review, manual steps and the local flake check of
+  new or changed specs. The old dev lane, `C:\workspace\dcr-dev`, is retired.
 - Check `git worktree list` / the current folder before acting.
 - Branch from `origin/main`, one branch per task. Agent branches are `agent/<issue>-<slug>` (the
   allow tier in `.claude/settings.json` covers `agent/*` only). Branches Alex makes himself keep
@@ -160,9 +160,9 @@ it. Alex hand-wrote CUJ-01–06; CUJ-07–12 are agent-generated, and Alex revie
   required check, so ignore it. For these PRs, sign-off starts from CI and the checker's review
   (PR flow step 5, skipping 5.1). A GitHub Actions bump that touches `core-guard.yml` changes a
   core path (`.github/core-paths.txt`), so it fails `Core guard` until Alex applies
-  `core-change-approved`. The Supabase CLI is excluded: bump `package.json` and `ci.yml`
-  together by hand. Security-update PRs also need Dependabot alerts and security updates turned
-  on in the repo's Settings.
+  `core-change-approved`. The Supabase CLI is excluded: bump `package.json`, `ci.yml` and
+  `flake-check.yml` together by hand. Security-update PRs also need Dependabot alerts and security
+  updates turned on in the repo's Settings.
 - A new checkout of Alex's own needs its own setup: `npm ci`, `npm run env:test`, and a copy of
   `.env.local` (both env files are gitignored). Agent worktrees never get `.env.local` (see
   "Agent worktrees" below).
@@ -243,7 +243,11 @@ Never add the Excel workbook or anything derived from it (Hard rule 3).
 
 1. **The builder** opens the PR as a **draft**, referencing the issue (`Fixes #N` or `Refs #N`,
    see "Who builds, who checks"). The Claude review doesn't run on drafts. CI runs the full E2E
-   suite on the branch. A local worktree that pushed a branch **releases it**
+   suite on the branch, and `Flake check` runs every spec 3 times with no retries
+   (`.github/workflows/flake-check.yml`). Both run again on every push, drafts included. A PR that
+   changes its own checks (`.github/workflows/`, `playwright.config.ts`, the `test:e2e*` scripts)
+   says so in its description, and the checker reviews that part first: GitHub runs a PR's own
+   copy of them. A local worktree that pushed a branch **releases it**
    (`git switch --detach origin/main`): Git allows a branch to be checked out in only one
    worktree, so otherwise another worktree's `gh pr checkout <N>` fails with "already used by
    worktree".
@@ -254,9 +258,9 @@ Never add the Excel workbook or anything derived from it (Hard rule 3).
    - **Pre-authorized (the builder may do it):** only lines tagged `// BLOCKED-BY #N` (see below).
    - **Anything else in `e2e/`:** a spec agent in a local agent worktree joins the branch
      (`gh pr checkout <N>`), makes the change and pushes to the same PR.
-4. **Ready for review is the "checked" signal.** When the builder is done (lint, unit tests and
-   build green, PR description complete, any unblock commit pushed) and the checker has reviewed
-   the PR with no open findings, Alex marks it ready: `gh pr ready <N>`. Spec PRs follow the same
+4. **Ready for review is the "checked" signal.** When the builder is done (lint, unit tests,
+   build and `Flake check` green, PR description complete, any unblock commit pushed) and the
+   checker has reviewed the PR with no open findings, Alex marks it ready: `gh pr ready <N>`. Spec PRs follow the same
    pattern. Agents open drafts only and never mark a PR ready. Marking ready starts the Claude
    review, and every later push re-runs it. Claude still never merges and never applies
    `core-change-approved`.
@@ -264,8 +268,14 @@ Never add the Excel workbook or anything derived from it (Hard rule 3).
    1. **Read the review** (the `claude[bot]` comment). Fixes go on the same branch; the push is
       reviewed again automatically.
    2. **Manual steps**, if the PR description lists any.
-   3. **`npm run test:e2e:flake`** (3x, no retries, TEST_PLAN §6) on the affected specs. CI allows
-      retries, so a CI pass alone doesn't meet §6.
+   3. **Confirm `Flake check` is green on the PR's last commit** (3x, no retries, TEST_PLAN §6).
+      CI's E2E job allows retries, so that one alone doesn't meet §6. A grey "Skipped" is right
+      only when every file in the PR is a `.md` file.
+      **Only if the PR adds or changes a spec,** also run the flake check on your PC, on those
+      specs: `npm run test:e2e:flake -- e2e/<spec file>`. §6 asks for both, "locally and in CI".
+      GitHub does the full run so that nobody runs it twice (decided by Alex, 2026-12-23). What
+      that gives up is a regular full run on Windows: GitHub's machines are Linux, so a problem
+      that shows only on Windows can get past this step.
    4. **Core PRs only: `core-change-approved` last.** The `Core guard` check fails on any PR that
       touches a path in `.github/core-paths.txt` and names the core files in its summary. A new
       golden fixture on its own passes; core code changed together with golden expectations gets
@@ -280,7 +290,8 @@ Never add the Excel workbook or anything derived from it (Hard rule 3).
       - **Checks still running** (e.g. right after a push or "Update branch"): GitHub shows
         **Enable auto-merge** (or `gh pr merge <N> --auto --squash`) and merges by itself once
         every required check passes. Because reading the review is step 1, auto-merge is only
-        ever enabled after the review has posted (`claude-review` is not a required check).
+        ever enabled after the review has posted (`claude-review` is not a required check). It waits
+        for `Flake check` only if the ruleset lists that check as required.
 
    Merged branches are deleted automatically. Then run `git switch main && git pull` in
    `C:\workspace\dcr`. Claude never merges and never enables auto-merge; that click is QA's sign-off. Squash
@@ -330,8 +341,8 @@ layer (formula correctness, float boundaries) belongs in Vitest, not here.
   production bundle (`preview:test`) instead of the dev server in two cases, with no flags needed:
   - **CI** (`E2E_TARGET=preview` in `ci.yml`), which then uploads that exact `dist/` as the
     `dcr-build-<sha>` artifact.
-  - **`npm run test:e2e:flake`**, QA's pre-merge gate, so the local sign-off tests the same
-    bundle CI does.
+  - **`npm run test:e2e:flake`**, on GitHub (`Flake check`, every spec) and on a PC (new or
+    changed specs), so both test the same bundle CI does.
 
   Everyday commands (`test:e2e`, `test:e2e:ui`, `test:e2e:headed`) use the fast dev server. To
   run any of them against the build, prefix with `E2E_TARGET=preview` (Git Bash). Service
