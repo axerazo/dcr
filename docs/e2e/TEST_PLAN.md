@@ -147,8 +147,8 @@ through the assembled UI — one invariant, two layers of the pyramid.
   entries on the middle date. Next month's register exists and its opening is auto-carried.
 - **Path:** Add an entry dated on the middle date and leave its row → change another entry's Date
   to the middle date → cut an entry and paste it on another entry of the same date → reload →
-  check next month's opening → copy an entry and paste it on the same date → cut an entry and
-  paste it on another date.
+  check next month's opening → copy an entry and paste it on the same date → paste again → cut an
+  entry and paste it on another date.
 - **D1:** A new entry with an earlier date goes last on that date once you leave its row.
 - **D2:** Changing an entry's Date moves it to last on its new date.
 - **C1:** A cut row lands directly above the row you paste on, and is still there after a reload.
@@ -157,8 +157,9 @@ through the assembled UI — one invariant, two layers of the pyramid.
 - **P1:** A copied row becomes a new Recorded entry directly above the row you paste on, and the
   original is unchanged.
 - **P2:** Pasting on another date is refused with a message, and no row or date changes.
-- **Out of scope:** Which fields a copy keeps, void rows and pasting twice (unit tests cover
-  those), and today's date in a blank row (#142, unit test).
+- **P3:** Pasting twice in a row adds only one copy.
+- **Out of scope:** Which fields a copy keeps and void rows (unit tests cover those), and today's
+  date in a blank row (#142; unit tests cover its rule).
 - **Traceability:** SPEC §11 Row Behavior, §16 Row Numbers, Cut, Copy and Paste.
 
 **Sorting is only a view (#129)**
