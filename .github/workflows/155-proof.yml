@@ -99,8 +99,8 @@ jobs:
             ids: "6 7"
           - name: "a close is over before the lock shows"
             file: src/components/register/RegisterView.tsx
-            find: "      if (closed) showStoredLock(closed)\n      else void"
-            replace: "      if (!closed) void"
+            find: "      if (closed) showStoredLock(closed)\n"
+            replace: "      void closed\n"
             ids: "1 4"
           - name: "a re-lock is over before the lock shows"
             file: src/components/register/RegisterView.tsx
