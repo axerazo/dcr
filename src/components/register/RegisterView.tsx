@@ -79,6 +79,7 @@ export function RegisterView({ account }: RegisterViewProps) {
   const [activeYear, setActiveYear] = useState(now.getFullYear())
   const [showUnlockDialog, setShowUnlockDialog] = useState(false)
   const [closePromptDismissed, setClosePromptDismissed] = useState(false)
+  // True while Close & Archive or a re-lock is being saved
   const [isClosing, setIsClosing] = useState(false)
   const [closeKeepAcknowledged, setCloseKeepAcknowledged] = useState(false)
   // Tracks the closingBalance value at which the user dismissed the mismatch prompt.
@@ -436,7 +437,7 @@ export function RegisterView({ account }: RegisterViewProps) {
     if (!relockAfterSaves || gridSaving) return
     setRelockAfterSaves(null)
     // Another id: the user has gone to another month
-    if (relockAfterSaves === register?.id) void handleRelock()
+    if (relockAfterSaves === register?.id) void handleRelock().finally(() => setIsClosing(false))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [relockAfterSaves, gridSaving])
 
@@ -570,6 +571,7 @@ export function RegisterView({ account }: RegisterViewProps) {
       )
       return
     }
+    setIsClosing(true)
     setRelockError(null)
     setRelockCascadeError(null)
     const monthName = MONTH_NAMES[activeMonth - 1]
@@ -1223,6 +1225,7 @@ export function RegisterView({ account }: RegisterViewProps) {
         onReorder={handleReorder}
         onSavingChange={setGridSaving}
         onOpeningBalanceChange={handleOpeningBalanceChange}
+        isClosing={isClosing}
       />
 
       {/* Month navigation */}

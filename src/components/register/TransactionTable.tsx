@@ -16,6 +16,8 @@ import type { DbTransaction } from '@/types'
 interface TransactionTableProps extends Omit<RegisterGridProps, 'onCreate' | 'sort'> {
   onCreate: (payload: NewEntry & { register_id: string }) => Promise<DbTransaction | null>
   onOpeningBalanceChange: (newBalance: number) => void
+  /** The month is being closed or re-locked, and isn't shown as locked yet */
+  isClosing: boolean
 }
 
 const HEADER: Record<GridField, { text: string; className: string }> = {
@@ -41,6 +43,7 @@ export function TransactionTable({
   onCreate,
   onSavingChange,
   onOpeningBalanceChange,
+  isClosing,
 }: TransactionTableProps) {
   const [editingOpeningBalance, setEditingOpeningBalance] = useState(false)
   const [openingBalanceDraft, setOpeningBalanceDraft] = useState('')
@@ -53,11 +56,17 @@ export function TransactionTable({
 
   // ---- Sort view (#129): held here only, so a reload or another month shows register order ----
   const [sort, setSort] = useState<ColumnSort | null>(null)
-  const [sortedRegisterId, setSortedRegisterId] = useState(register.id)
-  if (sortedRegisterId !== register.id) {
-    setSortedRegisterId(register.id)
+  const [shownRegisterId, setShownRegisterId] = useState(register.id)
+  const monthChanged = shownRegisterId !== register.id
+  if (monthChanged) {
+    setShownRegisterId(register.id)
     setSort(null)
   }
+
+  // An open opening-balance field belongs to its month: leaving or locking the month cancels it,
+  // as Escape does (#152, SPEC §16). During render, so the field never shows in another month.
+  const openingReadOnly = isLocked || isClosing
+  if (editingOpeningBalance && (monthChanged || openingReadOnly)) setEditingOpeningBalance(false)
 
   /** A new order starts at its first row, and so does register order once the sort is cleared */
   function changeSort(next: ColumnSort | null) {
@@ -198,8 +207,8 @@ export function TransactionTable({
           <tr className="group/ob bg-slate-200 border-b border-slate-300 text-xs text-slate-600 font-medium">
             <td colSpan={7} className="px-3 py-1.5">
               <span className="italic">Opening Balance</span>
-              {/* Pencil icon — only visible on row hover, only when unlocked and not already editing */}
-              {!isLocked && !editingOpeningBalance && (
+              {/* Pencil icon — only visible on row hover, only when the month is editable and not already editing */}
+              {!openingReadOnly && !editingOpeningBalance && (
                 <button
                   onClick={() => {
                     setOpeningBalanceDraft(String(register.opening_balance))
