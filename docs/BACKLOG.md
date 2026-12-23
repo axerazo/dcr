@@ -148,6 +148,10 @@
   - Found while building #152 (2026-12-22) by running the components on `main` against a stand-in database, not in a browser. Save a new opening balance with ✓, then click Close & Archive before that save is back: the month is archived with the new opening, and the next month keeps the closing balance from before the change, with no notice.
   - Cause: Close & Archive waits for a row that is still saving (`isStale` in `RegisterView`), but not for an opening balance that is. Relock reads the same closing balance, so check it too. Proposed: wait for both.
 
+- **A month that was just closed or re-locked can take edits until the screen catches up** (build)
+  - Found by the #152 checker (2026-12-22) by running the components against a stand-in database with slow reads, not in a browser. The lock is stored first and the month is read again after that. If that read is slow or fails, the month still looks open: opening the pencil again and saving changed the opening of a month that was already locked. From the code, a register cell can do the same. `main` did this before #152.
+  - Cause: `useUpdateRegister` doesn't wait for the new read, and nothing refuses the write in a locked month. Proposed: wait for the read before the close or re-lock counts as done, and decide whether the database should refuse writes to a locked month.
+
 - **"Set Opening Balance" (account setup) drops characters while you type** (UI-only, plan)
   - Found while building #148 (2026-12-22), read from the code. `OpeningBalanceModal.tsx` removes anything that isn't a digit, dot or minus as it is typed, so `1o0` becomes `10` and `25,00` becomes `2500` in the field. What it saves is what the field shows, unlike the bug in #148, but the last step ("Lock opening balance?") doesn't repeat the amount.
   - Proposed: use the #148 rule (`parseAmount`, SPEC §17) there too, so a typo gets a message, and show the amount in the last step.
