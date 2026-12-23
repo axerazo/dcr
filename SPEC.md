@@ -915,6 +915,7 @@ When reconciled (all non-void transactions cleared):
 - Enter key saves current cell and stays on it; on a new row it also stores the row
 - Delete or Backspace on a cell opens it empty; pasting into a cell opens it with the pasted text (dates are typed or picked)
 - Escape key cancels edit and reverts to prior value
+- An open Opening Balance field belongs to the month it was opened in. Going to another month, or closing or re-locking the month, cancels it as Escape does: the field closes and nothing is saved (#152)
 - Autosave on blur (clicking away from cell). Switching to another window doesn't count: the cell stays open
 - Arrow keys move between cells when none is being edited
 - Debit and credit fields disable each other reactively; clearing one frees the other
