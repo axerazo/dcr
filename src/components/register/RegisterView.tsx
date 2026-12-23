@@ -462,7 +462,6 @@ export function RegisterView({ account }: RegisterViewProps) {
       // Together, so the month never looks open in between. At the end, because the stale
       // soft_closed correction above would repeat the hard close.
       if (closed) showStoredLock(closed)
-      else void rereadMonth(register) // it may have been stored all the same
       endClosing(register.id)
     }
   }
@@ -503,6 +502,13 @@ export function RegisterView({ account }: RegisterViewProps) {
     isClosing,
     relockWaits: isSaving && relockAfterSaves === register?.id,
   })
+
+  // Its suggestions change entries, so the reconciliation panel closes with the month (#155)
+  useEffect(() => {
+    if (!isReadOnly || !showReconciliationPanel) return
+    setShowReconciliationPanel(false)
+    setReconciliationResult(null)
+  }, [isReadOnly, showReconciliationPanel])
 
   // --- Mismatch prompt: Use this month's closing balance ---
   async function handleMismatchUseClosing() {
@@ -649,16 +655,11 @@ export function RegisterView({ account }: RegisterViewProps) {
     // effect will immediately promote to hard_closed if the next month is already archived.
     // Decision: statusAfterRelock.
     const relockStatus = statusAfterRelock(register)
-    const relocked = await updateRegister
-      .mutateAsync({
-        id: register.id,
-        is_locked: true,
-        ...(relockStatus ? { month_status: relockStatus } : {}),
-      })
-      .catch((err) => {
-        void rereadMonth(register) // it may have been stored all the same
-        throw err
-      })
+    const relocked = await updateRegister.mutateAsync({
+      id: register.id,
+      is_locked: true,
+      ...(relockStatus ? { month_status: relockStatus } : {}),
+    })
     showStoredLock(relocked)
     await writeAuditEntry({
       user_id: user.id,
@@ -789,6 +790,7 @@ export function RegisterView({ account }: RegisterViewProps) {
             void rereadMonth(register)
             throw err // so the panel doesn't show it as accepted
           }
+          clearSaveError(tx.id)
           await writeAuditEntry({
             user_id: user.id,
             account_id: account.id,
@@ -804,7 +806,7 @@ export function RegisterView({ account }: RegisterViewProps) {
       }
       // No-op accept for informational / no-status suggestions
     },
-    [register, user, account.id, transactions, updateTransactionStatus, rereadMonth],
+    [register, user, account.id, transactions, updateTransactionStatus, clearSaveError, rereadMonth],
   )
 
   const handleIgnoreSuggestion = useCallback(
@@ -1339,7 +1341,7 @@ export function RegisterView({ account }: RegisterViewProps) {
       />
 
       {/* AI Reconciliation panel — slide-in from right */}
-      {showReconciliationPanel && !isReadOnly && reconciliationResult && balances && (
+      {showReconciliationPanel && reconciliationResult && balances && (
         <ReconciliationPanel
           monthLabel={monthLabel}
           accountNickname={account.nickname}
