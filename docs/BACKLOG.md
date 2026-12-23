@@ -226,3 +226,4 @@ Tag List to use:
 - **Found:** 2026-12-18, PR #121 checker review.
 - **What:** PR #121 shows a `role="alert"` message when a transaction edit, add or void fails. Unit tests cover the message text (`src/lib/saveError.test.ts`), but nothing proves the alert renders, because the repo has no component-test tooling and builders don't change `e2e/`.
 - **Next:** a spec agent adds a journey that forces a save failure (for example, by intercepting the `PATCH /rest/v1/transactions` request with `page.route` and returning an error) and checks that the alert names the transaction and the row keeps its last saved values.
+docs only
