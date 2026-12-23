@@ -12,6 +12,7 @@
 // ============================================================
 
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useRegister, useCreateRegister, useUpdateRegister, useMostRecentRegisterBefore } from '@/hooks/useRegister'
 import { useTransactions, useAddTransaction, useUpdateTransaction, useUpdateTransactionStatus, useDeleteTransaction, useReorderTransactions } from '@/hooks/useTransactions'
 import { computeBalanceSummary, computeClosingBalance, formatCurrency, parseAmount } from '@/lib/balance'
@@ -55,7 +56,7 @@ import { MonthNav } from './MonthNav'
 import { YearlySummary } from './YearlySummary'
 import { ReconciliationPanel } from '@/components/reconciliation/ReconciliationPanel'
 import { MONTH_NAMES } from '@/types'
-import type { DbAccount, DbTransaction } from '@/types'
+import type { DbAccount, DbRegister, DbTransaction } from '@/types'
 import type { ReconciliationResult, ReconciliationSuggestion } from '@/types/reconciliation'
 import { ReconciliationParseError } from '@/types/reconciliation'
 import { describeSaveError } from '@/lib/saveError'
@@ -428,18 +429,21 @@ export function RegisterView({ account }: RegisterViewProps) {
     }
   }
 
-  // --- Re-lock waits for the grid's saves (#127) ---
+  // --- Closing and re-locking wait for what is still saving (#127, #154) ---
   // Clicking Relock straight from a cell saves that cell first. handleRelock has to count it,
   // so it runs once the saved row is back. (Close & Archive is disabled meanwhile instead.)
+  // The same goes for a new opening balance: both carry a closing balance that starts from it.
   const [gridSaving, setGridSaving] = useState(false)
+  const [openingSaves, setOpeningSaves] = useState<string[]>([]) // a register id per save under way
+  const isSaving = gridSaving || (!!register && openingSaves.includes(register.id))
   const [relockAfterSaves, setRelockAfterSaves] = useState<string | null>(null) // register id
   useEffect(() => {
-    if (!relockAfterSaves || gridSaving) return
+    if (!relockAfterSaves || isSaving) return
     setRelockAfterSaves(null)
     // Another id: the user has gone to another month
     if (relockAfterSaves === register?.id) void handleRelock().finally(() => setIsClosing(false))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [relockAfterSaves, gridSaving])
+  }, [relockAfterSaves, isSaving])
 
   // --- Mismatch prompt: Use this month's closing balance ---
   async function handleMismatchUseClosing() {
@@ -900,14 +904,41 @@ export function RegisterView({ account }: RegisterViewProps) {
     [register, user, account.id, reorderTransactions, clearSaveError],
   )
 
+  const queryClient = useQueryClient()
+  const lastOpeningSave = useRef(Promise.resolve())
   const handleOpeningBalanceChange = useCallback(
     (newBalance: number) => {
       if (!register) return
-      // Mark as manually entered so the auto-update carry-forward effect
-      // does not silently overwrite this value. SPEC §2: nothing changes silently.
-      updateRegister.mutate({ id: register.id, opening_balance: newBalance, is_manual_opening: true })
+      const { id, account_id, month, year } = register
+      const queryKey = ['register', account_id, month, year] // as in useRegister
+      setOpeningSaves((ids) => [...ids, id])
+      // One at a time, so the amount entered last is the one that stays
+      lastOpeningSave.current = lastOpeningSave.current.then(async () => {
+        try {
+          // Mark as manually entered so the auto-update carry-forward effect
+          // does not silently overwrite this value. SPEC §2: nothing changes silently.
+          const { opening_balance, is_manual_opening } = await updateRegister.mutateAsync({
+            id,
+            opening_balance: newBalance,
+            is_manual_opening: true,
+          })
+          // Shown before the wait ends, because the closing balance follows from it. The read
+          // that comes after a save can be slow, or fail.
+          queryClient.setQueryData<DbRegister | null>(
+            queryKey,
+            (shown) => shown && { ...shown, opening_balance, is_manual_opening },
+          )
+          clearSaveError('opening')
+        } catch (err) {
+          setRelockAfterSaves((waiting) => (waiting === id ? null : waiting))
+          setSaveError({ key: 'opening', message: describeSaveError('opening', err, MONTH_NAMES[month - 1]) })
+          // It may have been stored all the same (only the answer was lost), so read it again
+          await queryClient.invalidateQueries({ queryKey })
+        }
+        setOpeningSaves((ids) => ids.filter((_, i) => i !== ids.indexOf(id)))
+      })
     },
-    [register, updateRegister],
+    [register, updateRegister, queryClient, clearSaveError],
   )
 
   // --- Render ---
@@ -1051,9 +1082,10 @@ export function RegisterView({ account }: RegisterViewProps) {
             closingBalance={closingBalance!}
             hasNextMonth={nextMonthReg != null}
             isClosing={isClosing}
-            // The month is about to change under the prompt: a row is saving, or it has just
-            // saved and moves the month out of ready_to_close (decision: readyToCloseTransition)
-            isStale={gridSaving || readyToCloseTransition(register, transactions) !== null}
+            // The month is about to change under the prompt: a row or the opening balance is
+            // saving, or a row has just saved and moves the month out of ready_to_close
+            // (decision: readyToCloseTransition)
+            isStale={isSaving || readyToCloseTransition(register, transactions) !== null}
             onClose={() => doSoftClose(!closeKeepAcknowledged)}
             onDismiss={() => setClosePromptDismissed(true)}
           />
