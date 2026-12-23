@@ -67,7 +67,15 @@ jobs:
           version: 2.122.0
 
       - name: Start Supabase
-        run: supabase start
+        # One retry of the start, never of the tests. A start can fail before any spec runs
+        # (port 54322 taken, image registry busy; see docs/BACKLOG.md). A second failure is red.
+        run: |
+          supabase start || {
+            echo "::warning::Supabase didn't start. Trying once more in 30 seconds."
+            supabase stop --no-backup || true
+            sleep 30
+            supabase start
+          }
 
       - name: Write .env.test
         # Generated from the running stack rather than committed CI values, so
