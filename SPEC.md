@@ -409,7 +409,8 @@ Audit entry created for every status transition
 - Autosave — changes save automatically on cell blur or Enter key
 - An open month shows its entries, then blank rows to type into, up to 250 rows in all. "Add 50 rows" adds 50 more blank rows. There is no limit on the entries in a month (#127)
 - Blank rows are display only. A new row is stored when you press Enter in it or leave it, once it has a Date, a Description and a Debit or Credit; until then it shows "Not saved yet"
-- Re-lock waits for any row still saving, so the row counts. Close & Archive can't be pressed until that row is saved
+- Re-lock waits for any row still saving, so the row counts. Close & Archive can't be pressed until that row is saved. The same goes for a new opening balance, so closing and re-locking carry a closing balance that starts from it (#154)
+- If a new opening balance can't be saved, a red message says so, the last saved one still shows, and a re-lock that was waiting for it doesn't happen (#154)
 - A new row's Date starts as today when today is in the month shown; in any other month it is entered by hand. Entering that same date keeps it; opening the Date cell and leaving the row with nothing entered leaves the row blank
 - The row being worked on stays where it is while focus is in it, then takes its place by date
 - A locked month (soft_closed or hard_closed, not unlocked for editing) shows its entries only, with no blank rows

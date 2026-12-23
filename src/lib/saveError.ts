@@ -1,10 +1,11 @@
-// saveError — the message shown when a transaction save fails (#119).
+// saveError — the message shown when a transaction save fails (#119), or a new opening
+// balance's does (#154).
 //
 // Before #119 a failed edit, add or void was caught and dropped, so the row
 // quietly kept its old values. The register now shows this message instead.
 // Kept here as a pure function so it can be unit-tested without the UI.
 
-export type SaveKind = 'edit' | 'add' | 'void' | 'move'
+export type SaveKind = 'edit' | 'add' | 'void' | 'move' | 'opening'
 
 const MAX_DETAIL_LENGTH = 200
 
@@ -22,7 +23,8 @@ export function errorDetail(err: unknown): string {
   return text
 }
 
-/** The user-facing message for a failed save of one transaction. */
+/** The user-facing message for a failed save of one transaction, or of a month's opening balance
+ *  (#154; `description` is the month's name). */
 export function describeSaveError(
   kind: SaveKind,
   err: unknown,
@@ -46,6 +48,9 @@ export function describeSaveError(
       lead = name
         ? `${name} wasn't moved, so the rows are still in the last saved order.`
         : `The row wasn't moved, so the rows are still in the last saved order.`
+      break
+    case 'opening':
+      lead = `${description?.trim() ? `${description.trim()}'s` : 'The'} new opening balance wasn't saved, so the register still shows the last saved one.`
       break
   }
   const detail = errorDetail(err)

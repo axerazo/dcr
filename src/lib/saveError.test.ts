@@ -31,6 +31,15 @@ describe('describeSaveError (#119)', () => {
     )
   })
 
+  it('names the month on a failed opening balance (#154)', () => {
+    expect(describeSaveError('opening', new Error('x'), 'December')).toBe(
+      "December's new opening balance wasn't saved, so the register still shows the last saved one. Details: x",
+    )
+    expect(describeSaveError('opening', {})).toBe(
+      "The new opening balance wasn't saved, so the register still shows the last saved one.",
+    )
+  })
+
   it('still gives a message with no description and no error detail', () => {
     expect(describeSaveError('edit', undefined, '  ')).toBe(
       "Your change wasn't saved, so the row still shows the last saved values.",
