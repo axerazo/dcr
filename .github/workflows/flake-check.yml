@@ -42,7 +42,7 @@ jobs:
         # The whole PR against main, not the last push. --no-renames lists both names, so a
         # spec renamed to .md still counts as a spec. An empty list runs the check.
         run: |
-          exit 1 # THROWAWAY: the look-up fails
+          sleep 90 # THROWAWAY: time to cancel
           files=$(git diff --name-only --no-renames HEAD^1 HEAD)
           echo "$files"
           if [ -n "$files" ] && ! grep -qv '\.md$' <<< "$files"; then
