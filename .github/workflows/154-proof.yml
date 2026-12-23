@@ -52,7 +52,7 @@ jobs:
         include:
           - name: "main's code, before this fix"
             file: MAIN
-            ids: "1 2 3 4 5 6 7 10 13"
+            ids: "1 2 3 4 5 6 7 10 13 14"
           - name: "neither waits for the opening balance (the reported bug)"
             file: src/components/register/RegisterView.tsx
             find: "const isSaving = gridSaving || (!!register && openingSaves.includes(register.id))"
@@ -65,8 +65,8 @@ jobs:
             ids: "1 2"
           - name: "only a re-lock doesn't wait"
             file: src/components/register/RegisterView.tsx
-            find: "    if (!relockAfterSaves || isSaving) return"
-            replace: "    if (!relockAfterSaves || gridSaving) return"
+            find: "    if (!relockAfterSaves || isSaving) return\n    setRelockAfterSaves(null)\n    // Another id: the user has gone to another month\n    if (relockAfterSaves === register?.id) void handleRelock().finally(() => setIsClosing(false))\n    // eslint-disable-next-line react-hooks/exhaustive-deps\n  }, [relockAfterSaves, isSaving])"
+            replace: "    if (!relockAfterSaves || gridSaving) return\n    setRelockAfterSaves(null)\n    // Another id: the user has gone to another month\n    if (relockAfterSaves === register?.id) void handleRelock().finally(() => setIsClosing(false))\n    // eslint-disable-next-line react-hooks/exhaustive-deps\n  }, [relockAfterSaves, gridSaving])"
             ids: "4 7 10 13"
           - name: "the wait ends before the new balance is on screen"
             file: src/components/register/RegisterView.tsx
