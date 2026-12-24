@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test'
-import type { Page, Locator } from '@playwright/test'
+import type { Page, Locator, Request } from '@playwright/test'
 
 // 0-based; order: check#, date, description, status, debit, credit, balance, notes, confirmation#, sched. date
 const COL = {
@@ -68,8 +68,14 @@ export class RegisterPage {
     readonly blankRows: Locator
     readonly cellEditors: Locator
     readonly statusButtons: Locator
+    readonly debitHeader: Locator
+
+    // The app's own database requests: those not answered yet, and when the last one started or ended
+    private readonly pendingRequests = new Set<Request>()
+    private lastRequestAt = 0
 
     constructor(private readonly page: Page) {
+        this.watchDatabaseRequests()
         this.signOutButton = this.page.getByRole('button', { name: 'Sign out' })
         this.actualBalance = this.page.getByText('Actual Balance', { exact: true }).locator('xpath=preceding-sibling::span')
         this.availableBalance = this.page.getByText('Available Balance', { exact: true }).locator('xpath=preceding-sibling::span')
@@ -114,6 +120,33 @@ export class RegisterPage {
             .or(this.registerScroll.getByRole('spinbutton'))
         // Every row's status button; it opens the status menu
         this.statusButtons = this.bodyRows.getByTitle(/^Status: /)
+        this.debitHeader = this.tableHeader.getByRole('columnheader', { name: /^Debit/ }).getByRole('button')
+    }
+
+    private watchDatabaseRequests(): void {
+        const isDatabase = (request: Request) => new URL(request.url()).pathname.startsWith('/rest/v1/')
+        const ended = (request: Request) => {
+            if (this.pendingRequests.delete(request)) this.lastRequestAt = Date.now()
+        }
+        this.page.on('request', (request) => {
+            if (!isDatabase(request)) return
+            this.pendingRequests.add(request)
+            this.lastRequestAt = Date.now()
+        })
+        this.page.on('requestfinished', ended)
+        this.page.on('requestfailed', ended)
+    }
+
+    // Waits until the app has asked the database for nothing for half a second, so whatever the last step saved is stored
+    // and shown. Call it before checking that something did NOT change: there is no change to wait for.
+    async waitForSaves(): Promise<void> {
+        const from = Date.now()
+        await expect
+            .poll(() => this.pendingRequests.size === 0 && Date.now() - Math.max(from, this.lastRequestAt) >= 500, {
+                message: 'the app to finish saving and loading',
+                intervals: [100],
+            })
+            .toBe(true)
     }
 
     // The open status menu has no role (BACKLOG UI-only), so it is found as the parent of one of its options
@@ -151,6 +184,63 @@ export class RegisterPage {
 
     cell(description: string, column: Column): Locator {
         return this.row(description).locator.getByRole('gridcell').nth(COL[column])
+    }
+
+    // One column of the stored entries, top to bottom, e.g. to check their order. The row number is each row's first cell.
+    entryColumn(column: Column): Locator {
+        return this.registerScroll.locator(`tbody tr[data-tx-id] > :nth-child(${COL[column] + 2})`)
+    }
+
+    // A row's red message, e.g. why a paste was refused
+    rowMessage(description: string): Locator {
+        return this.row(description).locator.getByRole('alert')
+    }
+
+    // True when the row shows in full between the sticky headers and the bottom of the register
+    async isRowInView(index: number): Promise<boolean> {
+        const row = await this.bodyRows.nth(index).boundingBox()
+        const header = await this.tableHeader.boundingBox()
+        const register = await this.registerScroll.boundingBox()
+        if (!row || !header || !register) throw new Error('Could not measure the row, the headers or the register')
+        // 1px for rounding
+        return row.y >= header.y + header.height - 1 && row.y + row.height <= register.y + register.height + 1
+    }
+
+    // Selects the whole row by its row number, then presses the keys: Control+x, Control+c or Control+v
+    async pressOnRow(description: string, keys: 'Control+x' | 'Control+c' | 'Control+v'): Promise<void> {
+        await this.row(description).locator.getByRole('rowheader').click()
+        await this.page.keyboard.press(keys)
+    }
+
+    // Right-clicks the row and picks Copy row
+    async copyRowFromMenu(description: string): Promise<void> {
+        await this.cell(description, 'debit').click({ button: 'right' })
+        await this.page.getByRole('menuitem', { name: 'Copy row' }).click()
+    }
+
+    // Opens the cell, replaces its value and presses Enter, which saves it and keeps the focus on the cell
+    async editCell(description: string, column: Column, value: string): Promise<void> {
+        const cell = this.cell(description, column)
+        await cell.click()
+        await cell.getByRole('textbox').fill(value)
+        await this.page.keyboard.press('Enter')
+    }
+
+    // Types an entry into the first blank row and presses Enter, which stores it and keeps the focus in the row.
+    // Unlike addTransaction, it doesn't leave the row.
+    async storeNewRow(tx: { transactionDate: Date; description: string; debit: number }): Promise<void> {
+        await this.blankRows.first().waitFor()
+        const cells = this.rowCells(await this.entryRows.count())   // entries come first, then the blank rows
+        await cells.nth(COL.date).click()
+        await cells.nth(COL.date).getByRole('textbox').fill(toLocalISODate(tx.transactionDate))
+        await this.clickAndType(cells.nth(COL.description), tx.description)
+        await this.clickAndType(cells.nth(COL.debit), String(tx.debit))
+        await this.page.keyboard.press('Enter')
+    }
+
+    // Clicks plain text above the register, so the focus leaves the grid and goes nowhere else
+    async clickOutsideGrid(): Promise<void> {
+        await this.page.getByText('Actual Balance', { exact: true }).click()
     }
 
     // A row's cells, by its place among bodyRows (0-based). The row number is a rowheader, so it isn't one of them.
