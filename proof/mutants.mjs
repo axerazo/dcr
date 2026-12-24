@@ -71,6 +71,8 @@ export const mutants = [
     [GRID, '    [register.opening_balance, transactions],\n', '    [register.opening_balance, transactions, sort],\n']),
   m('S3', 'cut, copy and paste still work while sorted (BACKLOG)',
     [GRID, 'isSorted: !!sort', 'isSorted: false']),
+  m('S3', 'a paste while sorted shows the message but still moves the row',
+    [GRID, '      setMessage({ ...cell, text: result.refused })\n      return true', "      if (command === 'paste' && clip) void pasteRow(transactions, clip, cell.rowId, { reorder: onReorder, insertCopy: async () => true, takeRowOrder: () => saver.takeRowOrder() })\n      setMessage({ ...cell, text: result.refused })\n      return true"]),
   m('S3', 'a refused cut, copy or paste says nothing',
     [GRID, '      setMessage({ ...cell, text: result.refused })\n      return true', '      return true']),
   m('S3', 'blank rows stay while sorted',

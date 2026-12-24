@@ -38,7 +38,7 @@ jobs:
         if: matrix.cmd == 'clean'
         run: |
           npx playwright test e2e/02-dates-cut-paste.spec.ts e2e/02-sort-view.spec.ts --repeat-each=10 --retries=0 --workers=1 --reporter=list
-          docker exec supabase_db_dcr psql -U postgres -c "select count(*) filter (where email like 'dcr-e2e-storage%') as setup_user, count(*) filter (where email not like 'dcr-e2e-storage%') as left_over_users from auth.users" -c "select count(*) as transactions from public.transactions" -c "select count(*) as audit_rows from public.audit_log"
+          docker exec supabase_db_dcr psql -U postgres -c "select u.email, count(t.id) as entries from auth.users u left join public.accounts a on a.user_id = u.id left join public.registers r on r.account_id = a.id left join public.transactions t on t.register_id = r.id group by 1" -c "select count(*) as audit_rows from public.audit_log"
       - name: Planted bugs
         if: matrix.cmd != 'clean'
         run: ${{ matrix.cmd }}
