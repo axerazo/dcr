@@ -1,0 +1,47 @@
+# Throwaway: proof for the CUJ-02 grid specs. Lives only on agent/cuj-02-specs-proof; never merged.
+name: CUJ-02 specs proof
+on:
+  push:
+    branches: [agent/cuj-02-specs-proof]
+permissions:
+  contents: read
+env:
+  E2E_TARGET: preview
+  FORCE_COLOR: 0
+jobs:
+  proof:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Clean passes, no retries, no data left", cmd: clean }
+          - { name: "Planted bugs 1 of 4", cmd: "node proof/run.mjs run 1 4" }
+          - { name: "Planted bugs 2 of 4", cmd: "node proof/run.mjs run 2 4" }
+          - { name: "Planted bugs 3 of 4", cmd: "node proof/run.mjs run 3 4" }
+          - { name: "Planted bugs 4 of 4", cmd: "node proof/run.mjs run 4 4" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: supabase/setup-cli@v3
+        with: { version: 2.122.0 }
+      - run: |
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
+          supabase start || { supabase stop --no-backup || true; sleep 75; supabase start; }
+      - run: npm run env:test
+      - run: npx playwright install --with-deps chromium
+      - name: Clean passes
+        if: matrix.cmd == 'clean'
+        run: |
+          npx playwright test e2e/02-dates-cut-paste.spec.ts e2e/02-sort-view.spec.ts --repeat-each=10 --retries=0 --workers=1 --reporter=list
+          docker exec supabase_db_dcr psql -U postgres -c "select count(*) filter (where email like 'dcr-e2e-storage%') as setup_user, count(*) filter (where email not like 'dcr-e2e-storage%') as left_over_users from auth.users" -c "select count(*) as transactions from public.transactions" -c "select count(*) as audit_rows from public.audit_log"
+      - name: Planted bugs
+        if: matrix.cmd != 'clean'
+        run: ${{ matrix.cmd }}
+      - uses: actions/upload-artifact@v7
+        if: failure() && matrix.cmd == 'clean'
+        with: { name: results, path: test-results/, retention-days: 7 }
