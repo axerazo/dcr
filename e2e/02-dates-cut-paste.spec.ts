@@ -126,7 +126,8 @@ test.describe('CUJ-02: Date order, cut and paste (#126, #128)', () => {
 
         await test.step('P3: pasting again', async () => {
             await register.waitForSaves()
-            await page.keyboard.press('Control+v')      // the focus is still on the row just pasted on
+            await register.row('Haircut').locator.locator(':focus').waitFor()   // precondition: still on the row just pasted on
+            await page.keyboard.press('Control+v')
             await register.waitForSaves()
 
             await expect(descriptions).toHaveText(WITH_COPY)                            // oracle: CUJ-02 P3

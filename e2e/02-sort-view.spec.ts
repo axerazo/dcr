@@ -109,10 +109,10 @@ test.describe('CUJ-02: Sorting is only a view (#129)', () => {
             await expect(register.rowMessage('Books')).toHaveText(SORTED_REFUSED)       // oracle: CUJ-02 S3
             await register.pressOnRow('Water', 'Control+c')
             await expect(register.rowMessage('Water')).toHaveText(SORTED_REFUSED)       // oracle: CUJ-02 S3
-            await register.pressOnRow('Internet', 'Control+v')
-            await expect(register.rowMessage('Internet')).toHaveText(SORTED_REFUSED)    // oracle: CUJ-02 S3
+            await register.pressOnRow('Electric', 'Control+v')      // not Internet: Phone is already directly above it
+            await expect(register.rowMessage('Electric')).toHaveText(SORTED_REFUSED)    // oracle: CUJ-02 S3
 
-            // A refused paste changes nothing: a row that did move would change the balances
+            // Refused means nothing moved: with Phone above Electric, the balances of Internet, Water and Phone would change
             await register.waitForSaves()
             await expect(descriptionColumn).toHaveText(LOWEST_FIRST)                    // oracle: CUJ-02 S3
             await expect(balanceColumn).toHaveText(balances(pick(ENTRIES, ...LOWEST_FIRST)))    // oracle: CUJ-02 S3
