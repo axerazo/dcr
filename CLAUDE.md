@@ -292,8 +292,7 @@ Never add the Excel workbook or anything derived from it (Hard rule 3).
       - **Checks still running** (e.g. right after a push or "Update branch"): GitHub shows
         **Enable auto-merge** (or `gh pr merge <N> --auto --squash`) and merges by itself once
         every required check passes. Because reading the review is step 1, auto-merge is only
-        ever enabled after the review has posted (`claude-review` is not a required check). It waits
-        for `Flake check` only if the ruleset lists that check as required.
+        ever enabled after the review has posted (`claude-review` is not a required check).
 
    Merged branches are deleted automatically. Then run `git switch main && git pull` in
    `C:\workspace\dcr`. Claude never merges and never enables auto-merge; that click is QA's sign-off. Squash
@@ -323,9 +322,9 @@ Prefer `test.fail` over commented-out assertions: only `test.fail` produces the 
 "Expected to fail, but passed" signal.
 
 `main` is protected by the "main: PR + CI required" ruleset: PRs only, "Lint, build, test",
-"E2E (Playwright)" and "Core guard" must pass on a branch that is up to date with `main`, no
-bypass. Never try to push to `main` directly. When another PR merges first, the waiting PR needs
-**"Update branch"** on GitHub, after which CI reruns and auto-merge proceeds. Repo settings:
+"E2E (Playwright)", "Flake check" and "Core guard" must pass on a branch that is up to date with
+`main`, no bypass. Never try to push to `main` directly. When another PR merges first, the waiting
+PR needs **"Update branch"** on GitHub, after which CI reruns and auto-merge proceeds. Repo settings:
 auto-merge allowed; merged branches are deleted automatically.
 
 ## E2E tests (Playwright)

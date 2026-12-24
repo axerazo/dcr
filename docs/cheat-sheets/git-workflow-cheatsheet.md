@@ -101,8 +101,8 @@ gh pr create --draft --fill             # or open the compare URL GitHub prints 
   (`claude[bot]`) and address it on the same branch → manual steps, if any →
   confirm **Flake check** is green on the last commit (plus `npm run test:e2e:flake -- e2e/[spec]`
   on your PC if the PR adds or changes a spec) → `core-change-approved` last (core PRs only) → merge.
-- **Lint, build, test**, **E2E (Playwright)** and **Core guard** must be green (required by the
-  ruleset).
+- **Lint, build, test**, **E2E (Playwright)**, **Flake check** and **Core guard** must be green
+  (required by the ruleset). On a `.md`-only PR, Flake check shows Skipped, which GitHub accepts.
 - Your merge is the approval.
 - **Exception:** a PR that changes `.github/workflows/claude-code-review.yml` is skipped by
   the review action by design (workflow validation). It works once merged.
