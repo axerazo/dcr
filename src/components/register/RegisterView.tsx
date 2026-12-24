@@ -43,6 +43,7 @@ import {
 } from '@/lib/rollover'
 import { fetchCarryForwardMonths } from '@/hooks/relockCarryForwardData'
 import { OPENING_MESSAGE } from './gridModel'
+import { monthEditing, withStoredLock } from './monthLock'
 import { relockSuccessMessage, relockSuccessDuration } from './relockMessage'
 import { writeAuditEntry } from '@/lib/audit'
 import { buildMoveAuditEntries, buildTransactionAuditEntries, isAuditedEditRegister } from '@/lib/transactionAudit'
@@ -68,6 +69,10 @@ interface RegisterViewProps {
 function nextMonthOf(month: number, year: number) {
   return month === 12 ? { month: 1, year: year + 1 } : { month: month + 1, year }
 }
+/** As in useRegister */
+function registerKey({ account_id, month, year }: DbRegister) {
+  return ['register', account_id, month, year]
+}
 function prevMonthOf(month: number, year: number) {
   return month === 1 ? { month: 12, year: year - 1 } : { month: month - 1, year }
 }
@@ -80,8 +85,8 @@ export function RegisterView({ account }: RegisterViewProps) {
   const [activeYear, setActiveYear] = useState(now.getFullYear())
   const [showUnlockDialog, setShowUnlockDialog] = useState(false)
   const [closePromptDismissed, setClosePromptDismissed] = useState(false)
-  // True while Close & Archive or a re-lock is being saved
-  const [isClosing, setIsClosing] = useState(false)
+  // The months whose Close & Archive or re-lock is being saved (register ids)
+  const [closing, setClosing] = useState<string[]>([])
   const [closeKeepAcknowledged, setCloseKeepAcknowledged] = useState(false)
   // Tracks the closingBalance value at which the user dismissed the mismatch prompt.
   // When balance changes to a new value the ref resets and the prompt re-arms.
@@ -163,6 +168,24 @@ export function RegisterView({ account }: RegisterViewProps) {
 
   const pendingCount = pendingTransactionCount(transactions)
 
+  const isClosing = !!register && closing.includes(register.id)
+  const startClosing = (id: string) => setClosing((ids) => [...ids, id])
+  const endClosing = (id: string) => setClosing((ids) => ids.filter((i) => i !== id))
+
+  // --- Keeping the screen in step with a month locked here or in another window (#155) ---
+  const queryClient = useQueryClient()
+  const showStoredLock = (stored: DbRegister) =>
+    queryClient.setQueryData<DbRegister | null>(registerKey(stored), (shown) => withStoredLock(shown, stored))
+  // After a refused save: the month may have been closed in another window, so show it as it is now
+  const rereadMonth = useCallback(
+    (month: DbRegister) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: registerKey(month) }),
+        queryClient.invalidateQueries({ queryKey: ['transactions', month.id] }),
+      ]),
+    [queryClient],
+  )
+
   // Unlock state: true when this specific register has been unlocked this session.
   const isSessionUnlocked = register ? unlockedRegisters.has(register.id) : false
 
@@ -208,11 +231,13 @@ export function RegisterView({ account }: RegisterViewProps) {
     if (!shouldAutoUpdateNextOpening({ register, nextMonthReg, closingBalance })) return
     // Narrowing for TS — shouldAutoUpdateNextOpening already returned false for these.
     if (!nextMonthReg || closingBalance == null) return
-    updateRegister.mutate({
-      id: nextMonthReg.id,
-      opening_balance: closingBalance,
-      is_manual_opening: false,
-    })
+    updateRegister
+      .mutateAsync({
+        id: nextMonthReg.id,
+        opening_balance: closingBalance,
+        is_manual_opening: false,
+      })
+      .catch(() => rereadMonth(nextMonthReg))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     closingBalance,
@@ -315,9 +340,21 @@ export function RegisterView({ account }: RegisterViewProps) {
   useEffect(() => {
     if (!register) return
     if (!isCorruptArchived(register, unclearedCount)) return
-    // Corrupt state detected — auto-correct
-    setWasCorrupted(true)
-    updateRegister.mutate({ id: register.id, month_status: 'open', is_locked: false })
+    // The rows on screen can be older than the month: another window may have cleared them and
+    // closed it since. Reopen it only if they are still uncleared when read again (#155).
+    let outdated = false
+    const queryKey = ['transactions', register.id]
+    void queryClient.refetchQueries({ queryKey }, { throwOnError: true }).then(
+      () => {
+        const rows = queryClient.getQueryData<DbTransaction[]>(queryKey) ?? []
+        if (outdated || !isCorruptArchived(register, pendingTransactionCount(rows))) return
+        // Corrupt state detected — auto-correct
+        setWasCorrupted(true)
+        updateRegister.mutate({ id: register.id, month_status: 'open', is_locked: false })
+      },
+      () => {}, // not read: nothing to go by, so leave the month as it is
+    )
+    return () => { outdated = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [register?.id, register?.month_status, unclearedCount])
 
@@ -355,18 +392,15 @@ export function RegisterView({ account }: RegisterViewProps) {
   // --- Close & Archive ---
   async function doSoftClose(updateNextMonthOpening: boolean) {
     if (!register || !user || closingBalance == null) return
-    setIsClosing(true)
+    startClosing(register.id)
+    let closed: DbRegister | null = null
     try {
       // Decision: closeUpdatesNextOpening.
       if (closeUpdatesNextOpening(updateNextMonthOpening, nextMonthReg) && nextMonthReg) {
-        await updateRegister.mutateAsync({
-          id: nextMonthReg.id,
-          opening_balance: closingBalance,
-          is_manual_opening: false,
-        })
+        if (!(await carryIntoNextMonth(nextMonthReg, closingBalance))) return
       }
 
-      await updateRegister.mutateAsync({
+      closed = await updateRegister.mutateAsync({
         id: register.id,
         month_status: 'soft_closed',
         is_locked: true,
@@ -409,7 +443,7 @@ export function RegisterView({ account }: RegisterViewProps) {
       // month was archived while this month was open for editing).
       // Decision: shouldPromoteToHardClosed(the month just soft closed, next month).
       if (shouldPromoteToHardClosed({ month_status: 'soft_closed' }, nextMonthReg)) {
-        await updateRegister.mutateAsync({
+        closed = await updateRegister.mutateAsync({
           id: register.id,
           month_status: 'hard_closed',
           last_closed_type: 'hard',
@@ -425,8 +459,26 @@ export function RegisterView({ account }: RegisterViewProps) {
         })
       }
     } finally {
-      setIsClosing(false)
+      // Together, so the month never looks open in between. At the end, because the stale
+      // soft_closed correction above would repeat the hard close.
+      if (closed) showStoredLock(closed)
+      endClosing(register.id)
     }
+  }
+
+  // Sets the next month's opening to this month's closing balance. False when that failed: it
+  // can have been closed in another window (#155).
+  async function carryIntoNextMonth(next: DbRegister, opening: number): Promise<boolean> {
+    const key = `opening:${next.id}`
+    try {
+      await updateRegister.mutateAsync({ id: next.id, opening_balance: opening, is_manual_opening: false })
+    } catch (err) {
+      setSaveError({ key, message: describeSaveError('opening', err, MONTH_NAMES[next.month - 1]) })
+      void rereadMonth(next)
+      return false
+    }
+    clearSaveError(key)
+    return true
   }
 
   // --- Closing and re-locking wait for what is still saving (#127, #154) ---
@@ -441,9 +493,22 @@ export function RegisterView({ account }: RegisterViewProps) {
     if (!relockAfterSaves || isSaving) return
     setRelockAfterSaves(null)
     // Another id: the user has gone to another month
-    if (relockAfterSaves === register?.id) void handleRelock().finally(() => setIsClosing(false))
+    if (relockAfterSaves === register?.id) void handleRelock().finally(() => endClosing(relockAfterSaves))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [relockAfterSaves, isSaving])
+
+  const { isReadOnly, showBlankRows } = monthEditing({
+    isLocked,
+    isClosing,
+    relockWaits: isSaving && relockAfterSaves === register?.id,
+  })
+
+  // Its suggestions change entries, so the reconciliation panel closes with the month (#155)
+  useEffect(() => {
+    if (!isReadOnly || !showReconciliationPanel) return
+    setShowReconciliationPanel(false)
+    setReconciliationResult(null)
+  }, [isReadOnly, showReconciliationPanel])
 
   // --- Mismatch prompt: Use this month's closing balance ---
   async function handleMismatchUseClosing() {
@@ -458,11 +523,7 @@ export function RegisterView({ account }: RegisterViewProps) {
 
     setMismatchArchivedBlocked(false)
     const oldOpening = nextMonthReg.opening_balance
-    await updateRegister.mutateAsync({
-      id: nextMonthReg.id,
-      opening_balance: closingBalance,
-      is_manual_opening: false,
-    })
+    if (!(await carryIntoNextMonth(nextMonthReg, closingBalance))) return
     await writeAuditEntry({
       user_id: user.id,
       account_id: account.id,
@@ -502,11 +563,7 @@ export function RegisterView({ account }: RegisterViewProps) {
   async function handleCloseUnhappyUseClosing() {
     if (!nextMonthReg || !user || closingBalance == null) return
     const oldOpening = nextMonthReg.opening_balance
-    await updateRegister.mutateAsync({
-      id: nextMonthReg.id,
-      opening_balance: closingBalance,
-      is_manual_opening: false,
-    })
+    if (!(await carryIntoNextMonth(nextMonthReg, closingBalance))) return
     await writeAuditEntry({
       user_id: user.id,
       account_id: account.id,
@@ -575,7 +632,7 @@ export function RegisterView({ account }: RegisterViewProps) {
       )
       return
     }
-    setIsClosing(true)
+    startClosing(register.id)
     setRelockError(null)
     setRelockCascadeError(null)
     const monthName = MONTH_NAMES[activeMonth - 1]
@@ -598,11 +655,12 @@ export function RegisterView({ account }: RegisterViewProps) {
     // effect will immediately promote to hard_closed if the next month is already archived.
     // Decision: statusAfterRelock.
     const relockStatus = statusAfterRelock(register)
-    await updateRegister.mutateAsync({
+    const relocked = await updateRegister.mutateAsync({
       id: register.id,
       is_locked: true,
       ...(relockStatus ? { month_status: relockStatus } : {}),
     })
+    showStoredLock(relocked)
     await writeAuditEntry({
       user_id: user.id,
       account_id: account.id,
@@ -721,11 +779,18 @@ export function RegisterView({ account }: RegisterViewProps) {
       if (suggestion.suggested_status && suggestion.transaction_id) {
         const tx = transactions.find((t) => t.id === suggestion.transaction_id)
         if (tx) {
-          await updateTransactionStatus.mutateAsync({
-            id: tx.id,
-            register_id: register.id,
-            status: suggestion.suggested_status,
-          })
+          try {
+            await updateTransactionStatus.mutateAsync({
+              id: tx.id,
+              register_id: register.id,
+              status: suggestion.suggested_status,
+            })
+          } catch (err) {
+            setSaveError({ key: tx.id, message: describeSaveError('edit', err, tx.description) })
+            void rereadMonth(register)
+            throw err // so the panel doesn't show it as accepted
+          }
+          clearSaveError(tx.id)
           await writeAuditEntry({
             user_id: user.id,
             account_id: account.id,
@@ -741,7 +806,7 @@ export function RegisterView({ account }: RegisterViewProps) {
       }
       // No-op accept for informational / no-status suggestions
     },
-    [register, user, account.id, transactions, updateTransactionStatus],
+    [register, user, account.id, transactions, updateTransactionStatus, clearSaveError, rereadMonth],
   )
 
   const handleIgnoreSuggestion = useCallback(
@@ -818,13 +883,14 @@ export function RegisterView({ account }: RegisterViewProps) {
         // Nothing to audit; tell the user instead of failing silently (#119).
         setSaveError({ key: id, message: describeSaveError('edit', err, tx.description) })
         setRelockAfterSaves(null)
+        void rereadMonth(register)
         return null
       }
       clearSaveError(id)
       await auditTransactionSave(tx, updated)
       return updated
     },
-    [register, transactions, updateTransaction, auditTransactionSave, clearSaveError],
+    [register, transactions, updateTransaction, auditTransactionSave, clearSaveError, rereadMonth],
   )
 
   const handleVoid = useCallback(
@@ -843,12 +909,13 @@ export function RegisterView({ account }: RegisterViewProps) {
         voided = await deleteTransaction.mutateAsync({ id, register_id: register.id })
       } catch (err) {
         setSaveError({ key: id, message: describeSaveError('void', err, tx.description) })
+        void rereadMonth(register)
         return
       }
       clearSaveError(id)
       await auditTransactionSave(tx, voided)
     },
-    [register, transactions, deleteTransaction, auditTransactionSave, clearSaveError],
+    [register, transactions, deleteTransaction, auditTransactionSave, clearSaveError, rereadMonth],
   )
 
   const handleCreate = useCallback(
@@ -861,12 +928,13 @@ export function RegisterView({ account }: RegisterViewProps) {
       } catch (err) {
         setSaveError({ key: 'add', message: describeSaveError('add', err, payload.description) })
         setRelockAfterSaves(null)
+        if (register) void rereadMonth(register)
         return null
       }
       clearSaveError('add')
       return created
     },
-    [addTransaction, clearSaveError],
+    [register, addTransaction, clearSaveError, rereadMonth],
   )
 
   // A pasted row (#128). Resolves to false when nothing was saved. For a copy this makes room
@@ -888,6 +956,7 @@ export function RegisterView({ account }: RegisterViewProps) {
           message: describeSaveError(mode === 'cut' ? 'move' : 'add', err, row.description),
         })
         setRelockAfterSaves(null)
+        void rereadMonth(register)
         return false
       }
       clearSaveError('move')
@@ -901,16 +970,14 @@ export function RegisterView({ account }: RegisterViewProps) {
       }
       return true
     },
-    [register, user, account.id, reorderTransactions, clearSaveError],
+    [register, user, account.id, reorderTransactions, clearSaveError, rereadMonth],
   )
 
-  const queryClient = useQueryClient()
   const lastOpeningSave = useRef(Promise.resolve())
   const handleOpeningBalanceChange = useCallback(
     (newBalance: number) => {
       if (!register) return
-      const { id, account_id, month, year } = register
-      const queryKey = ['register', account_id, month, year] // as in useRegister
+      const { id, month } = register
       setOpeningSaves((ids) => [...ids, id])
       // One at a time, so the amount entered last is the one that stays
       lastOpeningSave.current = lastOpeningSave.current.then(async () => {
@@ -925,7 +992,7 @@ export function RegisterView({ account }: RegisterViewProps) {
           // Shown before the wait ends, because the closing balance follows from it. The read
           // that comes after a save can be slow, or fail.
           queryClient.setQueryData<DbRegister | null>(
-            queryKey,
+            registerKey(register),
             (shown) => shown && { ...shown, opening_balance, is_manual_opening },
           )
           clearSaveError(`opening:${id}`)
@@ -933,12 +1000,12 @@ export function RegisterView({ account }: RegisterViewProps) {
           setRelockAfterSaves((waiting) => (waiting === id ? null : waiting))
           setSaveError({ key: `opening:${id}`, message: describeSaveError('opening', err, MONTH_NAMES[month - 1]) })
           // It may have been stored all the same (only the answer was lost), so read it again
-          await queryClient.invalidateQueries({ queryKey })
+          await rereadMonth(register)
         }
         setOpeningSaves((ids) => ids.filter((_, i) => i !== ids.indexOf(id)))
       })
     },
-    [register, updateRegister, queryClient, clearSaveError],
+    [register, updateRegister, queryClient, clearSaveError, rereadMonth],
   )
 
   // --- Render ---
@@ -1180,7 +1247,8 @@ export function RegisterView({ account }: RegisterViewProps) {
           </span>
           <button
             onClick={handleReopen}
-            className="px-3 py-1 text-xs bg-blue-700 text-white rounded-sm hover:bg-blue-600"
+            disabled={isClosing} // the close is still finishing
+            className="px-3 py-1 text-xs bg-blue-700 text-white rounded-sm hover:bg-blue-600 disabled:opacity-50"
           >
             Reopen {MONTH_NAMES[activeMonth - 1]}
           </button>
@@ -1195,7 +1263,8 @@ export function RegisterView({ account }: RegisterViewProps) {
           </span>
           <button
             onClick={() => setShowUnlockDialog(true)}
-            className="px-3 py-1 text-xs bg-white border border-slate-400 rounded-sm hover:bg-slate-50 text-slate-700"
+            disabled={isClosing} // the close or re-lock is still finishing
+            className="px-3 py-1 text-xs bg-white border border-slate-400 rounded-sm hover:bg-slate-50 text-slate-700 disabled:opacity-50"
           >
             Unlock to Edit
           </button>
@@ -1210,7 +1279,8 @@ export function RegisterView({ account }: RegisterViewProps) {
           </span>
           <button
             onClick={() => setShowUnlockDialog(true)}
-            className="px-3 py-1 text-xs bg-white border border-slate-300 rounded-sm hover:bg-slate-50 text-slate-700"
+            disabled={isClosing}
+            className="px-3 py-1 text-xs bg-white border border-slate-300 rounded-sm hover:bg-slate-50 text-slate-700 disabled:opacity-50"
           >
             Unlock to Edit
           </button>
@@ -1250,14 +1320,14 @@ export function RegisterView({ account }: RegisterViewProps) {
       <TransactionTable
         register={register}
         transactions={transactions}
-        isLocked={isLocked}
+        isLocked={isReadOnly}
+        showBlankRows={showBlankRows}
         onSave={handleSave}
         onVoid={handleVoid}
         onCreate={handleCreate}
         onReorder={handleReorder}
         onSavingChange={setGridSaving}
         onOpeningBalanceChange={handleOpeningBalanceChange}
-        isClosing={isClosing}
       />
 
       {/* Month navigation */}

@@ -28,7 +28,8 @@ it governs, and cite the section (e.g., "SPEC §9") in commit messages when rele
 
 - `src/lib/balance.ts` — **the calculation engine.** Pure functions implementing
   Formulas A–E from SPEC §9/§15. INVARIANT: balance is NEVER stored in the database;
-  it is always computed. Do not add a stored/cached balance anywhere.
+  it is always computed. Do not add a stored/cached balance anywhere. Migration 012 repeats
+  Formula E in SQL to check the opening a re-lock carries into a locked month: change both together.
 - `src/lib/monthStatus.ts` — month lifecycle state machine:
   open → ready_to_close → soft_closed → hard_closed
 - `src/lib/reconciliation/` — AI-assisted reconciliation (system prompt, context

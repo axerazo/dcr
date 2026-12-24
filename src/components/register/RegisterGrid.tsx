@@ -60,7 +60,9 @@ export interface RegisterGridProps {
   register: DbRegister
   /** In register order: date, then row_order (useTransactions) */
   transactions: DbTransaction[]
+  /** Read-only: the month is locked, or is being closed or re-locked (monthLock.ts, #155) */
   isLocked: boolean
+  showBlankRows: boolean
   /** Null: register order */
   sort: ColumnSort | null
   onCreate: SaveHandlers['onCreate']
@@ -82,7 +84,7 @@ const NOTICE_MS = 4000
 const MESSAGE_MS = 5000
 const newIds = (count: number) => Array.from({ length: count }, () => crypto.randomUUID())
 
-export function RegisterGrid({ register, transactions, isLocked, sort, onCreate, onSave, onVoid, onReorder, onSavingChange }: RegisterGridProps) {
+export function RegisterGrid({ register, transactions, isLocked, showBlankRows, sort, onCreate, onSave, onVoid, onReorder, onSavingChange }: RegisterGridProps) {
   const bodyRef = useRef<HTMLTableSectionElement>(null)
 
   // ---- Saves ----
@@ -112,12 +114,12 @@ export function RegisterGrid({ register, transactions, isLocked, sort, onCreate,
     [register.opening_balance, transactions],
   )
   const rowIds = useMemo(() => {
-    const blankIds = isLocked
-      ? [] // a locked month shows its entries only (SPEC §11)
-      : blankPool.filter((id) => !entries.has(id)).slice(0, blankRowCount(displayRows, entries.size))
+    const blankIds = showBlankRows
+      ? blankPool.filter((id) => !entries.has(id)).slice(0, blankRowCount(displayRows, entries.size))
+      : [] // a locked month shows its entries only (SPEC §11)
     return visibleRowIds([...entries.values()], blankIds, sort, (id) => saver.editsOf(id) !== undefined, held, keptOrder)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- savesVersion: which rows are started
-  }, [entries, blankPool, displayRows, isLocked, sort, held, keptOrder, saver, savesVersion])
+  }, [entries, blankPool, displayRows, showBlankRows, sort, held, keptOrder, saver, savesVersion])
 
   function addRows() {
     setDisplayRows(growDisplayRows(displayRows, transactions.length))
@@ -141,8 +143,13 @@ export function RegisterGrid({ register, transactions, isLocked, sort, onCreate,
   const [rowSelected, setRowSelected] = useState(false)
   const [heldClip, setClip] = useState<RowClip | null>(null)
   const clip = liveClip(heldClip, heldClip ? entries.get(heldClip.id) : undefined, isLocked)
-  useEffect(() => {
-    if (isLocked) setClip(null)
+  // The month was locked, possibly in another window: an open cell closes as Escape does (#155)
+  useLayoutEffect(() => {
+    if (!isLocked) return
+    setClip(null)
+    setMenu(null)
+    setEditing(null)
+    typed.current = null
   }, [isLocked])
   // A row was just pasted: Ctrl+V pressed again must not paste old text over the cell
   const justPasted = useRef(false)
@@ -615,7 +622,7 @@ export function RegisterGrid({ register, transactions, isLocked, sort, onCreate,
           )
         })}
       </tbody>
-      {!isLocked && !sort && (
+      {showBlankRows && !sort && (
         <tfoot>
           <tr>
             <td colSpan={COLUMN_ORDER.length + 1} className="px-4 py-2">

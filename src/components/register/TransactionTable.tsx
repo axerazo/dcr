@@ -16,8 +16,6 @@ import type { DbTransaction } from '@/types'
 interface TransactionTableProps extends Omit<RegisterGridProps, 'onCreate' | 'sort'> {
   onCreate: (payload: NewEntry & { register_id: string }) => Promise<DbTransaction | null>
   onOpeningBalanceChange: (newBalance: number) => void
-  /** The month is being closed or re-locked, and isn't shown as locked yet */
-  isClosing: boolean
 }
 
 const HEADER: Record<GridField, { text: string; className: string }> = {
@@ -37,13 +35,13 @@ export function TransactionTable({
   register,
   transactions,
   isLocked,
+  showBlankRows,
   onSave,
   onVoid,
   onReorder,
   onCreate,
   onSavingChange,
   onOpeningBalanceChange,
-  isClosing,
 }: TransactionTableProps) {
   const [editingOpeningBalance, setEditingOpeningBalance] = useState(false)
   const [openingBalanceDraft, setOpeningBalanceDraft] = useState('')
@@ -65,8 +63,7 @@ export function TransactionTable({
 
   // An open opening-balance field belongs to its month: leaving or locking the month cancels it,
   // as Escape does (#152, SPEC §16). During render, so the field never shows in another month.
-  const openingReadOnly = isLocked || isClosing
-  if (editingOpeningBalance && (monthChanged || openingReadOnly)) setEditingOpeningBalance(false)
+  if (editingOpeningBalance && (monthChanged || isLocked)) setEditingOpeningBalance(false)
 
   /** A new order starts at its first row, and so does register order once the sort is cleared */
   function changeSort(next: ColumnSort | null) {
@@ -208,7 +205,7 @@ export function TransactionTable({
             <td colSpan={7} className="px-3 py-1.5">
               <span className="italic">Opening Balance</span>
               {/* Pencil icon — only visible on row hover, only when the month is editable and not already editing */}
-              {!openingReadOnly && !editingOpeningBalance && (
+              {!isLocked && !editingOpeningBalance && (
                 <button
                   onClick={() => {
                     setOpeningBalanceDraft(String(register.opening_balance))
@@ -274,6 +271,7 @@ export function TransactionTable({
           register={register}
           transactions={transactions}
           isLocked={isLocked}
+          showBlankRows={showBlankRows}
           sort={sort}
           onSave={onSave}
           onVoid={onVoid}
