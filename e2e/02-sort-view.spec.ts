@@ -191,6 +191,7 @@ test.describe('CUJ-02: Sorting is only a view (#129)', () => {
                 'Coffee', 'Pharmacy', 'Books', 'Water', 'Water', 'Haircut', 'Phone', 'Internet', 'Groceries', 'Electric', 'Dentist', 'Parking', 'Rent',
             ])
 
+            await register.waitForSaves()       // sorting saves nothing; if it did, the save would be in before the reload
             await page.reload()
             await expect(descriptionColumn).toHaveText(REARRANGED)                      // oracle: CUJ-02 S4
         })
