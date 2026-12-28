@@ -212,9 +212,15 @@ export class RegisterPage {
         await this.page.keyboard.press(keys)
     }
 
-    // Right-clicks the row and picks Copy row
+    // Right-clicks the row and picks Copy row. The menu closes when the register scrolls, and a click scrolls a hidden row
+    // into view in the same moment. So this scrolls first and waits two frames, until the browser has reported the scroll.
     async copyRowFromMenu(description: string): Promise<void> {
-        await this.cell(description, 'debit').click({ button: 'right' })
+        const cell = this.cell(description, 'debit')
+        await cell.evaluate((el) => new Promise<void>((resolve) => {
+            el.scrollIntoView({ block: 'center' })
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        }))
+        await cell.click({ button: 'right' })
         await this.page.getByRole('menuitem', { name: 'Copy row' }).click()
     }
 
