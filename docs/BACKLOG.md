@@ -155,16 +155,20 @@
   - Found by the #154 checker (2026-12-22) by running the components against a stand-in database, not in a browser; `main` did the same before #154. Save a new opening balance in November with ✓, then open a December that doesn't exist yet before that save is back: December is created from November's old closing balance. It corrects itself the next time November is opened, unless one of the two has been closed by then.
   - Cause: the new month is created from the balance the database holds at that moment (SPEC §11 auto-carry), and nothing waits for a save still under way in another month.
 
-- **Close & Archive in a window that is out of date can put an old amount in the next month** (plan)
-  - Found while building #155 (2026-12-23) by running the components against a stand-in database, not in a browser; `main` does the same. Two windows show November ready to close. In one, change an entry and close November: December opens with the new balance. Then click Close & Archive in the other window, which still shows the old amounts: December's opening goes back to the old closing balance, and nothing says so. From the code, Relock Register can do the same.
-  - #155 doesn't stop it, because December is open: a locked month refuses the wrong amount, an open one takes it. Proposed: read the month again when either button is clicked, and carry on only if nothing changed.
+- **Coming back to a month in a window that is out of date can put an old amount in the next month, with no click** (plan)
+  - Found while building #162 (2026-12-28) by running the components against a stand-in database with delayed answers, not in a browser; `main` does the same. Window 2 shows November at $90.00 and moves to another month. In window 1 an entry changes and November is closed: December opens at $80.00. Window 2 comes back to November more than 30 seconds after it last read it. If the answer for December arrives before the one for November, the live roll-over still sees $90.00 and saves that in December. November is closed, so nothing corrects it until it is reopened. If November is still open, it corrects itself at once.
+  - #162 doesn't stop it, because no button is clicked. Proposed: carry a closing balance only when this month, its entries and the next month have all been read again.
+
+- **With a lost connection, the installed app can show amounts up to 5 minutes old** (plan)
+  - Found while building #162 (2026-12-28), read from `vite.config.ts`, not run. The service worker answers a read that fails with the last answer it kept for the same address, for up to 5 minutes, and nothing on screen says so. The check in #162 avoids it, but every other read can get such an answer, including the later months that a re-lock carries into. It covers `*.supabase.co` only, so no test against the local database can see it.
+  - Proposed: leave the database out of that cache.
 
 - **An edit and a row move at the same instant can block each other** (touches-data, plan)
   - Found by the #155 checker (2026-12-23) under an artificial load on Postgres 16. Since migration 012 an edit holds the entry and then the month, while a move (migration 011) holds the month and then its entries. If two windows do both on the same date within the same few milliseconds, Postgres stops one after about a second. That window shows the red message ("deadlock detected") and nothing of it is saved, so trying again works.
   - Proposed: leave it, unless it ever shows up in real use.
 
 - **Some closes and re-locks are logged twice** (plan)
-  - Found while building #155 (2026-12-23), the same way; `main` does the same. Closing a month whose next month is already archived writes `month_hard_closed` twice: once from the close itself and once from the correction that runs when the month is shown. A double click on Relock Register re-locks twice, so it writes `re-locked` and each `opening_balance_updated` twice. No balance is wrong.
+  - Found while building #155 (2026-12-23), the same way; `main` does the same. Closing a month whose next month is already archived writes `month_hard_closed` twice: once from the close itself and once from the correction that runs when the month is shown. No balance is wrong. (A double click on Relock Register no longer re-locks twice since #162.)
 
 - **"Set Opening Balance" (account setup) drops characters while you type** (UI-only, plan)
   - Found while building #148 (2026-12-22), read from the code. `OpeningBalanceModal.tsx` removes anything that isn't a digit, dot or minus as it is typed, so `1o0` becomes `10` and `25,00` becomes `2500` in the field. What it saves is what the field shows, unlike the bug in #148, but the last step ("Lock opening balance?") doesn't repeat the amount.

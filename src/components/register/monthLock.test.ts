@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { DbRegister } from '@/types'
 import { monthEditing, withStoredLock } from './monthLock'
 
-const OPEN = { isLocked: false, isClosing: false, relockWaits: false }
+const OPEN = { isLocked: false, isClosing: false, relockWaits: false, isChecking: false }
 
 describe('monthEditing (#155)', () => {
   it('leaves an open month editable, blank rows included', () => {
@@ -18,6 +18,11 @@ describe('monthEditing (#155)', () => {
 
   it('takes no typing while a re-lock waits for a save, but keeps the rows in place', () => {
     expect(monthEditing({ ...OPEN, relockWaits: true })).toEqual({ isReadOnly: true, showBlankRows: true })
+  })
+
+  it('takes no typing while a click is checked against the stored month, but keeps the rows in place (#162)', () => {
+    expect(monthEditing({ ...OPEN, isChecking: true })).toEqual({ isReadOnly: true, showBlankRows: true })
+    expect(monthEditing({ ...OPEN, isChecking: true, isClosing: true })).toEqual({ isReadOnly: true, showBlankRows: false })
   })
 })
 
