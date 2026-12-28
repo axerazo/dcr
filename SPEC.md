@@ -515,7 +515,7 @@ The prompt is suppressed when **ANY** of the following are true:
 
 **Persistence behavior:** The prompt re-appears on every navigation to the month until the month is archived. This is correct — the mismatch is unresolved until the user commits to a final decision via Close & Archive. Once archived (`soft_closed`), the decision is permanent and the prompt never fires again for that month unless it is reopened via the unlock flow.
 
-There is no intermediate "acknowledged but not yet archived" suppression state. Clicking `[ Keep [Next Month]'s opening balance ]` in the unhappy close prompt resolves the discrepancy decision for the archive action only; it does not suppress the prompt on subsequent navigation before archiving.
+There is no intermediate "acknowledged but not yet archived" suppression state. Clicking `[ Keep [Next Month]'s opening balance ]` in the unhappy close prompt resolves the discrepancy decision for the archive action only; it does not suppress the prompt on subsequent navigation before archiving. It counts only for the month where it was clicked: the next month asks about its own difference. The same goes for `[ Not Yet ]` in the ready-to-close prompt (#167).
 
 **On confirm (either path):**
 - `month_status = 'soft_closed'`
@@ -523,6 +523,14 @@ There is no intermediate "acknowledged but not yet archived" suppression state. 
 - Next month's `opening_balance` set to this month's closing balance (if "Use closing" chosen)
 - Audit log: `action = 'month_soft_closed'`
 - If prior month is `soft_closed` → prior month auto-upgrades to `hard_closed`, audit logged
+
+### A Month That Isn't Read Yet
+
+A month's entries take a moment to arrive, and until then its closing balance isn't known. Opening a month changes nothing by itself (§2), so (#167):
+- Until the month, its entries and the month after it have been read, nothing is carried into the next month, and the month doesn't move between `open` and `ready_to_close`. The same goes for coming back to a month whose amounts are read again. After that, a change carries at once, as above
+- **The month or its entries can't be read:** a red message takes the month's place, with a Try again link. No entries, balances or prompts show, so it can't be edited, closed or re-locked, and nothing is carried or saved
+- **The month has no register yet, and the month it would start from can't be read (and hasn't been read in this window before):** no register is created, and the Initialize modal doesn't show. A red message says why, with a Try again link
+- **They were read before, but can't be read again, or the month after it can't be read:** the month stays on screen. A red message says that it and the next month's opening may not be up to date, with a Try again link. The prompts still check before anything is closed or carried (A Window That Is Out of Date, below)
 
 ### A Window That Is Out of Date
 

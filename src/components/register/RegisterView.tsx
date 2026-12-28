@@ -48,6 +48,7 @@ import { fetchStoredMonth, showStoredMonth } from '@/hooks/storedMonth'
 import { OPENING_MESSAGE } from './gridModel'
 import { monthEditing, withStoredLock } from './monthLock'
 import { checkFailedMessage, outOfDateMessage, type CheckedStep } from './outOfDate'
+import { isSettled, isUnread, notCreatedMessage, outdatedMessage, readFailed, unreadMessage } from './monthRead'
 import { relockSuccessMessage, relockSuccessDuration } from './relockMessage'
 import { writeAuditEntry } from '@/lib/audit'
 import { buildMoveAuditEntries, buildTransactionAuditEntries, isAuditedEditRegister } from '@/lib/transactionAudit'
@@ -80,6 +81,7 @@ function registerKey({ account_id, month, year }: DbRegister) {
 function prevMonthOf(month: number, year: number) {
   return month === 1 ? { month: 12, year: year - 1 } : { month: month - 1, year }
 }
+const NOT_READ_YET: DbTransaction[] = []
 
 export function RegisterView({ account }: RegisterViewProps) {
   const now = new Date()
@@ -88,15 +90,17 @@ export function RegisterView({ account }: RegisterViewProps) {
   const [activeMonth, setActiveMonth] = useState(now.getMonth() + 1)
   const [activeYear, setActiveYear] = useState(now.getFullYear())
   const [showUnlockDialog, setShowUnlockDialog] = useState(false)
-  const [closePromptDismissed, setClosePromptDismissed] = useState(false)
+  // "Not Yet" and "Keep" in the close prompt count for one month only, so each holds that month's
+  // register id (#167)
+  const [closePromptDismissedFor, setClosePromptDismissedFor] = useState<string | null>(null)
+  const [closeKeepAcknowledgedFor, setCloseKeepAcknowledgedFor] = useState<string | null>(null)
   // The months whose Close & Archive or re-lock is being saved (register ids)
   const [closing, setClosing] = useState<string[]>([])
   // The months where a click is being checked and carried out (register ids, #162)
   const [checking, setChecking] = useState<string[]>([])
-  const [closeKeepAcknowledged, setCloseKeepAcknowledged] = useState(false)
-  // Tracks the closingBalance value at which the user dismissed the mismatch prompt.
+  // Tracks the month and the closingBalance value at which the user dismissed the mismatch prompt.
   // When balance changes to a new value the ref resets and the prompt re-arms.
-  const dismissedForBalanceRef = useRef<number | null>(null)
+  const mismatchDismissedRef = useRef<{ registerId: string; balance: number } | null>(null)
   // Re-lock validation error — shown inline, cleared on navigation. It can come after the user
   // has gone to another month, so it says which register it is about.
   const [relockError, setRelockError] = useState<{ registerId: string; message: string } | null>(null)
@@ -136,23 +140,39 @@ export function RegisterView({ account }: RegisterViewProps) {
   const { unlockedRegisters, removeUnlockedRegister } = useSessionStore()
 
   // --- Queries ---
-  const { data: register, isLoading: regLoading } = useRegister(account.id, activeMonth, activeYear)
-  const { data: transactions = [], isLoading: txLoading } = useTransactions(register?.id)
+  // `undefined` is a month that hasn't been read; `null` is one that has no register
+  const registerRead = useRegister(account.id, activeMonth, activeYear)
+  const register = registerRead.data
+  const entriesRead = useTransactions(register?.id)
+  const transactions = entriesRead.data ?? NOT_READ_YET
 
   const nm = nextMonthOf(activeMonth, activeYear)
-  const { data: nextMonthReg } = useRegister(account.id, nm.month, nm.year)
+  const nextMonthRead = useRegister(account.id, nm.month, nm.year)
+  const nextMonthReg = nextMonthRead.data
+
+  // Opening a month saves nothing by itself until the month, its entries and the next month have
+  // all been read, or read again after a while away (SPEC §11; #167). With only some of them in,
+  // an old amount could look like a new one. Once they are, it holds until the user leaves.
+  const visitKey = `${account.id}:${activeYear}-${activeMonth}`
+  const [visit, setVisit] = useState({ key: visitKey, isRead: false })
+  if (visit.key !== visitKey) setVisit({ key: visitKey, isRead: false })
+  else if (!visit.isRead && [registerRead, entriesRead, nextMonthRead].every(isSettled))
+    setVisit({ key: visitKey, isRead: true })
+  const isMonthRead = visit.key === visitKey && visit.isRead
 
   const pm = prevMonthOf(activeMonth, activeYear)
   const { data: priorMonthReg } = useRegister(account.id, pm.month, pm.year)
 
   // Auto-carry source — the most recent register strictly before this month
   // (gaps allowed, SPEC §11). Drives silent register auto-creation below.
-  const { data: carrySource, isLoading: carrySourceLoading } = useMostRecentRegisterBefore(
-    account.id,
-    activeMonth,
-    activeYear,
-  )
-  const { data: carrySourceTxs = [], isLoading: carryTxLoading } = useTransactions(carrySource?.id)
+  // Not read counts as loading, also after a failed read: without that month's entries the new month
+  // would open at its opening balance (#167).
+  const carrySourceRead = useMostRecentRegisterBefore(account.id, activeMonth, activeYear)
+  const carrySource = carrySourceRead.data
+  const carrySourceLoading = carrySource === undefined
+  const carryEntriesRead = useTransactions(carrySource?.id)
+  const carrySourceTxs = carryEntriesRead.data ?? NOT_READ_YET
+  const carryTxLoading = !!carrySource && carryEntriesRead.data === undefined
   // One auto-create attempt per account+month — guards StrictMode double-fire
   // and prevents retry loops if creation fails.
   const autoCreateKeyRef = useRef<string | null>(null)
@@ -170,7 +190,8 @@ export function RegisterView({ account }: RegisterViewProps) {
     ? computeBalanceSummary(register.opening_balance, transactions)
     : null
 
-  const closingBalance: number | null = register
+  // null until the entries are read: without them it would be the opening balance (#167)
+  const closingBalance: number | null = register && entriesRead.data
     ? computeClosingBalance(register.opening_balance, transactions)
     : null
 
@@ -202,6 +223,9 @@ export function RegisterView({ account }: RegisterViewProps) {
   // Same count as pendingCount (monthStatus.ts, core), kept under its own name.
   const unclearedCount = pendingTransactionCount(transactions)
 
+  const closePromptDismissed = !!register && closePromptDismissedFor === register.id
+  const closeKeepAcknowledged = !!register && closeKeepAcknowledgedFor === register.id
+
   // Is the close prompt in "happy path"? Decision: isHappyClose (rollover.ts).
   const isHappyClose = isHappyCloseFor({
     nextMonthReg,
@@ -211,14 +235,17 @@ export function RegisterView({ account }: RegisterViewProps) {
 
   // Mismatch prompt — fully computed, no state (decision: shouldShowMismatchPrompt).
   // Must be declared here (before any early returns) to satisfy Rules of Hooks.
-  // Dismissed by writing dismissedForBalanceRef; re-arms when closingBalance changes.
+  // Dismissed by writing mismatchDismissedRef; re-arms when closingBalance changes.
   const showMismatchPrompt = useMemo(
     () =>
       shouldShowMismatchPrompt({
         register,
         nextMonthReg,
         closingBalance,
-        dismissedForBalance: dismissedForBalanceRef.current,
+        dismissedForBalance:
+          mismatchDismissedRef.current?.registerId === register?.id
+            ? mismatchDismissedRef.current?.balance ?? null
+            : null,
       }),
     [register, nextMonthReg, closingBalance],
   )
@@ -227,15 +254,17 @@ export function RegisterView({ account }: RegisterViewProps) {
   // mismatch prompt re-arms for the new balance.
   // Decision: shouldRearmMismatchPrompt.
   useEffect(() => {
-    if (shouldRearmMismatchPrompt(dismissedForBalanceRef.current, closingBalance)) {
-      dismissedForBalanceRef.current = null
+    if (shouldRearmMismatchPrompt(mismatchDismissedRef.current?.balance ?? null, closingBalance)) {
+      mismatchDismissedRef.current = null
     }
   }, [closingBalance])
 
   // --- Auto-update next month opening silently on every transaction change ---
   // Decision: shouldAutoUpdateNextOpening (fresh open next months only; the
   // previously-closed and manually-entered cases go through the mismatch prompt).
+  // Waits until the month has been read (#167).
   useEffect(() => {
+    if (!isMonthRead) return
     if (!shouldAutoUpdateNextOpening({ register, nextMonthReg, closingBalance })) return
     // Narrowing for TS — shouldAutoUpdateNextOpening already returned false for these.
     if (!nextMonthReg || closingBalance == null) return
@@ -248,6 +277,7 @@ export function RegisterView({ account }: RegisterViewProps) {
       .catch(() => rereadMonth(nextMonthReg))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    isMonthRead,
     closingBalance,
     nextMonthReg?.id,
     nextMonthReg?.opening_balance,
@@ -266,7 +296,9 @@ export function RegisterView({ account }: RegisterViewProps) {
   // effect above keeps its opening live until the source month archives.
   // The Initialize modal now appears ONLY when no prior register exists
   // (first-ever register or backfill before the first month).
-  // Decision: shouldAutoCreateRegister.
+  // Decision: shouldAutoCreateRegister. While it is being read, or can't be, the register may well
+  // exist (#167).
+  const regLoading = !isSettled(registerRead)
   useEffect(() => {
     if (
       !shouldAutoCreateRegister({ regLoading, register, carrySourceLoading, carrySource, carryTxLoading })
@@ -299,20 +331,20 @@ export function RegisterView({ account }: RegisterViewProps) {
   // Only applies to 'open' and 'ready_to_close' states, and only for months that
   // have never been formally closed before. Previously-closed months use Re-lock
   // instead of Close & Archive, so they must never enter ready_to_close.
-  // Decision: readyToCloseTransition.
+  // Decision: readyToCloseTransition, once the month has been read (#167).
   useEffect(() => {
-    if (!register) return
+    if (!register || !isMonthRead) return
     const nextStatus = readyToCloseTransition(register, transactions)
     if (nextStatus) {
       updateRegister.mutate({ id: register.id, month_status: nextStatus })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [transactions, register?.month_status, register?.id, register?.last_closed_type])
+  }, [isMonthRead, transactions, register?.month_status, register?.id, register?.last_closed_type])
 
   // Reset close-prompt state when month status changes (e.g. ready_to_close → open)
   useEffect(() => {
-    setClosePromptDismissed(false)
-    setCloseKeepAcknowledged(false)
+    setClosePromptDismissedFor(null)
+    setCloseKeepAcknowledgedFor(null)
   }, [register?.month_status])
 
   // Reset navigation-scoped state when the user moves to a different month
@@ -323,7 +355,11 @@ export function RegisterView({ account }: RegisterViewProps) {
     setSaveError(null)
     setWasCorrupted(false)
     setMismatchArchivedBlocked(false)
-  }, [activeMonth, activeYear])
+    // The prompts come back on every visit until the month is archived (SPEC §11, Persistence behavior)
+    setClosePromptDismissedFor(null)
+    setCloseKeepAcknowledgedFor(null)
+    mismatchDismissedRef.current = null
+  }, [account.id, activeMonth, activeYear])
 
   // Re-lock success message shows briefly, then the lock bar returns on its own (no click).
   useEffect(() => {
@@ -431,7 +467,7 @@ export function RegisterView({ account }: RegisterViewProps) {
             ? pm.month
             : null
       if (changedMonth === null) return true
-      setCloseKeepAcknowledged(false) // that choice was about the old amounts
+      setCloseKeepAcknowledgedFor(null) // that choice was about the old amounts
       await showStoredMonth(queryClient, stored, neighbours)
       const changed = { month: MONTH_NAMES[changedMonth - 1], isLocked: stored.register.is_locked }
       setSaveError({ key, message: outOfDateMessage(step, names, changed) })
@@ -567,7 +603,7 @@ export function RegisterView({ account }: RegisterViewProps) {
 
   // --- Mismatch prompt: Use this month's closing balance ---
   async function handleMismatchUseClosing() {
-    if (!nextMonthReg || !user || closingBalance == null) return
+    if (!register || !nextMonthReg || !user || closingBalance == null) return
 
     // Block update if next month is archived — show inline message, keep prompt open.
     // Decision: mismatchUpdateBlocked.
@@ -591,14 +627,14 @@ export function RegisterView({ account }: RegisterViewProps) {
     // Prompt is computed — dismiss by recording the balance at which user acted.
     // After the mutate resolves, opening_balance will equal closingBalance so
     // the prompt naturally returns false anyway; this is a belt-and-suspenders guard.
-    dismissedForBalanceRef.current = closingBalance
+    mismatchDismissedRef.current = { registerId: register.id, balance: closingBalance }
   }
 
   // --- Mismatch prompt: Keep next month's manually-entered opening ---
-  // Persists acknowledgment to DB so prompt stays suppressed across navigation.
-  // Re-arms automatically if April's opening or March's closing balance changes later.
+  // Logs the choice. It isn't stored: the prompt is back on the next visit, or when this month's
+  // closing balance changes (SPEC §11, Persistence behavior).
   async function handleMismatchKeepOpening(reason: string) {
-    if (!nextMonthReg || !user || closingBalance == null) return
+    if (!register || !nextMonthReg || !user || closingBalance == null) return
     await writeAuditEntry({
       user_id: user.id,
       account_id: account.id,
@@ -610,7 +646,7 @@ export function RegisterView({ account }: RegisterViewProps) {
       reason,
     })
     // Dismiss for this balance value; re-arms if closingBalance changes.
-    dismissedForBalanceRef.current = closingBalance
+    mismatchDismissedRef.current = { registerId: register.id, balance: closingBalance }
   }
 
   // --- Close unhappy path: Use this month's closing balance for next month's opening ---
@@ -633,10 +669,10 @@ export function RegisterView({ account }: RegisterViewProps) {
 
   // --- Close unhappy path: Keep next month's opening balance (with required reason) ---
   // Records acknowledgement only — does NOT archive. User still clicks "Close & Archive".
-  // Also persists acknowledgment to DB so the mismatch prompt stays suppressed if
-  // user navigates away before clicking "Close & Archive".
+  // It holds until the user leaves the month: after that the prompt asks again (SPEC §11,
+  // Persistence behavior).
   async function handleCloseUnhappyKeepOpening(reason: string) {
-    if (!nextMonthReg || !user || closingBalance == null) return
+    if (!register || !nextMonthReg || !user || closingBalance == null) return
     await writeAuditEntry({
       user_id: user.id,
       account_id: account.id,
@@ -647,7 +683,7 @@ export function RegisterView({ account }: RegisterViewProps) {
       value_after: String(nextMonthReg.opening_balance),
       reason,
     })
-    setCloseKeepAcknowledged(true)
+    setCloseKeepAcknowledgedFor(register.id)
     // isHappyClose becomes true via closeKeepAcknowledged; doSoftClose(false) skips
     // updating next month's opening (user explicitly chose to keep it as-is).
   }
@@ -1094,7 +1130,38 @@ export function RegisterView({ account }: RegisterViewProps) {
     )
   }
 
-  if (regLoading || txLoading) {
+  // The month couldn't be read, so there is nothing true to show or to edit (SPEC §11; #167). A
+  // month with no register is new, and starts from the month before: that one is needed then.
+  const monthReads = [registerRead, entriesRead]
+  const unreadMonth = monthReads.filter(isUnread)
+  const unreadSource = register === null ? [carrySourceRead, carryEntriesRead].filter(isUnread) : []
+  if (unreadMonth.length > 0 || unreadSource.length > 0) {
+    return (
+      <div className="flex flex-col h-full">
+        <div className="bg-slate-900 text-white px-4 py-3 border-b border-slate-700">
+          <h1 className="text-base font-semibold">{account.nickname}</h1>
+          <p className="text-xs text-slate-400 mt-0.5">{monthLabel}</p>
+        </div>
+        <ReadFailed
+          message={(unreadMonth.length > 0 ? unreadMessage : notCreatedMessage)(MONTH_NAMES[activeMonth - 1])}
+          onRetry={() =>
+            [...unreadMonth, ...unreadSource, ...[nextMonthRead].filter(readFailed)].forEach((read) => void read.refetch())
+          }
+        />
+        <div className="flex-1" />
+        <MonthNav
+          activeMonth={activeMonth}
+          activeYear={activeYear}
+          currentMonth={now.getMonth() + 1}
+          currentYear={now.getFullYear()}
+          onNavigate={handleNavigate}
+          onYearChange={handleYearChange}
+        />
+      </div>
+    )
+  }
+
+  if (register === undefined || (register && !entriesRead.data)) {
     return (
       <div className="flex-1 flex items-center justify-center text-slate-400">
         Loading register…
@@ -1144,6 +1211,8 @@ export function RegisterView({ account }: RegisterViewProps) {
 
   const nextMonthLabel =
     nm.month === 1 ? `${MONTH_NAMES[0]} ${nm.year}` : MONTH_NAMES[nm.month - 1]
+
+  const failedReads = [...monthReads, nextMonthRead].filter(readFailed)
 
   // Decision: shouldShowClosePrompt.
   const showClosePrompt = shouldShowClosePrompt(register, closePromptDismissed)
@@ -1215,7 +1284,7 @@ export function RegisterView({ account }: RegisterViewProps) {
             // (decision: readyToCloseTransition)
             isStale={isSaving || readyToCloseTransition(register, transactions) !== null}
             onClose={() => ifUpToDate('close', () => doSoftClose(!closeKeepAcknowledged))}
-            onDismiss={() => setClosePromptDismissed(true)}
+            onDismiss={() => setClosePromptDismissedFor(register.id)}
           />
         ) : (
           <ClosePromptUnhappy
@@ -1261,6 +1330,14 @@ export function RegisterView({ account }: RegisterViewProps) {
             Please resolve all transactions before closing again.
           </span>
         </div>
+      )}
+
+      {/* On screen from an earlier read, or the next month couldn't be read (#167) */}
+      {failedReads.length > 0 && (
+        <ReadFailed
+          message={outdatedMessage(MONTH_NAMES[activeMonth - 1], nextMonthLabel)}
+          onRetry={() => failedReads.forEach((read) => void read.refetch())}
+        />
       )}
 
       {/* Failed transaction (#119) or opening balance (#154) save */}
@@ -1416,6 +1493,21 @@ export function RegisterView({ account }: RegisterViewProps) {
           onClose={handleCloseReconciliationPanel}
         />
       )}
+    </div>
+  )
+}
+
+// ============================================================
+// ReadFailed — a month couldn't be read (SPEC §11; #167)
+// ============================================================
+
+function ReadFailed({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div role="alert" className="px-4 py-2 bg-red-50 border-b border-red-300 flex items-center gap-3">
+      <span className="text-sm text-red-700">⚠️ {message}</span>
+      <button type="button" onClick={onRetry} className="ml-auto text-xs text-red-700 underline whitespace-nowrap">
+        Try again
+      </button>
     </div>
   )
 }
