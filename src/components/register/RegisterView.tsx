@@ -83,8 +83,14 @@ function registerKey({ account_id, month, year }: DbRegister) {
 }
 const NOT_READ_YET: DbTransaction[] = []
 const NO_CARRY: CarryForward = { updates: [], stoppedAt: null }
-/** Key of the red message about a carry from this month that failed. It stays when the user goes to another month (#168) */
-const carryKey = (registerId: string) => `carry:${registerId}`
+
+/** A carry into later months that failed: after a change in an open month, or after a close or re-lock */
+interface FailedCarry {
+  registerId: string
+  accountId: string
+  after: 'change' | 'close'
+  message: string
+}
 
 export function RegisterView({ account }: RegisterViewProps) {
   const now = new Date()
@@ -112,8 +118,21 @@ export function RegisterView({ account }: RegisterViewProps) {
   // Cleared by a timer, or on navigation, returning to the locked bar. When the user has left by
   // then, it shows on the month they went to.
   const [closedNotice, setClosedNotice] = useState<
-    { registerId: string; message: string; durationMs: number } | null
+    { registerId: string; accountId: string; message: string; durationMs: number } | null
   >(null)
+  // Red messages about carries that failed (#168). Apart from saveError, and one for each month:
+  // they stay on a move to another month, until dismissed or until that carry has worked.
+  const [failedCarries, setFailedCarries] = useState<FailedCarry[]>([])
+  const clearFailedCarry = useCallback(
+    (registerId: string, ...after: FailedCarry['after'][]) =>
+      setFailedCarries((all) => all.filter((f) => f.registerId !== registerId || !after.includes(f.after))),
+    [],
+  )
+  const showFailedCarry = useCallback(
+    (failed: FailedCarry) =>
+      setFailedCarries((all) => [...all.filter((f) => f.registerId !== failed.registerId || f.after !== failed.after), failed]),
+    [],
+  )
   // Set to true when a corrupt archived+uncleared state was detected and auto-corrected
   const [wasCorrupted, setWasCorrupted] = useState(false)
   // AI Reconciliation session — SPEC §13 §14
@@ -123,8 +142,7 @@ export function RegisterView({ account }: RegisterViewProps) {
   // dismissed, a later successful save of the same thing (or of a new transaction, for a
   // failed add), or a move to another month. Before #119 these failed silently. `key` is the
   // transaction id, 'add' for the new-transaction row, or 'opening:' and the register id. Also
-  // shows a click that was refused because the window is out of date ('out-of-date', #162), and a
-  // carry into later months that failed (carryKey, #168): that one stays on a move to another month.
+  // shows a click that was refused because the window is out of date ('out-of-date', #162).
   const [saveError, setSaveError] = useState<{ key: string; message: string } | null>(null)
   const clearSaveError = useCallback(
     (key: string) => setSaveError((e) => (e?.key === key ? null : e)),
@@ -217,16 +235,16 @@ export function RegisterView({ account }: RegisterViewProps) {
 
   // --- The carry into later months (SPEC §11; #168) ---
   const { carryFrom, saveOpenings, inTurn } = useCarryForward({
-    onDone: useCallback((month: DbRegister) => clearSaveError(carryKey(month.id)), [clearSaveError]),
+    onDone: useCallback((month: DbRegister) => clearFailedCarry(month.id, 'change'), [clearFailedCarry]),
     onFailed: useCallback(
       (month: DbRegister, err: unknown) =>
-        // An earlier one about another month stays: opening this month again repairs this one
-        setSaveError((e) =>
-          e?.key.startsWith(carryKey('')) && e.key !== carryKey(month.id)
-            ? e
-            : { key: carryKey(month.id), message: carryFailedMessage(MONTH_NAMES[month.month - 1], err) },
-        ),
-      [],
+        showFailedCarry({
+          registerId: month.id,
+          accountId: month.account_id,
+          after: 'change',
+          message: carryFailedMessage(MONTH_NAMES[month.month - 1], err),
+        }),
+      [showFailedCarry],
     ),
   })
 
@@ -360,7 +378,7 @@ export function RegisterView({ account }: RegisterViewProps) {
   useEffect(() => {
     setRelockError(null)
     setClosedNotice(null)
-    setSaveError((e) => (e?.key.startsWith(carryKey('')) ? e : null))
+    setSaveError(null)
     setWasCorrupted(false)
     setMismatchArchivedBlocked(false)
     // The prompts come back on every visit until the month is archived (SPEC §11, Persistence behavior)
@@ -368,8 +386,6 @@ export function RegisterView({ account }: RegisterViewProps) {
     setCloseKeepAcknowledgedFor(null)
     mismatchDismissedRef.current = null
   }, [account.id, activeMonth, activeYear])
-
-  useEffect(() => setSaveError(null), [account.id])
 
   // The message after a close or re-lock shows briefly, then the lock bar returns on its own (no click).
   useEffect(() => {
@@ -494,7 +510,6 @@ export function RegisterView({ account }: RegisterViewProps) {
   async function doSoftClose(updateNextMonthOpening: boolean) {
     if (!register || !user || closingBalance == null) return
     startClosing(register.id)
-    clearSaveError(carryKey(register.id))
     let closed: DbRegister | null = null
     try {
       // Decision: closeUpdatesNextOpening.
@@ -503,8 +518,10 @@ export function RegisterView({ account }: RegisterViewProps) {
       }
 
       // Plan the carry into the months after it (SPEC §11; #168) before closing, so a failed read
-      // leaves the month open
-      const carry = await planCarry('close', { ...register, month_status: 'soft_closed', is_locked: true }, closingBalance)
+      // leaves the month open. After "Keep" next month's opening stays, so nothing carries.
+      const carry = updateNextMonthOpening
+        ? await planCarry('close', { ...register, month_status: 'soft_closed', is_locked: true }, closingBalance)
+        : NO_CARRY
       const planFailed = `close:${register.id}`
       if (!carry) {
         setSaveError({
@@ -538,14 +555,22 @@ export function RegisterView({ account }: RegisterViewProps) {
       const month = MONTH_NAMES[register.month - 1]
       if (!(await saveCarry(carry))) {
         const isHard = shouldPromoteToHardClosed({ month_status: 'soft_closed' }, nextMonthReg)
-        setSaveError({ key: carryKey(register.id), message: closeCarryFailedMessage(month, isHard) })
-      } else if (carry.updates.length > 0 || (carry.stoppedAt && updateNextMonthOpening)) {
-        // Not only to repeat what "Keep" just settled
-        setClosedNotice({
+        showFailedCarry({
           registerId: register.id,
-          message: closeSuccessMessage(month, register.year, carry),
-          durationMs: successDuration(carry),
+          accountId: account.id,
+          after: 'close',
+          message: closeCarryFailedMessage(month, isHard),
         })
+      } else {
+        clearFailedCarry(register.id, 'change', 'close')
+        if (carry.updates.length > 0 || carry.stoppedAt) {
+          setClosedNotice({
+            registerId: register.id,
+            accountId: account.id,
+            message: closeSuccessMessage(month, register.year, carry),
+            durationMs: successDuration(carry),
+          })
+        }
       }
 
       // Direction A: hard-close the prior month if it's also soft_closed
@@ -802,7 +827,6 @@ export function RegisterView({ account }: RegisterViewProps) {
     }
     startClosing(register.id)
     setRelockError(null)
-    clearSaveError(carryKey(register.id))
     const monthName = MONTH_NAMES[activeMonth - 1]
 
     // Plan the carry-forward (SPEC §11 re-lock exception) before locking, so a failed
@@ -836,15 +860,19 @@ export function RegisterView({ account }: RegisterViewProps) {
 
     // Apply the carried-forward openings, each audited and named in the success message.
     if (!(await saveCarry(carry))) {
-      setSaveError({
-        key: carryKey(register.id),
+      showFailedCarry({
+        registerId: register.id,
+        accountId: account.id,
+        after: 'close',
         message: `${monthName} has been re-locked, but updating the following months' opening balances failed. Unlock and re-lock ${monthName} to try again.`,
       })
       return
     }
 
+    clearFailedCarry(register.id, 'change', 'close')
     setClosedNotice({
       registerId: register.id,
+      accountId: account.id,
       message: relockSuccessMessage(monthName, activeYear, carry),
       durationMs: successDuration(carry),
     })
@@ -1169,10 +1197,29 @@ export function RegisterView({ account }: RegisterViewProps) {
       ? `${activeYear} — Yearly Summary`
       : `${MONTH_NAMES[activeMonth - 1]} ${activeYear}`
 
-  // Shown on every month and on the Yearly Summary, because a carry can end after the user left (#168)
+  // Also shown on a month that isn't set up or can't be read, and on the Yearly Summary, because a
+  // carry can end after the user left (#168)
   const notices = (
     <>
-      {/* Failed transaction (#119) or opening balance (#154) save, or carry (#168) */}
+      {/* Failed carries into later months (#168) */}
+      {failedCarries.filter((f) => f.accountId === account.id).map((failed) => (
+        <div
+          key={`${failed.after}:${failed.registerId}`}
+          role="alert"
+          className="px-4 py-2 bg-red-50 border-b border-red-300 flex items-center gap-3"
+        >
+          <span className="text-sm text-red-700">⚠️ {failed.message}</span>
+          <button
+            type="button"
+            onClick={() => clearFailedCarry(failed.registerId, failed.after)}
+            className="ml-auto text-xs text-red-700 underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      ))}
+
+      {/* Failed transaction (#119) or opening balance (#154) save */}
       {saveError && (
         <div
           role="alert"
@@ -1191,7 +1238,7 @@ export function RegisterView({ account }: RegisterViewProps) {
 
       {/* After a re-lock (SPEC §12 step 9) or a close that changed openings (§11) — takes the lock
           bar's place briefly, then the locked bar returns on its own. */}
-      {closedNotice && (
+      {closedNotice?.accountId === account.id && (
         <div
           role="status"
           className="px-4 py-2 bg-emerald-50 border-b border-emerald-200 flex items-center gap-3"
@@ -1276,6 +1323,7 @@ export function RegisterView({ account }: RegisterViewProps) {
           <h1 className="text-base font-semibold">{account.nickname}</h1>
           <p className="text-xs text-slate-400 mt-0.5">{monthLabel}</p>
         </div>
+        {notices}
         <div className="flex-1 flex items-center justify-center">
           {autoCarryApplies ? (
             <div className="text-sm text-slate-400">

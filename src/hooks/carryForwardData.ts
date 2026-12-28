@@ -10,7 +10,17 @@
 import { supabase } from '@/lib/supabase'
 import { fetchTransactions } from '@/hooks/useTransactions'
 import { carryReach, type CarryForwardMonth, type CarrySource, type CarryStep, type OpeningUpdate } from '@/lib/rollover'
-import type { DbRegister } from '@/types'
+import type { DbRegister, DbTransaction } from '@/types'
+
+// Each request gets this long. A carry without an answer ends as failed, so that it can't save an
+// old amount much later, over a newer one.
+const ANSWER_WITHIN_MS = 10_000
+const inTime = () => AbortSignal.timeout(ANSWER_WITHIN_MS)
+async function readEntries(registerId: string, notCached: string): Promise<DbTransaction[]> {
+  const signal = inTime()
+  const tooLate = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+  return Promise.race([fetchTransactions(registerId, notCached), tooLate])
+}
 
 /**
  * The later months a carry from `source` gets to, in order, and the one it stops
@@ -30,6 +40,7 @@ export async function fetchCarryForwardMonths(
     .neq('id', notCached)
     .order('year', { ascending: true })
     .order('month', { ascending: true })
+    .abortSignal(inTime())
   if (error) throw error
 
   const { months, stoppedAt } = carryReach(step, source, (data ?? []) as DbRegister[])
@@ -37,7 +48,7 @@ export async function fetchCarryForwardMonths(
   const read = await Promise.all(
     months.map(async (register) => ({
       register,
-      transactions: await fetchTransactions(register.id, notCached),
+      transactions: await readEntries(register.id, notCached),
     })),
   )
   // Nothing is carried out of the month it stops at, so its rows don't matter
@@ -48,8 +59,8 @@ export async function fetchCarryForwardMonths(
 export async function fetchCarrySource(registerId: string): Promise<CarryForwardMonth<DbRegister>> {
   const notCached = crypto.randomUUID()
   const [{ data, error }, transactions] = await Promise.all([
-    supabase.from('registers').select('*').eq('id', registerId).neq('id', notCached).single(),
-    fetchTransactions(registerId, notCached),
+    supabase.from('registers').select('*').eq('id', registerId).neq('id', notCached).abortSignal(inTime()).single(),
+    readEntries(registerId, notCached),
   ])
   if (error) throw error
   return { register: data as DbRegister, transactions }
@@ -66,6 +77,7 @@ export async function saveCarriedOpening({ registerId, after }: OpeningUpdate): 
     .eq('id', registerId)
     .eq('is_manual_opening', false)
     .select()
+    .abortSignal(inTime())
     .maybeSingle()
   if (error) throw error
   return data as DbRegister | null

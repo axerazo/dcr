@@ -167,7 +167,12 @@
 
 - **A re-lock sets the opening of a reopened month, a close doesn't** (touches-core, needs-decision)
   - Found by the #168 checker (2026-12-28). November is closed. December was closed before, is open again, and has its own opening. Re-locking October sets December's opening anyway (since #87). Closing October stops there and says so, as #168's acceptance criteria ask.
+  - When a close can't save a later opening, its red message says to unlock and re-lock, so that way sets December's opening too.
   - Decide: should a re-lock stop there too? Pinned by `rollover.test.ts` ("an unlocked (open, previously closed) month in the chain is updated and ends it", "a close stops at a month that was closed before and is open now").
+
+- **A save that is given up on can still arrive** (plan)
+  - Found by the #168 checker (2026-12-28), with made-up delays. A carry gives a save 10 seconds, then shows the red message. If the database stores it later all the same, over a newer amount, the next month has the older one until the earlier month is opened again. If that one is closed by then, until it is closed again.
+  - Proposed: leave it, unless it ever shows up in real use.
 
 - **An open month without entries holds back the closed month after it** (plan)
   - Found by the #168 checker (2026-12-28). October changes and closes, November is open and empty, December is closed. December waits for November to close (decided with #168), but a month without entries can't be closed, and nothing says that December is waiting.

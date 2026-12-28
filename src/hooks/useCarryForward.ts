@@ -28,8 +28,9 @@ export function useCarryForward({ onDone, onFailed }: Options) {
   const queryClient = useQueryClient()
 
   // One at a time, closes and re-locks included: each reads the later months and then saves
-  // them, so two at once could leave an older amount behind. If one never gets an answer, the
-  // next goes on after a while, so that carrying and closing don't stop until a reload.
+  // them, so two at once could leave an older amount behind. A carry gives up by itself
+  // (carryForwardData.ts). If something else here never gets an answer, the next one goes on after
+  // a while, so that carrying and closing don't stop until a reload.
   const last = useRef<Promise<unknown>>(Promise.resolve())
   const inTurn = useCallback(<T,>(job: () => Promise<T>): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -67,11 +68,10 @@ export function useCarryForward({ onDone, onFailed }: Options) {
         waiting.current.delete(month.id)
         try {
           const { register, transactions } = await fetchCarrySource(month.id)
-          if (carriesAtOnce(register)) {
-            const closingBalance = computeClosingBalance(register.opening_balance, transactions)
-            const { updates } = carryForward('change', register, closingBalance, await fetchCarryForwardMonths('change', register))
-            await saveOpenings(updates)
-          }
+          if (!carriesAtOnce(register)) return // closed since it was asked for
+          const closingBalance = computeClosingBalance(register.opening_balance, transactions)
+          const { updates } = carryForward('change', register, closingBalance, await fetchCarryForwardMonths('change', register))
+          await saveOpenings(updates)
           onDone(month)
         } catch (err) {
           onFailed(month, err)
