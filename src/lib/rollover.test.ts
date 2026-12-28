@@ -27,6 +27,9 @@ import {
   statusAfterRelock,
   shouldShowAutoCarryNote,
   shouldShowRelockCarryNote,
+  registerChanged,
+  nextMonthChanged,
+  monthChanged,
 } from './rollover'
 import type { DbRegister, DbTransaction, MonthStatus } from '@/types'
 
@@ -758,5 +761,106 @@ describe('shouldShowRelockCarryNote', () => {
   it('not editing a closed month → hidden', () => {
     expect(shouldShowRelockCarryNote(reg({ month_status: 'open', last_closed_type: 'soft' }), reg({ month_status: 'hard_closed' }))).toBe(false)
     expect(shouldShowRelockCarryNote(reg({ month_status: 'hard_closed', is_locked: true, last_closed_type: 'hard' }), reg({ month_status: 'hard_closed' }))).toBe(false)
+  })
+})
+
+// ── A window that is out of date (#162). New rules, not characterization. ───
+
+describe('registerChanged (SPEC §11; #162)', () => {
+  it('is false for the same register', () => {
+    expect(registerChanged(reg(), reg())).toBe(false)
+  })
+
+  it.each<[string, Partial<DbRegister>]>([
+    ['the opening balance', { opening_balance: 1000.01 }],
+    ['an opening now entered by hand', { is_manual_opening: true }],
+    ['a lock', { is_locked: true }],
+    ['a close', { month_status: 'soft_closed' }],
+    ['a close and reopen', { last_closed_type: 'soft' }],
+  ])('is true after a change to %s, either way around', (_what, change) => {
+    expect(registerChanged(reg(), reg(change))).toBe(true)
+    expect(registerChanged(reg(change), reg())).toBe(true)
+  })
+
+  it('compares openings as currency, so float noise is no change', () => {
+    expect(registerChanged(reg({ opening_balance: 0.3 }), reg({ opening_balance: 0.1 + 0.2 }))).toBe(false)
+  })
+
+  it('ignores open ↔ ready_to_close, which the app moves by itself when a month is opened', () => {
+    expect(registerChanged(reg({ month_status: 'ready_to_close' }), reg())).toBe(false)
+    expect(registerChanged(reg(), reg({ month_status: 'ready_to_close' }))).toBe(false)
+  })
+
+  it('ignores fields that say nothing about the balance or the lock', () => {
+    expect(registerChanged(reg(), reg({ updated_at: '2026-01-01T00:00:00Z', current_bank_bal: 5 }))).toBe(false)
+  })
+
+  it('sees a month that was created since, and none on both sides as no change', () => {
+    expect(registerChanged(null, reg())).toBe(true)
+    expect(registerChanged(undefined, reg())).toBe(true)
+    expect(registerChanged(reg(), null)).toBe(true)
+    expect(registerChanged(undefined, null)).toBe(false)
+  })
+})
+
+describe('nextMonthChanged (SPEC §11; #162)', () => {
+  it('ignores a new opening that was not entered by hand: it follows this month', () => {
+    expect(nextMonthChanged(reg(), reg({ opening_balance: 1200 }))).toBe(false)
+  })
+
+  it('is true for a new opening that was entered by hand', () => {
+    const byHand = { is_manual_opening: true }
+    expect(nextMonthChanged(reg(byHand), reg({ ...byHand, opening_balance: 1200 }))).toBe(true)
+    expect(nextMonthChanged(reg(byHand), reg(byHand))).toBe(false)
+  })
+
+  it('is true when an opening became one entered by hand, or stopped being one', () => {
+    expect(nextMonthChanged(reg(), reg({ is_manual_opening: true, opening_balance: 1200 }))).toBe(true)
+    expect(nextMonthChanged(reg({ is_manual_opening: true }), reg())).toBe(true)
+  })
+
+  it('is true for a close or a lock, also with a new opening', () => {
+    const closed = { is_locked: true, month_status: 'soft_closed', last_closed_type: 'soft' } as const
+    expect(nextMonthChanged(reg(), reg(closed))).toBe(true)
+    expect(nextMonthChanged(reg(), reg({ ...closed, opening_balance: 1200 }))).toBe(true)
+  })
+
+  it('is true for a month created since, and false when there is none on either side', () => {
+    expect(nextMonthChanged(null, reg())).toBe(true)
+    expect(nextMonthChanged(undefined, reg())).toBe(true)
+    expect(nextMonthChanged(reg(), null)).toBe(true)
+    expect(nextMonthChanged(undefined, null)).toBe(false)
+  })
+})
+
+describe('monthChanged (SPEC §11, §12; #162)', () => {
+  const rent = tx({ status: 'cleared', debit: 10 })
+  const pay = tx({ status: 'cleared', credit: 50 })
+  const shown = { register: reg(), transactions: [rent, pay] }
+  const saved = (row: DbTransaction, change: Partial<DbTransaction>) => ({ ...row, ...change, updated_at: '2025-05-02T00:00:00Z' })
+
+  it('is false when nothing changed, in whatever order the entries come', () => {
+    expect(monthChanged(shown, { register: reg(), transactions: [{ ...pay }, { ...rent }] })).toBe(false)
+    expect(monthChanged({ register: reg(), transactions: [] }, { register: reg(), transactions: [] })).toBe(false)
+  })
+
+  it('is true when the register changed', () => {
+    expect(monthChanged(shown, { ...shown, register: reg({ opening_balance: 900 }) })).toBe(true)
+    expect(monthChanged(shown, { ...shown, register: reg({ is_locked: true, month_status: 'soft_closed' }) })).toBe(true)
+  })
+
+  it.each<[string, Partial<DbTransaction>]>([
+    ['its amount', { debit: 20 }],
+    ['its status', { status: 'recorded' }],
+    ['only its description, so the closing balance is the same', { description: 'Rent, May' }],
+  ])('is true when an entry was saved with a change to %s', (_what, change) => {
+    expect(monthChanged(shown, { ...shown, transactions: [saved(rent, change), pay] })).toBe(true)
+  })
+
+  it('is true when an entry was added, is gone, or was replaced', () => {
+    const added = tx({ status: 'cleared', debit: 1 })
+    expect(monthChanged(shown, { ...shown, transactions: [rent, pay, added] })).toBe(true)
+    expect(monthChanged(shown, { ...shown, transactions: [rent] })).toBe(true)
+    expect(monthChanged(shown, { ...shown, transactions: [rent, added] })).toBe(true)
   })
 })

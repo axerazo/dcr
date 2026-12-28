@@ -524,6 +524,16 @@ There is no intermediate "acknowledged but not yet archived" suppression state. 
 - Audit log: `action = 'month_soft_closed'`
 - If prior month is `soft_closed` → prior month auto-upgrades to `hard_closed`, audit logged
 
+### A Window That Is Out of Date
+
+A second window doesn't follow changes made in the first one, so it can show a balance that is no longer right. Nobody closes a month on a balance they haven't seen (§2), so each button that uses the closing balance first reads the month again, with the months right before and after it (#162):
+- The buttons are `[ Close & Archive [Month] ]`, `[ Relock Register ]` (§12), and `[ Use … ]` and `[ Keep … ]` in both mismatch prompts
+- **Nothing changed since the window read them:** the click goes on as usual
+- **Something changed:** any entry of the month (its closing balance needn't differ), or the opening balance, the lock or the closed state of one of the three months, or one of them was created. The next month's opening counts only when it was entered by hand, because any other opening follows this month by itself. Nothing is closed, re-locked, carried or logged. A red message says what wasn't done and why, the window shows the months as they are now, and the user clicks again
+- **They can't be read:** nothing is done, and a red message says so
+- The month can't be edited during the check, and the clicked button can't be pressed twice
+- Only the app checks this. A change saved in another window in the same moment as the click can still be missed
+
 ---
 
 ## 12. Locked Month & Audit Log
@@ -544,7 +554,7 @@ There is no intermediate "acknowledged but not yet archived" suppression state. 
 5. User confirms → month becomes editable until the user re-locks it
 6. Every save in an unlocked past month writes an audit entry
 7. While unlocked, the month shows `⚠️ Editing a closed register. All changes are logged.` with a `[ Relock Register ]` button
-8. A month cannot be re-locked while any transaction is uncleared (void rows count as resolved). The refusal reads: *"Cannot re-lock while uncleared transactions exist. Please clear or void all transactions before re-locking."*
+8. A month cannot be re-locked while any transaction is uncleared (void rows count as resolved). The refusal reads: *"Cannot re-lock while uncleared transactions exist. Please clear or void all transactions before re-locking."* In a window that is out of date it isn't re-locked either (§11, A Window That Is Out of Date)
 9. After a successful re-lock, the lock bar briefly shows *"Success! [Month] has been re-locked."*, followed by any carried-forward openings (§11), e.g. *"November's opening updated to $X."*, one sentence per updated month. If the cascade stopped at a hand-entered opening: *"[Month]'s opening was entered by hand and was not changed."* No change, no extra text. It then returns to the locked bar. No click is needed.
 
 The month stays unlocked until the user re-locks it; it never re-locks on its own. (Revised 2026-12-05: the former "auto-re-locks at end of session" rule was never implemented and is retired.)

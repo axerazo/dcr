@@ -16,15 +16,18 @@ export interface MonthLockInput {
   isClosing: boolean
   /** Relock was clicked, and waits for a save under way (#127, #154). It can still be refused. */
   relockWaits: boolean
+  /** A click is being checked against the stored month (#162). It can still be refused. */
+  isChecking: boolean
 }
 
-export function monthEditing({ isLocked, isClosing, relockWaits }: MonthLockInput): {
+export function monthEditing({ isLocked, isClosing, relockWaits, isChecking }: MonthLockInput): {
   isReadOnly: boolean
-  /** Kept while a re-lock waits: the row being saved is one of them, and it stays on screen */
+  /** Kept while a re-lock waits: the row being saved is one of them, and it stays on screen.
+   *  Kept during a check too, so the view doesn't move when the click is refused. */
   showBlankRows: boolean
 } {
   return {
-    isReadOnly: isLocked || isClosing || relockWaits,
+    isReadOnly: isLocked || isClosing || relockWaits || isChecking,
     showBlankRows: !isLocked && !isClosing,
   }
 }

@@ -315,6 +315,68 @@ export function shouldPromoteToHardClosed(
   return month?.month_status === 'soft_closed' && isArchived(nextMonth)
 }
 
+// ── A window that is out of date (SPEC §11, §12; #162) ──────────────────────
+
+type RegisterState = Pick<
+  DbRegister,
+  'opening_balance' | 'is_manual_opening' | 'month_status' | 'is_locked' | 'last_closed_type'
+>
+
+/** A month as a window shows it, or as the database holds it. */
+export interface MonthState {
+  register: RegisterState
+  transactions: Pick<DbTransaction, 'id' | 'updated_at'>[]
+}
+
+/**
+ * Has a month's register changed since the window read it? `null` is a month
+ * that has no register. Open and ready_to_close count as the same: which of the
+ * two it is follows from the entries, and the app moves it by itself when a
+ * month is opened.
+ */
+export function registerChanged(
+  shown: RegisterState | null | undefined,
+  stored: RegisterState | null | undefined,
+): boolean {
+  if (!shown || !stored) return Boolean(shown) !== Boolean(stored)
+  return (
+    !currencyEq(shown.opening_balance, stored.opening_balance) ||
+    shown.is_manual_opening !== stored.is_manual_opening ||
+    shown.is_locked !== stored.is_locked ||
+    isArchived(shown) !== isArchived(stored) ||
+    shown.last_closed_type !== stored.last_closed_type
+  )
+}
+
+/**
+ * The same for the next month, except that an opening only counts if it was
+ * entered by hand. Any other opening follows this month's closing balance
+ * (SPEC §11), and the live roll-over of this very window can have saved it a
+ * moment ago (shouldAutoUpdateNextOpening).
+ */
+export function nextMonthChanged(
+  shown: RegisterState | null | undefined,
+  stored: RegisterState | null | undefined,
+): boolean {
+  if (shown && stored && !stored.is_manual_opening) {
+    return registerChanged({ ...shown, opening_balance: stored.opening_balance }, stored)
+  }
+  return registerChanged(shown, stored)
+}
+
+/**
+ * Has a month changed since the window read it, its entries included? If so, it
+ * can't be closed or re-locked, and its closing balance can't be carried: the
+ * window would use a balance that is no longer right. Every save of an entry
+ * moves its `updated_at`, so any change to an entry counts.
+ */
+export function monthChanged(shown: MonthState, stored: MonthState): boolean {
+  if (registerChanged(shown.register, stored.register)) return true
+  if (shown.transactions.length !== stored.transactions.length) return true
+  const storedAt = new Map(stored.transactions.map((tx) => [tx.id, tx.updated_at]))
+  return shown.transactions.some((tx) => storedAt.get(tx.id) !== tx.updated_at)
+}
+
 // ── Month status lifecycle (SPEC §11; #64) ──────────────────────────────────
 
 /**
