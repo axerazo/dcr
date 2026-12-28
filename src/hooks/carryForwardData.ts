@@ -12,8 +12,8 @@ import { fetchTransactions } from '@/hooks/useTransactions'
 import { carryReach, type CarryForwardMonth, type CarrySource, type CarryStep, type OpeningUpdate } from '@/lib/rollover'
 import type { DbRegister, DbTransaction } from '@/types'
 
-// Each request gets this long. A carry without an answer ends as failed, so that it can't save an
-// old amount much later, over a newer one.
+// Each request gets this long. A carry without an answer ends as failed, instead of saving an old
+// amount much later, over a newer one.
 const ANSWER_WITHIN_MS = 10_000
 const inTime = () => AbortSignal.timeout(ANSWER_WITHIN_MS)
 async function readEntries(registerId: string, notCached: string): Promise<DbTransaction[]> {

@@ -130,7 +130,7 @@ export function RegisterView({ account }: RegisterViewProps) {
   )
   const showFailedCarry = useCallback(
     (failed: FailedCarry) =>
-      setFailedCarries((all) => [...all.filter((f) => f.registerId !== failed.registerId || f.after !== failed.after), failed]),
+      setFailedCarries((all) => [...all.filter((f) => f.registerId !== failed.registerId), failed]),
     [],
   )
   // Set to true when a corrupt archived+uncleared state was detected and auto-corrected
@@ -562,7 +562,7 @@ export function RegisterView({ account }: RegisterViewProps) {
           message: closeCarryFailedMessage(month, isHard),
         })
       } else {
-        clearFailedCarry(register.id, 'change', 'close')
+        if (updateNextMonthOpening) clearFailedCarry(register.id, 'change', 'close')
         if (carry.updates.length > 0 || carry.stoppedAt) {
           setClosedNotice({
             registerId: register.id,
@@ -1204,7 +1204,7 @@ export function RegisterView({ account }: RegisterViewProps) {
       {/* Failed carries into later months (#168) */}
       {failedCarries.filter((f) => f.accountId === account.id).map((failed) => (
         <div
-          key={`${failed.after}:${failed.registerId}`}
+          key={failed.registerId}
           role="alert"
           className="px-4 py-2 bg-red-50 border-b border-red-300 flex items-center gap-3"
         >

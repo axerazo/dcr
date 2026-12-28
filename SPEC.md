@@ -491,7 +491,7 @@ Once a register exists — whether created by auto-carry or Initialize modal —
   - After `[ Keep [Next Month]'s opening balance ]` a close carries nothing
   - The message also names the month where it stopped, if that opening differs
   - A closed month that comes right after a month without a register isn't changed. The database accepts a new opening in a locked month only from the closed month right before it (§12)
-- If a change can't be carried, or not all the way, a red message says so. Opening the month again carries it again. If it was a close or a re-lock, that month is closed all the same, and the message says how to repeat it. The message stays when the user goes to another month, until it is dismissed or the carry has worked (#168)
+- If a change can't be carried, or not all the way, a red message says so. Opening the month again carries it again. If it was a close or a re-lock, that month is closed all the same, and the message says how to repeat it. The message stays when the user goes to another month, until it is dismissed or the carry has worked: opening an open month again, or closing or re-locking a closed one again (#168)
 
 ### Close & Archive Flow
 

@@ -172,6 +172,7 @@
 
 - **A save that is given up on can still arrive** (plan)
   - Found by the #168 checker (2026-12-28), with made-up delays. A carry gives a save 10 seconds, then shows the red message. If the database stores it later all the same, over a newer amount, the next month has the older one until the earlier month is opened again. If that one is closed by then, until it is closed again.
+  - The same on a very slow connection: a carry, close or re-lock that takes more than 30 seconds no longer holds up the next one, and can then save its own older amounts after it.
   - Proposed: leave it, unless it ever shows up in real use.
 
 - **An open month without entries holds back the closed month after it** (plan)
