@@ -1144,7 +1144,9 @@ export function RegisterView({ account }: RegisterViewProps) {
         </div>
         <ReadFailed
           message={(unreadMonth.length > 0 ? unreadMessage : notCreatedMessage)(MONTH_NAMES[activeMonth - 1])}
-          onRetry={() => [...unreadMonth, ...unreadSource].forEach((read) => void read.refetch())}
+          onRetry={() =>
+            [...unreadMonth, ...unreadSource, ...[nextMonthRead].filter(readFailed)].forEach((read) => void read.refetch())
+          }
         />
         <div className="flex-1" />
         <MonthNav

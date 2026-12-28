@@ -31,12 +31,12 @@ export function isUnread(read: Read): boolean {
 
 /** Takes the month's place, so that it doesn't look like a month without entries. */
 export function unreadMessage(month: string): string {
-  return `${month} couldn't be read, so its entries and balances aren't shown. Nothing was changed. Check your connection, then try again.`
+  return `${month} couldn't be read, so its entries and balances aren't shown. Check your connection, then try again.`
 }
 
 /** Takes the place of a month that has no register yet: a new month starts from the one before it. */
 export function notCreatedMessage(month: string): string {
-  return `${month} isn't set up yet, and the month before it couldn't be read, so it has no opening balance to start from. Nothing was changed. Check your connection, then try again.`
+  return `${month} isn't set up yet, and the month before it couldn't be read, so it has no opening balance to start from. Check your connection, then try again.`
 }
 
 /** Shown above a month that is on screen, when it or the month after it couldn't be read (again). */

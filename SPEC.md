@@ -529,7 +529,7 @@ There is no intermediate "acknowledged but not yet archived" suppression state. 
 A month's entries take a moment to arrive, and until then its closing balance isn't known. Opening a month changes nothing by itself (§2), so (#167):
 - Until the month, its entries and the month after it have been read, nothing is carried into the next month, and the month doesn't move between `open` and `ready_to_close`. The same goes for coming back to a month whose amounts are read again. After that, a change carries at once, as above
 - **The month or its entries can't be read:** a red message takes the month's place, with a Try again link. No entries, balances or prompts show, so it can't be edited, closed or re-locked, and nothing is carried or saved
-- **The month has no register yet, and the month it would start from can't be read:** no register is created, and the Initialize modal doesn't show. A red message says why, with a Try again link
+- **The month has no register yet, and the month it would start from can't be read (and hasn't been read in this window before):** no register is created, and the Initialize modal doesn't show. A red message says why, with a Try again link
 - **They were read before, but can't be read again, or the month after it can't be read:** the month stays on screen. A red message says that it and the next month's opening may not be up to date, with a Try again link. The prompts still check before anything is closed or carried (A Window That Is Out of Date, below)
 
 ### A Window That Is Out of Date

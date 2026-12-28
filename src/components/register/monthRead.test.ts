@@ -28,15 +28,15 @@ describe('monthRead (#167)', () => {
     expect(isUnread(month)).toBe(unread)
   })
 
-  it('says that a month that was never read shows nothing, and that nothing changed', () => {
+  it('says that a month that was never read isn\'t shown', () => {
     expect(unreadMessage('November')).toBe(
-      "November couldn't be read, so its entries and balances aren't shown. Nothing was changed. Check your connection, then try again.",
+      "November couldn't be read, so its entries and balances aren't shown. Check your connection, then try again.",
     )
   })
 
   it('says why a new month is not created', () => {
     expect(notCreatedMessage('December')).toBe(
-      "December isn't set up yet, and the month before it couldn't be read, so it has no opening balance to start from. Nothing was changed. Check your connection, then try again.",
+      "December isn't set up yet, and the month before it couldn't be read, so it has no opening balance to start from. Check your connection, then try again.",
     )
   })
 

@@ -154,6 +154,7 @@
 - **Opening a new month right after changing the month before can create it from the old balance** (touches-core, plan)
   - Found by the #154 checker (2026-12-22) by running the components against a stand-in database, not in a browser; `main` did the same before #154. Save a new opening balance in November with ✓, then open a December that doesn't exist yet before that save is back: December is created from November's old closing balance. It corrects itself the next time November is opened, unless one of the two has been closed by then.
   - Cause: the new month is created from the balance the database holds at that moment (SPEC §11 auto-carry), and nothing waits for a save still under way in another month.
+  - The same happens in a window that read November earlier: December starts from the entries it has, also when they can't be read again (found by the #167 checker, 2026-12-28, the same way). Both are in #169.
 
 - **An edit in a window that is out of date can carry an old amount into the next month** (build)
   - Found while building #167 (2026-12-28) by running the components against a stand-in database, not in a browser; `main` did the same. Two windows show November. Window 1 changes November's opening balance from $100.00 to $1,000.00. Window 2 doesn't show that, and an entry is edited there. Its entries are read again, but November's opening isn't, so December opens at $80.00 instead of $980.00. It corrects itself the next time November is opened. If December is closed first, it doesn't.
