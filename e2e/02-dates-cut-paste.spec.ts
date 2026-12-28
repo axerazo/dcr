@@ -119,13 +119,13 @@ test.describe('CUJ-02: Date order, cut and paste (#126, #128)', () => {
             await register.pressOnRow('Haircut', 'Control+v')
 
             await expect(descriptions).toHaveText(WITH_COPY)                            // oracle: CUJ-02 P1
+            await register.waitForSaves()       // "unchanged" holds only once everything is saved and shown
             await expect(copy.getByTitle(/^Status: recorded /)).toBeVisible()           // oracle: CUJ-02 P1
             await expect(original.getByTitle(/^Status: cleared /)).toBeVisible()        // oracle: CUJ-02 P1
             await expect(original).toHaveText(originalText, { useInnerText: true })     // oracle: CUJ-02 P1
         })
 
         await test.step('P3: pasting again', async () => {
-            await register.waitForSaves()
             await register.row('Haircut').locator.locator(':focus').waitFor()   // precondition: still on the row just pasted on
             await page.keyboard.press('Control+v')
             await register.waitForSaves()
