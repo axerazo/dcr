@@ -25,7 +25,7 @@ describe('outOfDateMessage (SPEC §11; #162)', () => {
 
   it('names the month that changed when it is the one before or after', () => {
     expect(outOfDateMessage('close', MONTHS, { month: 'December', isLocked: false })).toBe(
-      "November wasn't closed, because this window was out of date. December has changed. The page is up to date now, so check the amounts before you try again.",
+      "November wasn't closed, because this window was out of date about December. The page is up to date now, so check the amounts before you try again.",
     )
   })
 })

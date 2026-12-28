@@ -40,8 +40,7 @@ import {
   shouldShowAutoCarryNote,
   shouldShowRelockCarryNote,
   monthChanged,
-  nextMonthChanged,
-  registerChanged,
+  neighbourChanged,
   type RelockCarryForward,
 } from '@/lib/rollover'
 import { fetchCarryForwardMonths } from '@/hooks/relockCarryForwardData'
@@ -98,8 +97,9 @@ export function RegisterView({ account }: RegisterViewProps) {
   // Tracks the closingBalance value at which the user dismissed the mismatch prompt.
   // When balance changes to a new value the ref resets and the prompt re-arms.
   const dismissedForBalanceRef = useRef<number | null>(null)
-  // Re-lock validation error — shown inline, cleared on navigation
-  const [relockError, setRelockError] = useState<string | null>(null)
+  // Re-lock validation error — shown inline, cleared on navigation. It can come after the user
+  // has gone to another month, so it says which register it is about.
+  const [relockError, setRelockError] = useState<{ registerId: string; message: string } | null>(null)
   // Re-lock success message (SPEC §12 step 9): which register was just re-locked, the text
   // (including any carried-forward openings, §11) and how long to show it. Cleared by a
   // timer, or on navigation, returning to the locked bar.
@@ -402,7 +402,7 @@ export function RegisterView({ account }: RegisterViewProps) {
   // the month again, with the months before and after it (closing changes those too), and goes on
   // only if nothing changed since. Otherwise it shows them as they are now, and the user clicks
   // again.
-  // Decisions: monthChanged, nextMonthChanged, registerChanged.
+  // Decisions: monthChanged, neighbourChanged.
   const isChecking = !!register && checking.includes(register.id)
   async function ifUpToDate(step: CheckedStep, carryOut: () => Promise<void>) {
     if (!register || isChecking) return
@@ -425,9 +425,9 @@ export function RegisterView({ account }: RegisterViewProps) {
       const stored = await fetchStoredMonth(month, neighbours)
       const changedMonth = monthChanged({ register: month, transactions }, stored)
         ? month.month
-        : nextMonthChanged(nextMonthReg, stored.nextMonthReg)
+        : neighbourChanged(nextMonthReg, stored.nextMonthReg)
           ? nm.month
-          : registerChanged(priorMonthReg, stored.priorMonthReg)
+          : neighbourChanged(priorMonthReg, stored.priorMonthReg)
             ? pm.month
             : null
       if (changedMonth === null) return true
@@ -553,19 +553,17 @@ export function RegisterView({ account }: RegisterViewProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [relockAfterSaves, isSaving])
 
-  const { isReadOnly, showBlankRows } = monthEditing({
-    isLocked,
-    isClosing,
-    relockWaits: isSaving && relockAfterSaves === register?.id,
-    isChecking,
-  })
+  const relockWaits = isSaving && relockAfterSaves === register?.id
+  const { isReadOnly, showBlankRows } = monthEditing({ isLocked, isClosing, relockWaits, isChecking })
 
-  // Its suggestions change entries, so the reconciliation panel closes with the month (#155)
+  // Its suggestions change entries, so the reconciliation panel closes with the month (#155).
+  // Not during a check, because the click can still be refused (#162).
+  const isMonthClosing = isLocked || isClosing || relockWaits
   useEffect(() => {
-    if (!isReadOnly || !showReconciliationPanel) return
+    if (!isMonthClosing || !showReconciliationPanel) return
     setShowReconciliationPanel(false)
     setReconciliationResult(null)
-  }, [isReadOnly, showReconciliationPanel])
+  }, [isMonthClosing, showReconciliationPanel])
 
   // --- Mismatch prompt: Use this month's closing balance ---
   async function handleMismatchUseClosing() {
@@ -684,9 +682,11 @@ export function RegisterView({ account }: RegisterViewProps) {
     if (!register || !user) return
     // Decision: relockBlocked.
     if (relockBlocked(unclearedCount)) {
-      setRelockError(
-        'Cannot re-lock while uncleared transactions exist. Please clear or void all transactions before re-locking.',
-      )
+      setRelockError({
+        registerId: register.id,
+        message:
+          'Cannot re-lock while uncleared transactions exist. Please clear or void all transactions before re-locking.',
+      })
       return
     }
     startClosing(register.id)
@@ -702,7 +702,10 @@ export function RegisterView({ account }: RegisterViewProps) {
         const laterMonths = await fetchCarryForwardMonths(account.id, activeMonth, activeYear)
         cascade = relockCarryForward(closingBalance, laterMonths)
       } catch {
-        setRelockError(`Couldn't check the months after ${monthName}. ${monthName} is still unlocked; try re-locking again.`)
+        setRelockError({
+          registerId: register.id,
+          message: `Couldn't check the months after ${monthName}. ${monthName} is still unlocked; try re-locking again.`,
+        })
         return
       }
     }
@@ -1244,8 +1247,8 @@ export function RegisterView({ account }: RegisterViewProps) {
               {'Relock Register'}
             </button>
           </div>
-          {relockError && (
-            <p className="text-xs text-red-600">{relockError}</p>
+          {relockError?.registerId === register.id && (
+            <p className="text-xs text-red-600">{relockError.message}</p>
           )}
         </div>
       )}

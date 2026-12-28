@@ -349,16 +349,17 @@ export function registerChanged(
 }
 
 /**
- * The same for the next month, except that an opening only counts if it was
- * entered by hand. Any other opening follows this month's closing balance
- * (SPEC §11), and the live roll-over of this very window can have saved it a
- * moment ago (shouldAutoUpdateNextOpening).
+ * The same for the month right before or after the one on screen, except that a
+ * new opening doesn't count while the live roll-over keeps it: in a month never
+ * closed, with an opening not entered by hand (shouldAutoUpdateNextOpening). It
+ * follows the month before it, and this very window can have saved it a moment
+ * ago.
  */
-export function nextMonthChanged(
+export function neighbourChanged(
   shown: RegisterState | null | undefined,
   stored: RegisterState | null | undefined,
 ): boolean {
-  if (shown && stored && !stored.is_manual_opening) {
+  if (shown && stored && !stored.is_manual_opening && stored.last_closed_type === null) {
     return registerChanged({ ...shown, opening_balance: stored.opening_balance }, stored)
   }
   return registerChanged(shown, stored)

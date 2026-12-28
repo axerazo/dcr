@@ -28,7 +28,7 @@ import {
   shouldShowAutoCarryNote,
   shouldShowRelockCarryNote,
   registerChanged,
-  nextMonthChanged,
+  neighbourChanged,
   monthChanged,
 } from './rollover'
 import type { DbRegister, DbTransaction, MonthStatus } from '@/types'
@@ -803,33 +803,39 @@ describe('registerChanged (SPEC §11; #162)', () => {
   })
 })
 
-describe('nextMonthChanged (SPEC §11; #162)', () => {
-  it('ignores a new opening that was not entered by hand: it follows this month', () => {
-    expect(nextMonthChanged(reg(), reg({ opening_balance: 1200 }))).toBe(false)
+describe('neighbourChanged (SPEC §11; #162)', () => {
+  it('ignores a new opening that the live roll-over keeps', () => {
+    expect(neighbourChanged(reg(), reg({ opening_balance: 1200 }))).toBe(false)
   })
 
   it('is true for a new opening that was entered by hand', () => {
     const byHand = { is_manual_opening: true }
-    expect(nextMonthChanged(reg(byHand), reg({ ...byHand, opening_balance: 1200 }))).toBe(true)
-    expect(nextMonthChanged(reg(byHand), reg(byHand))).toBe(false)
+    expect(neighbourChanged(reg(byHand), reg({ ...byHand, opening_balance: 1200 }))).toBe(true)
+    expect(neighbourChanged(reg(byHand), reg(byHand))).toBe(false)
+  })
+
+  it.each(['soft', 'hard'] as const)('is true for a new opening in a month that was %s closed before: a user decides about that one', (type) => {
+    const reopened = { last_closed_type: type }
+    expect(neighbourChanged(reg(reopened), reg({ ...reopened, opening_balance: 1200 }))).toBe(true)
+    expect(neighbourChanged(reg(reopened), reg(reopened))).toBe(false)
   })
 
   it('is true when an opening became one entered by hand, or stopped being one', () => {
-    expect(nextMonthChanged(reg(), reg({ is_manual_opening: true, opening_balance: 1200 }))).toBe(true)
-    expect(nextMonthChanged(reg({ is_manual_opening: true }), reg())).toBe(true)
+    expect(neighbourChanged(reg(), reg({ is_manual_opening: true, opening_balance: 1200 }))).toBe(true)
+    expect(neighbourChanged(reg({ is_manual_opening: true }), reg())).toBe(true)
   })
 
   it('is true for a close or a lock, also with a new opening', () => {
     const closed = { is_locked: true, month_status: 'soft_closed', last_closed_type: 'soft' } as const
-    expect(nextMonthChanged(reg(), reg(closed))).toBe(true)
-    expect(nextMonthChanged(reg(), reg({ ...closed, opening_balance: 1200 }))).toBe(true)
+    expect(neighbourChanged(reg(), reg(closed))).toBe(true)
+    expect(neighbourChanged(reg(), reg({ ...closed, opening_balance: 1200 }))).toBe(true)
   })
 
   it('is true for a month created since, and false when there is none on either side', () => {
-    expect(nextMonthChanged(null, reg())).toBe(true)
-    expect(nextMonthChanged(undefined, reg())).toBe(true)
-    expect(nextMonthChanged(reg(), null)).toBe(true)
-    expect(nextMonthChanged(undefined, null)).toBe(false)
+    expect(neighbourChanged(null, reg())).toBe(true)
+    expect(neighbourChanged(undefined, reg())).toBe(true)
+    expect(neighbourChanged(reg(), null)).toBe(true)
+    expect(neighbourChanged(undefined, null)).toBe(false)
   })
 })
 

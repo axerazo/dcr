@@ -25,20 +25,19 @@ function notDone(step: CheckedStep, { month, nextMonth }: CheckedMonth): string 
 }
 
 /**
- * Shown together with the months as they are now. `changed` is the month that turned out to be
- * different: this one, or the one before or after it. `isLocked`: this month is locked by now.
+ * Shown together with the months as they are now. `changed.month` is the month that turned out to
+ * be different: this one, or the one before or after it. `isLocked`: this month is locked by now.
  */
 export function outOfDateMessage(
   step: CheckedStep,
   months: CheckedMonth,
   changed: { month: string; isLocked: boolean },
 ): string {
-  let now: string
-  if (changed.isLocked) now = `${months.month} is already locked, and now shows as it was saved.`
-  else if (changed.month === months.month)
-    now = `${months.month} now shows its current entries and balance. Check them before you try again.`
-  else now = `${changed.month} has changed. The page is up to date now, so check the amounts before you try again.`
-  return `${notDone(step, months)}, because this window was out of date. ${now}`
+  const lead = `${notDone(step, months)}, because this window was out of date`
+  if (changed.isLocked) return `${lead}. ${months.month} is already locked, and now shows as it was saved.`
+  if (changed.month === months.month)
+    return `${lead}. ${months.month} now shows its current entries and balance. Check them before you try again.`
+  return `${lead} about ${changed.month}. The page is up to date now, so check the amounts before you try again.`
 }
 
 /** Shown when the month couldn't be read, so nothing is known to have changed. */
