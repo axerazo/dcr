@@ -165,6 +165,14 @@
   - Way out today: open November (it starts from October's closing balance), add an entry, and close it.
   - Proposed: a migration that compares with the most recent month before it that exists, as auto-create does (SPEC §11). Only if it ever comes up.
 
+- **A re-lock sets the opening of a reopened month, a close doesn't** (touches-core, needs-decision)
+  - Found by the #168 checker (2026-12-28). November is closed. December was closed before, is open again, and has its own opening. Re-locking October sets December's opening anyway (since #87). Closing October stops there and says so, as #168's acceptance criteria ask.
+  - Decide: should a re-lock stop there too? Pinned by `rollover.test.ts` ("an unlocked (open, previously closed) month in the chain is updated and ends it", "a close stops at a month that was closed before and is open now").
+
+- **An open month without entries holds back the closed month after it** (plan)
+  - Found by the #168 checker (2026-12-28). October changes and closes, November is open and empty, December is closed. December waits for November to close (decided with #168), but a month without entries can't be closed, and nothing says that December is waiting.
+  - Way out today: add an entry to November and close it.
+
 - **"Auto-carries … and updates live" also shows when the next month's opening doesn't** (UI-only, plan)
   - Found while building #168 (2026-12-28), read from the code; `main` does the same. The grey line above an open month with pending entries says so also when the next month's opening was entered by hand, or that month was closed before and is open now. Those only change through the mismatch prompt. #168 corrected the line for a next month that is closed.
 

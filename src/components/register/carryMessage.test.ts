@@ -17,7 +17,7 @@ const update = (month: number, after: number) => ({
   before: 0,
   after,
 })
-const none = { updates: [], stoppedAtManual: null, stoppedAtGap: null }
+const none = { updates: [], stoppedAt: null }
 
 describe('relockSuccessMessage (SPEC §12 step 9; #87)', () => {
   it('no change → no extra text', () => {
@@ -30,8 +30,7 @@ describe('relockSuccessMessage (SPEC §12 step 9; #87)', () => {
     expect(
       relockSuccessMessage('October', 2025, {
         updates: [update(11, 950), update(12, 1234.5)],
-        stoppedAtManual: null,
-        stoppedAtGap: null,
+        stoppedAt: null,
       }),
     ).toBe(
       "Success! October has been re-locked. November's opening updated to $950.00. December's opening updated to $1,234.50.",
@@ -42,8 +41,7 @@ describe('relockSuccessMessage (SPEC §12 step 9; #87)', () => {
     expect(
       relockSuccessMessage('November', 2025, {
         updates: [update(12, 900), { ...update(1, 950), year: 2026 }],
-        stoppedAtManual: null,
-        stoppedAtGap: null,
+        stoppedAt: null,
       }),
     ).toBe(
       "Success! November has been re-locked. December's opening updated to $900.00. January 2026's opening updated to $950.00.",
@@ -54,8 +52,7 @@ describe('relockSuccessMessage (SPEC §12 step 9; #87)', () => {
     expect(
       relockSuccessMessage('October', 2025, {
         updates: [update(11, 950)],
-        stoppedAtManual: { registerId: 'reg-12', month: 12, year: 2025 },
-        stoppedAtGap: null,
+        stoppedAt: { registerId: 'reg-12', month: 12, year: 2025, reason: 'manual' },
       }),
     ).toBe(
       "Success! October has been re-locked. November's opening updated to $950.00. December's opening was entered by hand and was not changed.",
@@ -73,7 +70,7 @@ describe('successDuration', () => {
       SUCCESS_WITH_CHANGES_MS,
     )
     expect(
-      successDuration({ ...none, stoppedAtManual: { registerId: 'r', month: 11, year: 2025 } }),
+      successDuration({ ...none, stoppedAt: { registerId: 'r', month: 11, year: 2025, reason: 'manual' } }),
     ).toBe(SUCCESS_WITH_CHANGES_MS)
   })
   it('a little longer for each change after the second', () => {
@@ -90,16 +87,22 @@ describe('closeSuccessMessage (SPEC §11; #168)', () => {
   })
 
   it('says why a closed month after a missing one was not changed', () => {
-    expect(closeSuccessMessage('October', 2025, { ...none, stoppedAtGap: { registerId: 'r', month: 12, year: 2025 } })).toBe(
+    expect(closeSuccessMessage('October', 2025, { ...none, stoppedAt: { registerId: 'r', month: 12, year: 2025, reason: 'gap' } })).toBe(
       "October is closed. December is closed and the month before it isn't set up, so its opening was not changed.",
+    )
+  })
+
+  it('says why a reopened month was not changed', () => {
+    expect(closeSuccessMessage('October', 2025, { ...none, stoppedAt: { registerId: 'r', month: 12, year: 2025, reason: 'reopened' } })).toBe(
+      'October is closed. December was closed before and is open now, so its opening was not changed. Check it there.',
     )
   })
 })
 
 describe('when a carry fails (#168)', () => {
   it('after a close: how to do it again depends on how the month closed', () => {
-    expect(closeCarryFailedMessage('October', 'hard_closed')).toContain('Unlock and re-lock October to try again.')
-    expect(closeCarryFailedMessage('October', 'soft_closed')).toContain('Reopen October and close it again to try again.')
+    expect(closeCarryFailedMessage('October', true)).toContain('Unlock and re-lock October to try again.')
+    expect(closeCarryFailedMessage('October', false)).toContain('Reopen October and close it again to try again.')
   })
 
   it('after a change: names the month, and the reason when there is one', () => {

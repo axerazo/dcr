@@ -9,7 +9,7 @@
 
 import { supabase } from '@/lib/supabase'
 import { fetchTransactions } from '@/hooks/useTransactions'
-import { carryReach, type CarryForwardMonth, type CarrySource, type OpeningUpdate } from '@/lib/rollover'
+import { carryReach, type CarryForwardMonth, type CarrySource, type CarryStep, type OpeningUpdate } from '@/lib/rollover'
 import type { DbRegister } from '@/types'
 
 /**
@@ -18,6 +18,7 @@ import type { DbRegister } from '@/types'
  * re-locked.
  */
 export async function fetchCarryForwardMonths(
+  step: CarryStep,
   source: CarrySource & Pick<DbRegister, 'account_id'>,
 ): Promise<CarryForwardMonth<DbRegister>[]> {
   const notCached = crypto.randomUUID() // see storedMonth.ts
@@ -31,7 +32,7 @@ export async function fetchCarryForwardMonths(
     .order('month', { ascending: true })
   if (error) throw error
 
-  const { months, stoppedAt } = carryReach(source, (data ?? []) as DbRegister[])
+  const { months, stoppedAt } = carryReach(step, source, (data ?? []) as DbRegister[])
   // One query per register, so no month's rows are cut off by a response row cap.
   const read = await Promise.all(
     months.map(async (register) => ({

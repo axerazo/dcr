@@ -126,21 +126,22 @@ export interface OpeningUpdate {
   after: number
 }
 
-/** The month a carry stopped at without changing it, although its opening differs. */
-export interface CarryStop {
-  registerId: string
-  month: number
-  year: number
-}
+/**
+ * Why a close or re-lock stops at a month: its opening was entered by hand; it
+ * was closed before and is open now; or it is closed, and the month right
+ * before it has no register.
+ */
+export type CarryStopReason = 'manual' | 'reopened' | 'gap'
 
 export interface CarryForward {
   /** Openings to update, in month order. */
   updates: OpeningUpdate[]
-  /** Stopped at an opening entered by hand. */
-  stoppedAtManual: CarryStop | null
-  /** Stopped at a closed month, because the month right before it has no register. */
-  stoppedAtGap: CarryStop | null
+  /** The month it stopped at without changing it, although its opening differs. */
+  stoppedAt: { registerId: string; month: number; year: number; reason: CarryStopReason } | null
 }
+
+/** What carries: a change in an open month, Close & Archive, or a re-lock. */
+export type CarryStep = 'change' | 'close' | 'relock'
 
 /** Closed for now: archived, or locked by itself. Only closing or re-locking carries from it. */
 export function isCommitted(reg: Pick<DbRegister, 'month_status' | 'is_locked'>): boolean {
@@ -170,21 +171,25 @@ export function carriesAtOnce(reg: Pick<DbRegister, 'month_status' | 'is_locked'
  * after it, in order; a month without a register is skipped, as in auto-create.
  * What a month does to the one after it depends on the month itself:
  * - an open month changes only a month that follows by itself;
- * - a closed one changes the month after it whatever its state, because the
- *   user's close or re-lock is what carries it, and every change is named.
- *   Never an opening entered by hand. And not a closed month when a month is
- *   missing in between: the database accepts a new opening in a locked month
- *   only from the closed month right before it (migration 012).
+ * - a closed one changes the month after it also when that one is closed,
+ *   because the user's close or re-lock is what carries it, and every change is
+ *   named. Never an opening entered by hand. Not a month that was closed before
+ *   and is open now, except on a re-lock (#87). And not a closed month when a
+ *   month is missing in between: the database accepts a new opening in a locked
+ *   month only from the closed month right before it (migration 012).
  */
 export function carryReach<R extends CarryRegister>(
+  step: CarryStep,
   source: CarrySource,
   laterMonths: R[],
-): { months: R[]; stoppedAt: { register: R; reason: 'manual' | 'gap' } | null } {
+): { months: R[]; stoppedAt: { register: R; reason: CarryStopReason } | null } {
   const months: R[] = []
   let from: CarrySource = source
   for (const register of laterMonths) {
     if (isCommitted(from)) {
       if (register.is_manual_opening) return { months, stoppedAt: { register, reason: 'manual' } }
+      const isReopened = !isCommitted(register) && register.last_closed_type !== null
+      if (isReopened && step !== 'relock') return { months, stoppedAt: { register, reason: 'reopened' } }
       const next = nextMonthOf(from)
       const isRightAfter = register.month === next.month && register.year === next.year
       if (isCommitted(register) && !isRightAfter) return { months, stoppedAt: { register, reason: 'gap' } }
@@ -206,11 +211,12 @@ export function carryReach<R extends CarryRegister>(
  * carrying on lets the next one repair it.
  */
 export function carryForward(
+  step: CarryStep,
   source: CarrySource,
   closingBalance: number,
   laterMonths: CarryForwardMonth[],
 ): CarryForward {
-  const { months, stoppedAt } = carryReach(source, laterMonths.map(({ register }) => register))
+  const { months, stoppedAt } = carryReach(step, source, laterMonths.map(({ register }) => register))
   const updates: OpeningUpdate[] = []
   let carried = closingBalance
 
@@ -227,15 +233,9 @@ export function carryForward(
     carried = computeClosingBalance(carried, laterMonths[i].transactions)
   })
 
-  const stop =
-    stoppedAt && !currencyEq(carried, stoppedAt.register.opening_balance)
-      ? { registerId: stoppedAt.register.id, month: stoppedAt.register.month, year: stoppedAt.register.year }
-      : null
-  return {
-    updates,
-    stoppedAtManual: stoppedAt?.reason === 'manual' ? stop : null,
-    stoppedAtGap: stoppedAt?.reason === 'gap' ? stop : null,
-  }
+  if (!stoppedAt || currencyEq(carried, stoppedAt.register.opening_balance)) return { updates, stoppedAt: null }
+  const { id, month, year } = stoppedAt.register
+  return { updates, stoppedAt: { registerId: id, month, year, reason: stoppedAt.reason } }
 }
 
 // ── Auto-create (SPEC §11 auto-carry; #64) ──────────────────────────────────

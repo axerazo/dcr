@@ -17,6 +17,8 @@ import type { DbRegister } from '@/types'
 /** As in useRegister */
 const registerKey = ({ account_id, month, year }: DbRegister) => ['register', account_id, month, year]
 
+const MAX_WAIT_MS = 30_000
+
 interface Options {
   onDone: (month: DbRegister) => void
   onFailed: (month: DbRegister, err: unknown) => void
@@ -26,10 +28,16 @@ export function useCarryForward({ onDone, onFailed }: Options) {
   const queryClient = useQueryClient()
 
   // One at a time, closes and re-locks included: each reads the later months and then saves
-  // them, so two at once could leave an older amount behind.
+  // them, so two at once could leave an older amount behind. If one never gets an answer, the
+  // next goes on after a while, so that carrying and closing don't stop until a reload.
   const last = useRef<Promise<unknown>>(Promise.resolve())
   const inTurn = useCallback(<T,>(job: () => Promise<T>): Promise<T> => {
-    const run = last.current.then(job)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const longEnough = new Promise((resolve) => (timer = setTimeout(resolve, MAX_WAIT_MS)))
+    const run = Promise.race([last.current, longEnough]).then(() => {
+      clearTimeout(timer)
+      return job()
+    })
     last.current = run.catch(() => {})
     return run
   }, [])
@@ -61,7 +69,7 @@ export function useCarryForward({ onDone, onFailed }: Options) {
           const { register, transactions } = await fetchCarrySource(month.id)
           if (carriesAtOnce(register)) {
             const closingBalance = computeClosingBalance(register.opening_balance, transactions)
-            const { updates } = carryForward(register, closingBalance, await fetchCarryForwardMonths(register))
+            const { updates } = carryForward('change', register, closingBalance, await fetchCarryForwardMonths('change', register))
             await saveOpenings(updates)
           }
           onDone(month)

@@ -486,11 +486,12 @@ For auto-carry, this formula determines the opening balance at the moment the re
 Once a register exists — whether created by auto-carry or Initialize modal — changes to the prior month's closing balance silently update that register's opening balance (no prompt). Propagation:
 - **Reaches every later month.** Each month's closing balance becomes the next month's opening balance, so a change ripples forward through all subsequent months, across the year end, without opening any of them (#168). This is mathematically correct ledger behavior. A month without a register doesn't stop it: the next register that exists opens at the closing balance of the one before it.
 - **Stops at an opening that needs a decision or belongs to a closed month.** A change in an open month never updates a month that is locked or closed, one whose opening was entered by hand (`is_manual_opening = true`), or one that was closed before and is open now. The months after that one keep their openings too. The mismatch prompt asks about the last two (§2: nothing changes silently), and a closed month waits for the close below.
-- **Closing or re-locking a month carries through the closed months after it.** Months can be closed in any order, so a month can change after a later one was closed. When it is closed, or re-locked after an unlock (§12), the next month's opening is set to its closing balance. If that next month is closed too, its new closing balance carries into the month after it, and so on. From the first month that is open, it goes on as a change in an open month does, above. It never changes an opening entered by hand, and stops there. (Re-lock: 2026-12-13, #87. Close: decided by Alex 2026-12-28, "Carry it at close", #168.)
+- **Closing or re-locking a month carries through the closed months after it.** Months can be closed in any order, so a month can change after a later one was closed. When it is closed, or re-locked after an unlock (§12), the next month's opening is set to its closing balance. If that next month is closed too, its new closing balance carries into the month after it, and so on. From the first month that is open, it goes on as a change in an open month does, above. It never changes an opening entered by hand, and stops there. A close also stops at a month that was closed before and is open now, because the user may have chosen to keep that opening; a re-lock does set it, as it did before. (Re-lock: 2026-12-13, #87. Close: decided by Alex 2026-12-28, "Carry it at close", #168.)
   - Each updated opening writes one `opening_balance_updated` audit entry (before/after values) on that month's register, and a message names every change (§12 step 9; Close & Archive Flow, below). Because the user's close or re-lock is the action that makes the change and the change is shown, nothing changes silently (§2)
   - After `[ Keep [Next Month]'s opening balance ]` a close carries nothing
-  - A closed month that comes right after a month without a register isn't changed, and the message says so. The database accepts a new opening in a locked month only from the closed month right before it (§12)
-- If a change can't be carried, or not all the way, a red message says so. Opening the month again carries it again. If it was a close or a re-lock, that month is closed all the same, and the message says how to repeat it (#168)
+  - The message also names the month where it stopped, if that opening differs
+  - A closed month that comes right after a month without a register isn't changed. The database accepts a new opening in a locked month only from the closed month right before it (§12)
+- If a change can't be carried, or not all the way, a red message says so. Opening the month again carries it again. If it was a close or a re-lock, that month is closed all the same, and the message says how to repeat it. The message stays when the user goes to another month, until it is dismissed or the carry has worked (#168)
 
 ### Close & Archive Flow
 
@@ -569,7 +570,7 @@ A second window doesn't follow changes made in the first one, so it can show a b
 6. Every save in an unlocked past month writes an audit entry
 7. While unlocked, the month shows `⚠️ Editing a closed register. All changes are logged.` with a `[ Relock Register ]` button
 8. A month cannot be re-locked while any transaction is uncleared (void rows count as resolved). The refusal reads: *"Cannot re-lock while uncleared transactions exist. Please clear or void all transactions before re-locking."* In a window that is out of date it isn't re-locked either (§11, A Window That Is Out of Date)
-9. After a successful re-lock, the lock bar briefly shows *"Success! [Month] has been re-locked."*, followed by any carried-forward openings (§11), e.g. *"November's opening updated to $X."*, one sentence per updated month. If the carry stopped at a hand-entered opening: *"[Month]'s opening was entered by hand and was not changed."* If it stopped at a closed month after a missing one: *"[Month] is closed and the month before it isn't set up, so its opening was not changed."* No change, no extra text. It then returns to the locked bar. No click is needed.
+9. After a successful re-lock, the lock bar briefly shows *"Success! [Month] has been re-locked."*, followed by any carried-forward openings (§11), e.g. *"November's opening updated to $X."*, one sentence per updated month. If the carry stopped at a hand-entered opening: *"[Month]'s opening was entered by hand and was not changed."* If it stopped at a month that was closed before and is open now (a close only): *"[Month] was closed before and is open now, so its opening was not changed. Check it there."* If it stopped at a closed month after a missing one: *"[Month] is closed and the month before it isn't set up, so its opening was not changed."* No change, no extra text. It then returns to the locked bar. No click is needed. If the user has gone to another month by then, the message shows there.
 
 The month stays unlocked until the user re-locks it; it never re-locks on its own. (Revised 2026-12-05: the former "auto-re-locks at end of session" rule was never implemented and is retired.)
 
@@ -840,7 +841,7 @@ timestamp       TIMESTAMPTZ DEFAULT now() NOT NULL
 ```
 
 ### Balance Computation (Application Layer — Never SQL Stored)
-The database works out one closing balance itself, only to check the opening a re-lock carries into a locked month (§12, migration 012). It is never stored.
+The database works out one closing balance itself, only to check the opening a close or a re-lock carries into a locked month (§12, migration 012). It is never stored.
 
 ```typescript
 function computeRunningBalance(

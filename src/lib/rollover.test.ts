@@ -95,7 +95,7 @@ function shouldAutoUpdateNextOpening({ register, nextMonthReg, closingBalance }:
   const source = reg({ id: 'reg-src', month: 4, is_locked: isArchived(register), ...register })
   if (!carriesAtOnce(source)) return false
   const later = nextMonthReg ? [{ register: nextMonthReg, transactions: [] }] : []
-  return carryForward(source, closingBalance, later).updates.length > 0
+  return carryForward('change', source, closingBalance, later).updates.length > 0
 }
 
 // ── isArchived ──────────────────────────────────────────────────────────────
@@ -310,10 +310,12 @@ describe('auto-update and mismatch prompt', () => {
 
 describe('carryForward from a closed month', () => {
   const october = { month: 10, year: 2025, month_status: 'soft_closed', is_locked: true } as const
-  const relockCarryForward = (closing: number, later: Parameters<typeof carryForward>[2]) => {
-    const { stoppedAtGap, ...rest } = carryForward(october, closing, later)
-    expect(stoppedAtGap).toBeNull()
-    return rest
+  const relockCarryForward = (closing: number, later: Parameters<typeof carryForward>[3]) => {
+    const { updates, stoppedAt } = carryForward('relock', october, closing, later)
+    if (!stoppedAt) return { updates, stoppedAtManual: null }
+    const { reason, ...stoppedAtManual } = stoppedAt
+    expect(reason).toBe('manual')
+    return { updates, stoppedAtManual }
   }
   // October re-locked; later months follow. Openings start at 1000.
   const month = (m: number, overrides: Partial<DbRegister> = {}, txs: DbTransaction[] = []) => ({
@@ -373,7 +375,7 @@ describe('carryForward from a closed month', () => {
 
   it('a month locked by itself carries like a closed one', () => {
     const later = [month(11, { month_status: 'soft_closed', is_locked: true })]
-    expect(carryForward({ ...october, month_status: 'open' }, 950, later).updates).toHaveLength(1)
+    expect(carryForward('close', { ...october, month_status: 'open' }, 950, later).updates).toHaveLength(1)
   })
 
   it('an unlocked (open, previously closed) month in the chain is updated and ends it', () => {
@@ -492,6 +494,30 @@ describe('carryForward from a closed month', () => {
     expect(result.stoppedAtManual).toBeNull()
   })
 
+  it('a close stops at a month that was closed before and is open now, and reports it', () => {
+    const later = (opening_balance: number) => [
+      month(11, { month_status: 'soft_closed', is_locked: true, last_closed_type: 'soft' }),
+      month(12, { last_closed_type: 'soft', opening_balance }),
+      month(1, { year: 2026 }),
+    ]
+    const result = carryForward('close', october, 950, later(700))
+    expect(result.updates.map((u) => u.registerId)).toEqual(['reg-11'])
+    expect(result.stoppedAt).toEqual({ registerId: 'reg-12', month: 12, year: 2025, reason: 'reopened' })
+    expect(carryForward('close', october, 950, later(950)).stoppedAt).toBeNull()
+  })
+
+  it('a close and a re-lock are the same otherwise', () => {
+    const later = [
+      month(11, { month_status: 'hard_closed', is_locked: true, last_closed_type: 'hard' }, [tx({ status: 'cleared', debit: 100 })]),
+      month(12, { month_status: 'soft_closed', is_locked: true, last_closed_type: 'soft' }),
+      month(1, { year: 2026 }),
+      month(2, { year: 2026 }),
+    ]
+    const closed = carryForward('close', october, 950, later)
+    expect(closed.updates.map((u) => u.after)).toEqual([950, 850, 850, 850])
+    expect(carryForward('relock', october, 950, later)).toEqual(closed)
+  })
+
   // November has no register
   it('a missing month: the next open month opens at the closing balance before it', () => {
     const result = relockCarryForward(950, [month(12), month(1, { year: 2026 })])
@@ -500,19 +526,18 @@ describe('carryForward from a closed month', () => {
 
   it('a missing month, then a closed one → unchanged and reported (migration 012 refuses it)', () => {
     const closed = (opening_balance: number) => month(12, { month_status: 'soft_closed', is_locked: true, opening_balance })
-    expect(carryForward(october, 950, [closed(1000), month(1, { year: 2026 })])).toEqual({
+    expect(carryForward('close', october, 950, [closed(1000), month(1, { year: 2026 })])).toEqual({
       updates: [],
-      stoppedAtManual: null,
-      stoppedAtGap: { registerId: 'reg-12', month: 12, year: 2025 },
+      stoppedAt: { registerId: 'reg-12', month: 12, year: 2025, reason: 'gap' },
     })
-    expect(carryForward(october, 950, [closed(950)]).stoppedAtGap).toBeNull()
+    expect(carryForward('close', october, 950, [closed(950)]).stoppedAt).toBeNull()
   })
 
   it('December closed, January closed: right after each other', () => {
     const december = { ...october, month: 12 }
     const january = month(1, { year: 2026, month_status: 'soft_closed', is_locked: true })
-    expect(carryForward(december, 950, [january]).updates).toHaveLength(1)
-    expect(carryForward(december, 950, [{ ...january, register: { ...january.register, year: 2027 } }]).stoppedAtGap).not.toBeNull()
+    expect(carryForward('close', december, 950, [january]).updates).toHaveLength(1)
+    expect(carryForward('close', december, 950, [{ ...january, register: { ...january.register, year: 2027 } }]).stoppedAt?.reason).toBe('gap')
   })
 })
 
@@ -524,10 +549,10 @@ describe('carryForward from an open month', () => {
     register: reg({ id: `reg-${m}`, month: m, year: m < 10 ? 2026 : 2025, ...overrides }),
     transactions: txs,
   })
-  const ids = (...later: ReturnType<typeof month>[]) => carryForward(october, 950, later).updates.map((u) => u.registerId)
+  const ids = (...later: ReturnType<typeof month>[]) => carryForward('change', october, 950, later).updates.map((u) => u.registerId)
 
   it('reaches every open month, each under its new opening', () => {
-    const result = carryForward(october, 950, [
+    const result = carryForward('change', october, 950, [
       month(11, {}, [tx({ status: 'cleared', debit: 100 })]),
       month(12, { opening_balance: 900 }, [tx({ status: 'pending', debit: 25.5 }), tx({ status: 'void', debit: 9 })]),
       month(1, { opening_balance: 874.5 }),
@@ -537,7 +562,7 @@ describe('carryForward from an open month', () => {
       ['reg-12', 900, 850],
       ['reg-1', 874.5, 824.5],
     ])
-    expect(result.stoppedAtManual).toBeNull()
+    expect(result.stoppedAt).toBeNull()
   })
 
   it('an opening that already matches does not end it', () => {
@@ -557,7 +582,7 @@ describe('carryForward from an open month', () => {
   ])('stops at a month that is %s, and changes nothing after it', (_, overrides) => {
     expect(ids(month(11), month(12, overrides), month(1))).toEqual(['reg-11'])
     expect(ids(month(11, overrides), month(12))).toEqual([])
-    expect(carryForward(october, 950, [month(11, overrides)])).toEqual({ updates: [], stoppedAtManual: null, stoppedAtGap: null })
+    expect(carryForward('change', october, 950, [month(11, overrides)])).toEqual({ updates: [], stoppedAt: null })
   })
 })
 
@@ -567,8 +592,8 @@ describe('carryReach', () => {
     const nov = reg({ id: 'nov', month: 11, ...closed })
     const dec = reg({ id: 'dec', month: 12, ...closed, is_manual_opening: true })
     const source = { month: 10, year: 2025, ...closed }
-    expect(carryReach(source, [nov, dec])).toEqual({ months: [nov], stoppedAt: { register: dec, reason: 'manual' } })
-    expect(carryReach(source, [])).toEqual({ months: [], stoppedAt: null })
+    expect(carryReach('close', source, [nov, dec])).toEqual({ months: [nov], stoppedAt: { register: dec, reason: 'manual' } })
+    expect(carryReach('close', source, [])).toEqual({ months: [], stoppedAt: null })
   })
 })
 
