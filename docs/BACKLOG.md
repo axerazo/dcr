@@ -140,7 +140,12 @@
   - #127 unit-tests the grid's rules (`gridModel.ts`) and saves (`rowSaver.ts`), and the E2E suite covers the main path. Focus, Escape, window switching, pasting and leaving a month mid-save were checked only by a throwaway jsdom test outside the repo, because Vitest runs in `node` here. Found by the #127 checker (2026-12-21).
   - Again in #128: its checker found a real bug this way (Ctrl+V did nothing in a cell you had clicked into) that no committed test could catch.
   - Again in #129: its checker found a serious bug this way (typing could land in a stored entry after emptying a new row while sorted). Unhooking the header clicks, or the block on cut and paste, still passes every unit test.
+  - Partly covered since 2026-12-23: the CUJ-02 grid specs (`e2e/02-dates-cut-paste.spec.ts`, `e2e/02-sort-view.spec.ts`) go red on the Ctrl+V bug and on both unhooked cases. Escape, window switching and leaving a month mid-save are still untested in the repo.
   - Decide: add `jsdom` and Testing Library (both MIT, dev only) and commit those tests, or leave it to E2E.
+
+- **The specs only ever run on today's date** (test, plan)
+  - Found on PR #163 (2026-12-28): a new spec passed every check on Dec 23 and failed on Alex's PC on Dec 28. From the 25th on, the month opened scrolled to its last entry (SPEC §11), which upset the test's right-click. The app was fine. CI, Flake check and a PC all test the day they run on, so none of them can see this before the day comes.
+  - Proposed: a setting in `e2e/fixtures/seed.ts` that pins a run to another day of the month, and Flake check using it for one early and one late day.
 
 - **Closing a prompt can leave row 1 out of view** (UI-only, plan)
   - Found by the #146 checker (2026-12-22), read from the code, not seen on screen; `main` did the same before #146. A cleared month can open with the close prompt showing and its latest entry not fitting under it, so it opens scrolled. After "Not Yet" the whole month would fit, but the view stays where it was, with the first rows hidden.

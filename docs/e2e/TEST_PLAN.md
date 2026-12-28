@@ -97,7 +97,7 @@ merged, the PR(s) that delivered it.
 | # | Journey | Priority | Spec file | Status |
 | --- | --- | --- | --- | --- |
 | CUJ-01 | Sign in and land on the current month's register | P0 | `e2e/setup/auth.setup.ts` + `e2e/01-auth.spec.ts` | Done (Wave 1, #3, #16) |
-| CUJ-02 | Record a transaction and see running balances update | P0 | `e2e/02-record-transaction.spec.ts` | Done (Wave 1, #5) |
+| CUJ-02 | Record a transaction and see running balances update; date order, cut and paste; sorting | P0 | `e2e/02-record-transaction.spec.ts` + `e2e/02-dates-cut-paste.spec.ts` + `e2e/02-sort-view.spec.ts` | Done (Wave 1, #5; grid lines #163) |
 | CUJ-03 | Void a transaction — strikethrough renders, voided amount drops out of balances | P0 | `e2e/03-void-transaction.spec.ts` | Done (Wave 1, #9) |
 | CUJ-04 | Month rollover — register auto-created, opening balance live-carries | P0 | `e2e/04-auto-carry.spec.ts` | Done (Wave 2, #15) |
 | CUJ-05 | Transaction status lifecycle — pending → cleared; available vs current balances diverge and reconverge | P1 | `e2e/05-status-lifecycle.spec.ts` | Done (Wave 2, #18; unblocked by #22) |
