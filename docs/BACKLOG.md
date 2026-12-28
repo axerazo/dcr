@@ -158,7 +158,8 @@
 - **An edit in a window that is out of date can carry an old amount into the next month** (build)
   - Found while building #167 (2026-12-28) by running the components against a stand-in database, not in a browser; `main` did the same. Two windows show November. Window 1 changes November's opening balance from $100.00 to $1,000.00. Window 2 doesn't show that, and an entry is edited there. Its entries are read again, but November's opening isn't, so December opens at $80.00 instead of $980.00. It corrects itself the next time November is opened. If December is closed first, it doesn't.
   - #162 checks the buttons, and #167 checks a month when it is opened or opened again. Neither checks a window that simply stays on the month. Coming back within 30 seconds counts as staying: nothing is read again that soon.
-  - Proposed: after each save, read this month's and the next month's opening again together with the entries, and carry only then.
+  - It can happen with no edit too, when a lost connection comes back: everything on screen is read again, and if November's opening arrives last, December gets the old amount first. If November was closed in window 1 meanwhile, December keeps it.
+  - Proposed: after each save, and when the connection comes back, read this month's and the next month's opening again together with the entries, and carry only then.
 
 - **"Keep" in the close prompt still counts after an amount changes** (build)
   - Found while building #167 (2026-12-28), the same way; `main` does the same. November is ready to close at $90.00 and December opens at $500.00, entered by hand. Click "Keep December's opening balance" with a reason, then change a cleared entry so that November closes at $40.00. Close & Archive is still offered and doesn't ask about the new difference. The audit log has the reason for the old one only. No balance is wrong.

@@ -21,9 +21,12 @@ export function readFailed({ status, fetchStatus }: Read): boolean {
   return status === 'error' || fetchStatus === 'paused'
 }
 
-/** There is nothing to show: it was never read, and that isn't about to change by itself. */
+/**
+ * There is nothing to show: it was never read, or there was no register the last time (`null`),
+ * and it may have been created since.
+ */
 export function isUnread(read: Read): boolean {
-  return read.data === undefined && readFailed(read)
+  return read.data == null && readFailed(read)
 }
 
 /** Takes the month's place, so that it doesn't look like a month without entries. */
@@ -31,7 +34,12 @@ export function unreadMessage(month: string): string {
   return `${month} couldn't be read, so its entries and balances aren't shown. Nothing was changed. Check your connection, then try again.`
 }
 
+/** Takes the place of a month that has no register yet: a new month starts from the one before it. */
+export function notCreatedMessage(month: string): string {
+  return `${month} isn't set up yet, and the month before it couldn't be read, so it has no opening balance to start from. Nothing was changed. Check your connection, then try again.`
+}
+
 /** Shown above a month that is on screen, when it or the month after it couldn't be read (again). */
 export function outdatedMessage(month: string, nextMonth: string): string {
-  return `The latest changes couldn't be read, so ${month} may not be up to date here, and ${nextMonth}'s opening balance isn't updated. Check your connection, then try again.`
+  return `The latest changes couldn't be read, so ${month} may not be up to date here, and ${nextMonth}'s opening balance may not be updated. Check your connection, then try again.`
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isSettled, isUnread, outdatedMessage, readFailed, unreadMessage } from './monthRead'
+import { isSettled, isUnread, notCreatedMessage, outdatedMessage, readFailed, unreadMessage } from './monthRead'
 
 type Read = Parameters<typeof isSettled>[0]
 const read = (data: unknown, status: Read['status'], fetchStatus: Read['fetchStatus']): Read => ({
@@ -20,6 +20,8 @@ describe('monthRead (#167)', () => {
     ['no connection for the first read', read(undefined, 'pending', 'paused'), false, true, true],
     ['reading it again failed', read([], 'error', 'idle'), false, true, false],
     ['no connection to read it again', read([], 'success', 'paused'), false, true, false],
+    ['there was no register, and reading it again failed', read(null, 'error', 'idle'), false, true, true],
+    ['there was no register, and no connection now', read(null, 'success', 'paused'), false, true, true],
   ])('%s', (_what, month, settled, failed, unread) => {
     expect(isSettled(month)).toBe(settled)
     expect(readFailed(month)).toBe(failed)
@@ -32,9 +34,15 @@ describe('monthRead (#167)', () => {
     )
   })
 
+  it('says why a new month is not created', () => {
+    expect(notCreatedMessage('December')).toBe(
+      "December isn't set up yet, and the month before it couldn't be read, so it has no opening balance to start from. Nothing was changed. Check your connection, then try again.",
+    )
+  })
+
   it('names both months when the month on screen may be old', () => {
     expect(outdatedMessage('November', 'December')).toBe(
-      "The latest changes couldn't be read, so November may not be up to date here, and December's opening balance isn't updated. Check your connection, then try again.",
+      "The latest changes couldn't be read, so November may not be up to date here, and December's opening balance may not be updated. Check your connection, then try again.",
     )
   })
 })
