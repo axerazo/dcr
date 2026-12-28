@@ -1,0 +1,71 @@
+// ============================================================
+// Data for the carry-forward (SPEC §11; #87, #168).
+//
+// Loads the later months a carry gets to, with their rows, in the shape
+// carryForward (src/lib/rollover.ts) takes, and saves one new opening. It reads
+// the database itself: the screen has only the month right after this one, and
+// it can hold amounts that are no longer right (#162).
+// ============================================================
+
+import { supabase } from '@/lib/supabase'
+import { fetchTransactions } from '@/hooks/useTransactions'
+import { carryReach, type CarryForwardMonth, type CarrySource, type OpeningUpdate } from '@/lib/rollover'
+import type { DbRegister } from '@/types'
+
+/**
+ * The later months a carry from `source` gets to, in order, and the one it stops
+ * at, if any. `source` can say how the month will be once it is closed or
+ * re-locked.
+ */
+export async function fetchCarryForwardMonths(
+  source: CarrySource & Pick<DbRegister, 'account_id'>,
+): Promise<CarryForwardMonth<DbRegister>[]> {
+  const notCached = crypto.randomUUID() // see storedMonth.ts
+  const { data, error } = await supabase
+    .from('registers')
+    .select('*')
+    .eq('account_id', source.account_id)
+    .or(`year.gt.${source.year},and(year.eq.${source.year},month.gt.${source.month})`)
+    .neq('id', notCached)
+    .order('year', { ascending: true })
+    .order('month', { ascending: true })
+  if (error) throw error
+
+  const { months, stoppedAt } = carryReach(source, (data ?? []) as DbRegister[])
+  // One query per register, so no month's rows are cut off by a response row cap.
+  const read = await Promise.all(
+    months.map(async (register) => ({
+      register,
+      transactions: await fetchTransactions(register.id, notCached),
+    })),
+  )
+  // Nothing is carried out of the month it stops at, so its rows don't matter
+  return stoppedAt ? [...read, { register: stoppedAt.register, transactions: [] }] : read
+}
+
+/** A month and its rows as they are stored now. */
+export async function fetchCarrySource(registerId: string): Promise<CarryForwardMonth<DbRegister>> {
+  const notCached = crypto.randomUUID()
+  const [{ data, error }, transactions] = await Promise.all([
+    supabase.from('registers').select('*').eq('id', registerId).neq('id', notCached).single(),
+    fetchTransactions(registerId, notCached),
+  ])
+  if (error) throw error
+  return { register: data as DbRegister, transactions }
+}
+
+/**
+ * Saves one carried opening. Never over an opening entered by hand, also when
+ * that happened after the months were read: null then, and nothing is saved.
+ */
+export async function saveCarriedOpening({ registerId, after }: OpeningUpdate): Promise<DbRegister | null> {
+  const { data, error } = await supabase
+    .from('registers')
+    .update({ opening_balance: after })
+    .eq('id', registerId)
+    .eq('is_manual_opening', false)
+    .select()
+    .maybeSingle()
+  if (error) throw error
+  return data as DbRegister | null
+}

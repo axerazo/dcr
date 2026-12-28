@@ -1,0 +1,111 @@
+import { describe, it, expect } from 'vitest'
+import {
+  carryFailedMessage,
+  closeCarryFailedMessage,
+  closeSuccessMessage,
+  relockSuccessMessage,
+  successDuration,
+  SUCCESS_MS,
+  SUCCESS_WITH_CHANGES_MS,
+  SUCCESS_PER_EXTRA_CHANGE_MS,
+} from './carryMessage'
+
+const update = (month: number, after: number) => ({
+  registerId: `reg-${month}`,
+  month,
+  year: 2025,
+  before: 0,
+  after,
+})
+const none = { updates: [], stoppedAtManual: null, stoppedAtGap: null }
+
+describe('relockSuccessMessage (SPEC §12 step 9; #87)', () => {
+  it('no change → no extra text', () => {
+    expect(relockSuccessMessage('October', 2025, none)).toBe(
+      'Success! October has been re-locked.',
+    )
+  })
+
+  it('names each updated opening in month order', () => {
+    expect(
+      relockSuccessMessage('October', 2025, {
+        updates: [update(11, 950), update(12, 1234.5)],
+        stoppedAtManual: null,
+        stoppedAtGap: null,
+      }),
+    ).toBe(
+      "Success! October has been re-locked. November's opening updated to $950.00. December's opening updated to $1,234.50.",
+    )
+  })
+
+  it('names the year for months in a later year', () => {
+    expect(
+      relockSuccessMessage('November', 2025, {
+        updates: [update(12, 900), { ...update(1, 950), year: 2026 }],
+        stoppedAtManual: null,
+        stoppedAtGap: null,
+      }),
+    ).toBe(
+      "Success! November has been re-locked. December's opening updated to $900.00. January 2026's opening updated to $950.00.",
+    )
+  })
+
+  it('says when the cascade stopped at a hand-entered opening', () => {
+    expect(
+      relockSuccessMessage('October', 2025, {
+        updates: [update(11, 950)],
+        stoppedAtManual: { registerId: 'reg-12', month: 12, year: 2025 },
+        stoppedAtGap: null,
+      }),
+    ).toBe(
+      "Success! October has been re-locked. November's opening updated to $950.00. December's opening was entered by hand and was not changed.",
+    )
+  })
+})
+
+describe('successDuration', () => {
+  it('short when nothing carried forward', () => {
+    expect(successDuration(none)).toBe(SUCCESS_MS)
+  })
+
+  it('longer when the message names changes', () => {
+    expect(successDuration({ ...none, updates: [update(11, 950)] })).toBe(
+      SUCCESS_WITH_CHANGES_MS,
+    )
+    expect(
+      successDuration({ ...none, stoppedAtManual: { registerId: 'r', month: 11, year: 2025 } }),
+    ).toBe(SUCCESS_WITH_CHANGES_MS)
+  })
+  it('a little longer for each change after the second', () => {
+    const updates = [update(9, 1), update(10, 2), update(11, 3), update(12, 4)]
+    expect(successDuration({ ...none, updates })).toBe(SUCCESS_WITH_CHANGES_MS + 2 * SUCCESS_PER_EXTRA_CHANGE_MS)
+  })
+})
+
+describe('closeSuccessMessage (SPEC §11; #168)', () => {
+  it('names each opening the close updated', () => {
+    expect(closeSuccessMessage('October', 2025, { ...none, updates: [update(11, 950), { ...update(1, 900), year: 2026 }] })).toBe(
+      "October is closed. November's opening updated to $950.00. January 2026's opening updated to $900.00.",
+    )
+  })
+
+  it('says why a closed month after a missing one was not changed', () => {
+    expect(closeSuccessMessage('October', 2025, { ...none, stoppedAtGap: { registerId: 'r', month: 12, year: 2025 } })).toBe(
+      "October is closed. December is closed and the month before it isn't set up, so its opening was not changed.",
+    )
+  })
+})
+
+describe('when a carry fails (#168)', () => {
+  it('after a close: how to do it again depends on how the month closed', () => {
+    expect(closeCarryFailedMessage('October', 'hard_closed')).toContain('Unlock and re-lock October to try again.')
+    expect(closeCarryFailedMessage('October', 'soft_closed')).toContain('Reopen October and close it again to try again.')
+  })
+
+  it('after a change: names the month, and the reason when there is one', () => {
+    expect(carryFailedMessage('October', new Error('Failed to fetch'))).toBe(
+      "October's closing balance couldn't be carried into the months after it, so their opening balances may not be up to date. Open October again to retry. Details: Failed to fetch",
+    )
+    expect(carryFailedMessage('October', null)).not.toContain('Details')
+  })
+})

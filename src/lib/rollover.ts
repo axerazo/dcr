@@ -2,9 +2,8 @@
 // Month roll-over decisions — SPEC §2, §11
 //
 // Pure predicates for the monthly roll-over and the month-status lifecycle:
-// what a newly auto-created register opens with, when next month's opening
-// is silently carried forward, when the opening-balance mismatch prompt is
-// shown, how Close & Archive, unlock and re-lock change a month's status,
+// what a newly auto-created register opens with, how far a changed closing
+// balance is carried, when the opening-balance mismatch prompt is shown, how Close & Archive, unlock and re-lock change a month's status,
 // and which roll-over prompts and notes apply. RegisterView owns the
 // effects, refs and mutations; it only asks these functions what to do
 // (#40, #64). CORE (CLAUDE.md Hard rule 1).
@@ -30,6 +29,21 @@ export interface RolloverInput {
   closingBalance: number | null
 }
 
+interface MonthOfYear {
+  month: number
+  year: number
+}
+
+/** The calendar month after this one: December is followed by January of the next year. */
+export function nextMonthOf({ month, year }: MonthOfYear): MonthOfYear {
+  return month === 12 ? { month: 1, year: year + 1 } : { month: month + 1, year }
+}
+
+/** The calendar month before this one. */
+export function prevMonthOf({ month, year }: MonthOfYear): MonthOfYear {
+  return month === 1 ? { month: 12, year: year - 1 } : { month: month - 1, year }
+}
+
 /**
  * Archived = soft or hard closed. An archived month's opening balance is
  * part of a committed record and is never changed by the roll-over.
@@ -48,28 +62,6 @@ export function autoCreateOpeningBalance(
   carrySourceTxs: DbTransaction[],
 ): number {
   return computeClosingBalance(carrySource.opening_balance, carrySourceTxs)
-}
-
-/**
- * Should next month's opening balance be silently set to this month's
- * closing balance? Only for a genuinely fresh open next month: not
- * archived, not locked, never closed before, not manually entered.
- * SPEC §2: nothing changes without user knowledge — the other cases go
- * through the mismatch prompt instead.
- */
-export function shouldAutoUpdateNextOpening({
-  register,
-  nextMonthReg,
-  closingBalance,
-}: RolloverInput): boolean {
-  if (!register || !nextMonthReg) return false
-  if (isArchived(register)) return false
-  if (closingBalance == null) return false
-  if (currencyEq(closingBalance, nextMonthReg.opening_balance)) return false
-  if (isArchived(nextMonthReg)) return false
-  if (nextMonthReg.is_locked) return false
-  if (nextMonthReg.last_closed_type !== null || nextMonthReg.is_manual_opening) return false
-  return true
 }
 
 /**
@@ -99,15 +91,33 @@ export function shouldShowMismatchPrompt({
   return true
 }
 
-// ── Re-lock carry-forward (SPEC §11 re-lock exception, §12 step 9; #87) ──────
+// ── Carry-forward (SPEC §11; #87, #168) ─────────────────────────────────────
+//
+// One walk through the later months, for a change in an open month (it carries
+// at once) and for a close or re-lock.
 
-/** A month after the re-locked one, with the rows that make up its closing balance. */
-export interface CarryForwardMonth {
-  register: Pick<DbRegister, 'id' | 'month' | 'year' | 'opening_balance' | 'month_status' | 'is_manual_opening'>
+type CarryRegister = Pick<
+  DbRegister,
+  | 'id'
+  | 'month'
+  | 'year'
+  | 'opening_balance'
+  | 'month_status'
+  | 'is_locked'
+  | 'is_manual_opening'
+  | 'last_closed_type'
+>
+
+/** The month a carry starts from. For a close or re-lock: as it is once that is saved. */
+export type CarrySource = Pick<DbRegister, 'month' | 'year' | 'month_status' | 'is_locked'>
+
+/** A later month, with the rows that make up its closing balance. */
+export interface CarryForwardMonth<R extends CarryRegister = CarryRegister> {
+  register: R
   transactions: DbTransaction[]
 }
 
-/** One opening balance the re-lock changes. */
+/** One opening balance a carry changes. */
 export interface OpeningUpdate {
   registerId: string
   month: number
@@ -116,46 +126,96 @@ export interface OpeningUpdate {
   after: number
 }
 
-export interface RelockCarryForward {
+/** The month a carry stopped at without changing it, although its opening differs. */
+export interface CarryStop {
+  registerId: string
+  month: number
+  year: number
+}
+
+export interface CarryForward {
   /** Openings to update, in month order. */
   updates: OpeningUpdate[]
-  /** The hand-entered month the cascade stopped at without changing it, if any. */
-  stoppedAtManual: { registerId: string; month: number; year: number } | null
+  /** Stopped at an opening entered by hand. */
+  stoppedAtManual: CarryStop | null
+  /** Stopped at a closed month, because the month right before it has no register. */
+  stoppedAtGap: CarryStop | null
+}
+
+/** Closed for now: archived, or locked by itself. Only closing or re-locking carries from it. */
+export function isCommitted(reg: Pick<DbRegister, 'month_status' | 'is_locked'>): boolean {
+  return isArchived(reg) || reg.is_locked
 }
 
 /**
- * What re-locking an edited month carries forward (SPEC §11, re-lock exception).
- *
- * `closingBalance` is the re-locked month's closing balance. `laterMonths` are
- * the consecutive months after it, in order; the caller stops the list at the
- * first missing month. Starting with the next month:
- * - an opening entered by hand (`is_manual_opening`) is never changed: the
- *   cascade stops there, and reports it if the carried balance differs;
- * - an opening that differs from the carried balance (outside currencyEq) is
- *   updated; one that already matches is left as is;
- * - an archived month then carries its closing balance, under the carried
- *   opening, into the next month. The first month that is not archived ends
- *   the cascade.
- * A matching opening does not end the cascade: a later archived month may still
- * be stale (an earlier re-lock that failed part-way), and carrying on lets the
- * next re-lock repair it.
+ * Does this month's opening follow an open month before it without asking? Only
+ * for a genuinely fresh open month: not archived, not locked, never closed
+ * before, not entered by hand. SPEC §2: nothing changes without user knowledge.
+ * The others go through the mismatch prompt, or wait until the month before
+ * them is closed.
  */
-export function relockCarryForward(
+export function followsByItself(
+  reg: Pick<DbRegister, 'month_status' | 'is_locked' | 'is_manual_opening' | 'last_closed_type'>,
+): boolean {
+  return !isCommitted(reg) && !reg.is_manual_opening && reg.last_closed_type === null
+}
+
+/** Does a change in this month carry at once? Until it is closed or locked; after that, closing or re-locking carries it. */
+export function carriesAtOnce(reg: Pick<DbRegister, 'month_status' | 'is_locked'>): boolean {
+  return !isCommitted(reg)
+}
+
+/**
+ * How far a carry from `source` gets (SPEC §11). `laterMonths` are all registers
+ * after it, in order; a month without a register is skipped, as in auto-create.
+ * What a month does to the one after it depends on the month itself:
+ * - an open month changes only a month that follows by itself;
+ * - a closed one changes the month after it whatever its state, because the
+ *   user's close or re-lock is what carries it, and every change is named.
+ *   Never an opening entered by hand. And not a closed month when a month is
+ *   missing in between: the database accepts a new opening in a locked month
+ *   only from the closed month right before it (migration 012).
+ */
+export function carryReach<R extends CarryRegister>(
+  source: CarrySource,
+  laterMonths: R[],
+): { months: R[]; stoppedAt: { register: R; reason: 'manual' | 'gap' } | null } {
+  const months: R[] = []
+  let from: CarrySource = source
+  for (const register of laterMonths) {
+    if (isCommitted(from)) {
+      if (register.is_manual_opening) return { months, stoppedAt: { register, reason: 'manual' } }
+      const next = nextMonthOf(from)
+      const isRightAfter = register.month === next.month && register.year === next.year
+      if (isCommitted(register) && !isRightAfter) return { months, stoppedAt: { register, reason: 'gap' } }
+    } else if (!followsByItself(register)) {
+      break
+    }
+    months.push(register)
+    from = register
+  }
+  return { months, stoppedAt: null }
+}
+
+/**
+ * The openings that change when `source` ends at `closingBalance`: each month
+ * carryReach gets to opens at the closing balance of the one before it, under
+ * that month's new opening.
+ * An opening that already matches (currencyEq) is left as is, and doesn't end the
+ * carry: a later month may still be stale (a carry that failed part-way), and
+ * carrying on lets the next one repair it.
+ */
+export function carryForward(
+  source: CarrySource,
   closingBalance: number,
   laterMonths: CarryForwardMonth[],
-): RelockCarryForward {
+): CarryForward {
+  const { months, stoppedAt } = carryReach(source, laterMonths.map(({ register }) => register))
   const updates: OpeningUpdate[] = []
   let carried = closingBalance
 
-  for (const { register, transactions } of laterMonths) {
-    const matches = currencyEq(carried, register.opening_balance)
-    if (register.is_manual_opening) {
-      const stoppedAtManual = matches
-        ? null
-        : { registerId: register.id, month: register.month, year: register.year }
-      return { updates, stoppedAtManual }
-    }
-    if (!matches) {
+  months.forEach((register, i) => {
+    if (!currencyEq(carried, register.opening_balance)) {
       updates.push({
         registerId: register.id,
         month: register.month,
@@ -164,11 +224,18 @@ export function relockCarryForward(
         after: carried,
       })
     }
-    if (!isArchived(register)) break
-    carried = computeClosingBalance(carried, transactions)
-  }
+    carried = computeClosingBalance(carried, laterMonths[i].transactions)
+  })
 
-  return { updates, stoppedAtManual: null }
+  const stop =
+    stoppedAt && !currencyEq(carried, stoppedAt.register.opening_balance)
+      ? { registerId: stoppedAt.register.id, month: stoppedAt.register.month, year: stoppedAt.register.year }
+      : null
+  return {
+    updates,
+    stoppedAtManual: stoppedAt?.reason === 'manual' ? stop : null,
+    stoppedAtGap: stoppedAt?.reason === 'gap' ? stop : null,
+  }
 }
 
 // ── Auto-create (SPEC §11 auto-carry; #64) ──────────────────────────────────
@@ -265,8 +332,8 @@ export function shouldShowClosePrompt(
 
 /**
  * Happy close: closing needs no decision about next month's opening. True
- * when there is no next month, next month is archived (its opening can't
- * change), the balances already match, or the user chose "Keep" with a reason.
+ * when there is no next month, next month is archived (closing carries into it,
+ * #168), the balances already match, or the user chose "Keep" with a reason.
  * Current behavior, kept on purpose: a closing balance still loading (null)
  * is compared as 0.
  */
@@ -285,6 +352,25 @@ export function isHappyClose({
     currencyEq(closingBalance ?? 0, nextMonthReg.opening_balance) ||
     keepAcknowledged
   )
+}
+
+/**
+ * What the ready-to-close prompt says about next month's opening. It is up to
+ * date, or it stays as it is (the user chose "Keep", or it was entered by hand
+ * and that month is closed), or closing changes it: a closed month gets its new
+ * opening when the month before it closes (SPEC §11; #168). Null without a next
+ * month, or while the closing balance is still loading.
+ */
+export function closePromptNote({
+  nextMonthReg,
+  closingBalance,
+}: {
+  nextMonthReg: Pick<DbRegister, 'opening_balance' | 'month_status' | 'is_manual_opening'> | null | undefined
+  closingBalance: number | null
+}): 'up-to-date' | 'stays' | 'changes' | null {
+  if (!nextMonthReg || closingBalance == null) return null
+  if (currencyEq(closingBalance, nextMonthReg.opening_balance)) return 'up-to-date'
+  return isArchived(nextMonthReg) && !nextMonthReg.is_manual_opening ? 'changes' : 'stays'
 }
 
 /**
@@ -351,7 +437,7 @@ export function registerChanged(
 /**
  * The same for the month right before or after the one on screen, except that a
  * new opening doesn't count while the live roll-over keeps it: in a month never
- * closed, with an opening not entered by hand (shouldAutoUpdateNextOpening). It
+ * closed, with an opening not entered by hand (followsByItself). It
  * follows the month before it, and this very window can have saved it a moment
  * ago.
  */
@@ -451,20 +537,21 @@ export function statusAfterRelock(
 // ── Roll-over notes (SPEC §11; #64) ─────────────────────────────────────────
 
 /**
- * Is the auto-carry note shown ("next month's opening auto-carries … N
- * transactions still pending")? While this month is open or ready_to_close,
- * has pending rows, and next month exists.
+ * Which note about next month's opening is shown while this month is open or
+ * ready_to_close, has pending rows, and next month exists:
+ * - 'live': "next month's opening auto-carries … N transactions still pending";
+ * - 'on-close': next month is closed already, so its opening changes when this
+ *   month closes (#168). Null when it was entered by hand, because then it never
+ *   does, and in a month unlocked for editing, which has the re-lock carry note.
  */
-export function shouldShowAutoCarryNote(
-  register: RegisterStatus,
+export function autoCarryNote(
+  register: Pick<DbRegister, 'month_status' | 'is_locked' | 'last_closed_type'>,
   pendingCount: number,
-  nextMonthReg: object | null | undefined,
-): boolean {
-  return (
-    (register.month_status === 'open' || register.month_status === 'ready_to_close') &&
-    pendingCount > 0 &&
-    nextMonthReg != null
-  )
+  nextMonthReg: Pick<DbRegister, 'month_status' | 'is_manual_opening'> | null | undefined,
+): 'live' | 'on-close' | null {
+  if (isArchived(register) || pendingCount === 0 || !nextMonthReg) return null
+  if (!isArchived(nextMonthReg)) return 'live'
+  return nextMonthReg.is_manual_opening || isEditingClosedRegister(register) ? null : 'on-close'
 }
 
 /**

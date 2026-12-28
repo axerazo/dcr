@@ -1,0 +1,77 @@
+// ============================================================
+// useCarryForward — carries a month's closing balance into every later month
+// it reaches (SPEC §11; #168). How far that is, and with what amounts, is
+// decided in src/lib/rollover.ts.
+//
+// It works from the database, not from the screen: the months further on aren't
+// on screen, and in a window that is out of date the amounts there may be old.
+// ============================================================
+
+import { useCallback, useRef } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { computeClosingBalance } from '@/lib/balance'
+import { carriesAtOnce, carryForward, type OpeningUpdate } from '@/lib/rollover'
+import { fetchCarryForwardMonths, fetchCarrySource, saveCarriedOpening } from '@/hooks/carryForwardData'
+import type { DbRegister } from '@/types'
+
+/** As in useRegister */
+const registerKey = ({ account_id, month, year }: DbRegister) => ['register', account_id, month, year]
+
+interface Options {
+  onDone: (month: DbRegister) => void
+  onFailed: (month: DbRegister, err: unknown) => void
+}
+
+export function useCarryForward({ onDone, onFailed }: Options) {
+  const queryClient = useQueryClient()
+
+  // One at a time, closes and re-locks included: each reads the later months and then saves
+  // them, so two at once could leave an older amount behind.
+  const last = useRef<Promise<unknown>>(Promise.resolve())
+  const inTurn = useCallback(<T,>(job: () => Promise<T>): Promise<T> => {
+    const run = last.current.then(job)
+    last.current = run.catch(() => {})
+    return run
+  }, [])
+
+  const saveOpenings = useCallback(
+    async (updates: OpeningUpdate[], onSaved?: (update: OpeningUpdate, stored: DbRegister) => Promise<unknown>) => {
+      for (const update of updates) {
+        const stored = await saveCarriedOpening(update)
+        if (!stored) throw new Error('An opening balance was changed by hand in the meantime.')
+        // Shown at once if that month has been read, and read again if it is on screen
+        const queryKey = registerKey(stored)
+        queryClient.setQueryData<DbRegister | null>(queryKey, (shown) => (shown === undefined ? undefined : stored))
+        void queryClient.invalidateQueries({ queryKey })
+        await onSaved?.(update, stored)
+      }
+    },
+    [queryClient],
+  )
+
+  // Asked for again while it waits its turn, a month is carried once: it is read when it starts
+  const waiting = useRef(new Set<string>())
+  const carryFrom = useCallback(
+    (month: DbRegister) => {
+      if (waiting.current.has(month.id)) return
+      waiting.current.add(month.id)
+      void inTurn(async () => {
+        waiting.current.delete(month.id)
+        try {
+          const { register, transactions } = await fetchCarrySource(month.id)
+          if (carriesAtOnce(register)) {
+            const closingBalance = computeClosingBalance(register.opening_balance, transactions)
+            const { updates } = carryForward(register, closingBalance, await fetchCarryForwardMonths(register))
+            await saveOpenings(updates)
+          }
+          onDone(month)
+        } catch (err) {
+          onFailed(month, err)
+        }
+      })
+    },
+    [inTurn, saveOpenings, onDone, onFailed],
+  )
+
+  return { carryFrom, saveOpenings, inTurn }
+}
