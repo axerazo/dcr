@@ -296,8 +296,9 @@ export function RegisterView({ account }: RegisterViewProps) {
   // effect above keeps its opening live until the source month archives.
   // The Initialize modal now appears ONLY when no prior register exists
   // (first-ever register or backfill before the first month).
-  // Decision: shouldAutoCreateRegister. A register that couldn't be read may well exist (#167).
-  const regLoading = register === undefined
+  // Decision: shouldAutoCreateRegister. While it is being read, or can't be, the register may well
+  // exist (#167).
+  const regLoading = !isSettled(registerRead)
   useEffect(() => {
     if (
       !shouldAutoCreateRegister({ regLoading, register, carrySourceLoading, carrySource, carryTxLoading })
@@ -1158,7 +1159,7 @@ export function RegisterView({ account }: RegisterViewProps) {
     )
   }
 
-  if (regLoading || (register && !entriesRead.data)) {
+  if (register === undefined || (register && !entriesRead.data)) {
     return (
       <div className="flex-1 flex items-center justify-center text-slate-400">
         Loading register…
