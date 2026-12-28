@@ -16,7 +16,7 @@ import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useRegister, useCreateRegister, useUpdateRegister, useMostRecentRegisterBefore } from '@/hooks/useRegister'
 import { useTransactions, useAddTransaction, useUpdateTransaction, useUpdateTransactionStatus, useDeleteTransaction, useReorderTransactions } from '@/hooks/useTransactions'
-import { computeBalanceSummary, computeClosingBalance, formatCurrency, parseAmount } from '@/lib/balance'
+import { computeBalanceSummary, computeClosingBalance, currencyEq, formatCurrency, parseAmount } from '@/lib/balance'
 import { withRowOrderForDateChange, type RowOrderChange } from '@/lib/rowOrder'
 import { pendingTransactionCount } from '@/lib/monthStatus'
 import {
@@ -1066,7 +1066,7 @@ export function RegisterView({ account }: RegisterViewProps) {
       }
       clearSaveError(id)
       // Asked for here too, because the user may leave before the month shows its new balance
-      if (computeClosingBalance(0, [tx]) !== computeClosingBalance(0, [updated])) carryFrom(register)
+      if (!currencyEq(computeClosingBalance(0, [tx]), computeClosingBalance(0, [updated]))) carryFrom(register)
       await auditTransactionSave(tx, updated)
       return updated
     },
