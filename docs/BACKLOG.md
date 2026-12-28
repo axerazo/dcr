@@ -155,13 +155,25 @@
   - Found by the #154 checker (2026-12-22) by running the components against a stand-in database, not in a browser; `main` did the same before #154. Save a new opening balance in November with ✓, then open a December that doesn't exist yet before that save is back: December is created from November's old closing balance. It corrects itself the next time November is opened, unless one of the two has been closed by then.
   - Cause: the new month is created from the balance the database holds at that moment (SPEC §11 auto-carry), and nothing waits for a save still under way in another month.
 
-- **Coming back to a month in a window that is out of date can put an old amount in the next month, with no click** (plan)
-  - Found while building #162 (2026-12-28) by running the components against a stand-in database with delayed answers, not in a browser; `main` does the same. Window 2 shows November at $90.00 and moves to another month. In window 1 an entry changes and November is closed: December opens at $80.00. Window 2 comes back to November more than 30 seconds after it last read it. If the answer for December arrives before the one for November, the live roll-over still sees $90.00 and saves that in December. November is closed, so nothing corrects it until it is reopened. If November is still open, it corrects itself at once.
-  - #162 doesn't stop it, because no button is clicked. Proposed: carry a closing balance only when this month, its entries and the next month have all been read again.
+- **An edit in a window that is out of date can carry an old amount into the next month** (build)
+  - Found while building #167 (2026-12-28) by running the components against a stand-in database, not in a browser; `main` did the same. Two windows show November. Window 1 changes November's opening balance from $100.00 to $1,000.00. Window 2 doesn't show that, and an entry is edited there. Its entries are read again, but November's opening isn't, so December opens at $80.00 instead of $980.00. It corrects itself the next time November is opened. If December is closed first, it doesn't.
+  - #162 checks the buttons, and #167 checks a month when it is opened or opened again. Neither checks a window that simply stays on the month. Coming back within 30 seconds counts as staying: nothing is read again that soon.
+  - Proposed: after each save, read this month's and the next month's opening again together with the entries, and carry only then.
+
+- **"Keep" in the close prompt still counts after an amount changes** (build)
+  - Found while building #167 (2026-12-28), the same way; `main` does the same. November is ready to close at $90.00 and December opens at $500.00, entered by hand. Click "Keep December's opening balance" with a reason, then change a cleared entry so that November closes at $40.00. Close & Archive is still offered and doesn't ask about the new difference. The audit log has the reason for the old one only. No balance is wrong.
+  - Proposed: fix it with #170, which has the same rule for the other prompt.
 
 - **With a lost connection, the installed app can show amounts up to 5 minutes old** (plan)
   - Found while building #162 (2026-12-28), read from `vite.config.ts`, not run. The service worker answers a read that fails with the last answer it kept for the same address, for up to 5 minutes, and nothing on screen says so. The check in #162 avoids it, but every other read can get such an answer, including the later months that a re-lock carries into. It covers `*.supabase.co` only, so no test against the local database can see it.
   - Proposed: leave the database out of that cache.
+
+- **Small points of the check for a window that is out of date** (plan)
+  - Found in the review of #166 (2026-12-28), after its merge. None of them saves a wrong balance.
+  - One window alone can be told that it was out of date, right after voiding an entry or while the next month is still loading. Clicking again works.
+  - An AI suggestion can still be accepted during the check, although the month is read-only then.
+  - An opening balance that is only half typed is lost when Use, Keep or Close & Archive is clicked.
+  - With no connection, the "couldn't check" message takes about 7 seconds. If a read never answers, the month stays read-only until a reload.
 
 - **An edit and a row move at the same instant can block each other** (touches-data, plan)
   - Found by the #155 checker (2026-12-23) under an artificial load on Postgres 16. Since migration 012 an edit holds the entry and then the month, while a move (migration 011) holds the month and then its entries. If two windows do both on the same date within the same few milliseconds, Postgres stops one after about a second. That window shows the red message ("deadlock detected") and nothing of it is saved, so trying again works.
