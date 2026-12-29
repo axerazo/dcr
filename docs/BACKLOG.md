@@ -104,14 +104,14 @@
 
 - **npm audit warnings in the build tools** (build, January; added by Alex, 2026-12-28)
   - `npm audit` on `main` 014821e reports 2 high and 4 moderate. `npm audit --omit=dev` reports 0: all six are in tools that run on a PC and on GitHub, not in the app.
-  - High: `exceljs` 4.4.0 brings in `unzipper` 0.10.14 ([GHSA-2756-j7rr-9464](https://github.com/advisories/GHSA-2756-j7rr-9464), every version up to 0.12.4). The risk is opening a harmful zip file. `scripts/extract-fixtures.mjs` is the only file that uses it, so until this is fixed, run it only on your own workbooks.
+  - High: `exceljs` 4.4.0 brings in `unzipper` 0.10.14 ([GHSA-2756-j7rr-9464](https://github.com/advisories/GHSA-2756-j7rr-9464), every version up to 0.12.4). The risk is opening a harmful zip file. `scripts/extract-fixtures.mjs` is the only file that uses `exceljs`, and the way it opens a workbook goes through another library (`jszip`), not `unzipper`. Running it only on your own workbooks stays a good rule.
   - Moderate: `vite-plugin-pwa` → `workbox-build` → `glob` and `minimatch`. They wait on a new `workbox-build`.
   - **Don't run `npm audit fix --force`.** It would take `exceljs` back to 1.7.0 and `vite-plugin-pwa` back to 1.1.0.
-  - Options for `exceljs`: an `overrides` entry for a fixed `unzipper`, once there is one that `exceljs` works with, or another reader for the script.
+  - Options for `exceljs`: an `overrides` entry for `unzipper` 0.12.5, which is outside the advisory (not tried yet with `exceljs`), or another reader for the script.
 
 - **ESLint 9 is no longer supported; move to ESLint 10** (build, January; added by Alex, 2026-12-28)
   - `npm install` warns about `eslint` 9.39.5. It still works, but gets no more updates.
-  - Checked on npm (2026-12-28): `eslint-plugin-react` is what blocks it. Its latest version, 7.37.5, accepts ESLint up to 9.7. `eslint-plugin-react-hooks` accepts 10 from version 7 (we have 5.2.0, and 7 adds rules, so expect new findings). `eslint-plugin-react-refresh` and `typescript-eslint` accept 10 already, and `@eslint/js` moves with it.
+  - Checked on npm (2026-12-28): `eslint-plugin-react` is what blocks it. Its latest version, 7.37.5, accepts ESLint up to 9.7. `eslint-plugin-react-hooks` accepts 10 from version 7.1.0 (we have 5.2.0; it is two major versions on, so expect new findings). `eslint-plugin-react-refresh` and `typescript-eslint` accept 10 already, and `@eslint/js` moves with it.
   - Decide first: wait for `eslint-plugin-react`, replace it, or do without it.
 
 - **Agent safety rails: open follow-ups** (tooling; no legend tag applies)
