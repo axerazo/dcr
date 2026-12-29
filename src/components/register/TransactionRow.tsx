@@ -9,7 +9,7 @@
 
 import { memo, useCallback, useEffect, useState } from 'react'
 import { StatusIcon, statusRowClass } from '@/components/ui/StatusIcon'
-import { formatCurrency } from '@/lib/balance'
+import { formatCurrency, shownAmount } from '@/lib/balance'
 import type { Transaction, TransactionStatus } from '@/types'
 import { CellEditor, type FinishKey, type TypedValue } from './CellEditor'
 import {
@@ -140,7 +140,7 @@ export const TransactionRow = memo(function TransactionRow({
     if (!entry) return null
     if (entry.balance == null) return <span className="text-slate-300">—</span>
     return (
-      <span style={{ color: entry.balance < 0 ? '#b91c1c' : isSelected ? '#166534' : '#15803d' }}>
+      <span style={{ color: shownAmount(entry.balance) < 0 ? '#b91c1c' : isSelected ? '#166534' : '#15803d' }}>
         {formatCurrency(entry.balance)}
       </span>
     )

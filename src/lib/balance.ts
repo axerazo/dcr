@@ -129,7 +129,17 @@ export function currencyEq(a: number, b: number): boolean {
 }
 
 /**
- * Format a number as USD currency string.
+ * An amount as the user reads it: plain 0 when it rounds to $0.00, else unchanged (#171).
+ * A sum of floats can end a hair away from zero (0.30 - 0.10 - 0.20 gives -2.8e-17), so ask this,
+ * not the raw sum, whether an amount on screen is negative or zero. Display only: never use it in
+ * a formula or save its result.
+ */
+export function shownAmount(value: number): number {
+  return currencyEq(value, 0) ? 0 : value
+}
+
+/**
+ * Format a number as USD currency string. Zero never gets a minus sign.
  */
 export function formatCurrency(value: number | null | undefined): string {
   if (value == null) return ''
@@ -137,7 +147,7 @@ export function formatCurrency(value: number | null | undefined): string {
     style: 'currency',
     currency: 'USD',
     minimumFractionDigits: 2,
-  }).format(value)
+  }).format(shownAmount(value))
 }
 
 /**
