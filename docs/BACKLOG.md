@@ -183,11 +183,21 @@
 - **Arrow keys in the Status column can stop under the headers** (UI-only, build)
   - Found by the #151 checker (2026-12-28), read from the code; `main` does the same. In a scrolled month, going up with the arrow keys keeps room for the sticky headers above a cell (`scroll-mt` in `TransactionRow.tsx`), but in the Status column the button inside the cell gets the focus, and it has no such room. The filter boxes make the headers taller, so it shows more with them open.
 
-- **An edit in a window that is out of date can carry an old amount into the next month** (build)
-  - Found while building #167 (2026-12-28) by running the components against a stand-in database, not in a browser; `main` did the same. Two windows show November. Window 1 changes November's opening balance from $100.00 to $1,000.00. Window 2 doesn't show that, and an entry is edited there. Its entries are read again, but November's opening isn't, so December opens at $80.00 instead of $980.00. It corrects itself the next time November is opened. If December is closed first, it doesn't.
-  - #162 checks the buttons, and #167 checks a month when it is opened or opened again. Neither checks a window that simply stays on the month. Coming back within 30 seconds counts as staying: nothing is read again that soon.
-  - It can happen with no edit too, when a lost connection comes back: everything on screen is read again, and if November's opening arrives last, December gets the old amount first. If November was closed in window 1 meanwhile, December keeps it.
-  - Proposed: after each save, and when the connection comes back, read this month's and the next month's opening again together with the entries, and carry only then.
+- **Two windows that save in the same moment can leave an old opening in the next month** (touches-data, plan)
+  - Found while checking #175 (2026-12-29) in a browser, by holding back one window's save for about 0.7 seconds. Window 2 has worked out the next month's opening and is saving it, while window 1 changes the month and carries its own amount. Window 2's older amount arrives last.
+  - **Both keep the month open:** it puts itself right at once.
+  - **Window 1 closes the month in that moment too:** the next month keeps the old opening ($480.00 instead of $980.00). Opening the closed month doesn't correct it. Reopening it does.
+  - **Window 2 was creating the next month:** it opens at the old balance, until the month before is opened again.
+  - Proposed: a migration, so that the database works out the carried opening itself. One person can hardly cause this, so only if it ever comes up.
+
+- **In a window that is out of date, an edit of an entry's description or notes puts its old amount back** (bug, build)
+  - Found by the #175 checker (2026-12-29); `main` did the same before #175. Window 1 changes the Water bill from $20.00 to $60.00. Window 2 still shows $20.00, and only the description is changed there. The entry is $20.00 again, with no message, and the next month keeps the opening that belongs to $60.00 until this month is opened again. An entry that window 1 voided comes back the same way.
+  - Why: a save sends every field of the row (`RowSaver.flush` in `rowSaver.ts`), not only the changed one. `handleSave` compares with the row this window had, sees no new amount, and carries nothing.
+  - Proposed: send only the fields that changed, and carry when the stored amount isn't the one on screen. One window never has it.
+
+- **In a window that is out of date, the pencil and ✓ save the old opening balance** (needs-decision)
+  - Found while checking #175 (2026-12-29). The pencil fills in the opening balance that the window shows. With ✓, or Enter, and nothing typed, that old amount is saved as entered by hand, over the newer one from the other window, and carried.
+  - Decide: should ✓ without a change save nothing?
 
 - **An audit entry that can't be saved fails without a message** (plan)
   - Found by the #170 checker (2026-12-28) in a stand-in; `main` does the same. `writeAuditEntry` (`src/lib/audit.ts`) only writes the error to the browser's console. After "Keep" in a mismatch prompt, the prompt goes away as usual, but the reason is lost. The same goes for every other action that is logged. No balance is wrong.

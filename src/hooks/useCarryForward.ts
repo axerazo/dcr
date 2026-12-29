@@ -12,6 +12,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { computeClosingBalance } from '@/lib/balance'
 import { carriesAtOnce, carryForward, type OpeningUpdate } from '@/lib/rollover'
 import { fetchCarryForwardMonths, fetchCarrySource, saveCarriedOpening } from '@/hooks/carryForwardData'
+import { rereadIfOutOfDate } from '@/hooks/shownMonth'
 import { useUnderWay } from '@/hooks/useUnderWay'
 import type { DbRegister } from '@/types'
 
@@ -71,6 +72,7 @@ export function useCarryForward({ onDone, onFailed }: Options) {
         waiting.current.delete(month.id)
         try {
           const { register, transactions } = await fetchCarrySource(month.id)
+          rereadIfOutOfDate(queryClient, { register, transactions }) // changed in another window (#175)
           if (!carriesAtOnce(register)) return // closed since it was asked for
           const closingBalance = computeClosingBalance(register.opening_balance, transactions)
           const { updates } = carryForward('change', register, closingBalance, await fetchCarryForwardMonths('change', register))
@@ -81,7 +83,7 @@ export function useCarryForward({ onDone, onFailed }: Options) {
         }
       })
     },
-    [inTurn, saveOpenings, onDone, onFailed],
+    [inTurn, queryClient, saveOpenings, onDone, onFailed],
   )
 
   return { carryFrom, saveOpenings, inTurn, isTurnTaken }
