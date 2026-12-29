@@ -526,6 +526,8 @@ The prompt is suppressed when **ANY** of the following are true:
 
 There is no intermediate "acknowledged but not yet archived" suppression state. Clicking `[ Keep [Next Month]'s opening balance ]` in the unhappy close prompt resolves the discrepancy decision for the archive action only; it does not suppress the prompt on subsequent navigation before archiving. It counts only for the month where it was clicked: the next month asks about its own difference. The same goes for `[ Not Yet ]` in the ready-to-close prompt (#167).
 
+In both prompts, `[ Keep [Next Month]'s opening balance ]` answers the question for the two amounts on screen. The prompt goes away, and the reason is logged once. It asks again when the user comes back to the month, or as soon as this month's closing balance changes (#170).
+
 **On confirm (either path):**
 - `month_status = 'soft_closed'`
 - `is_locked = true`

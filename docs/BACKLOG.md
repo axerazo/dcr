@@ -166,10 +166,6 @@
   - It can happen with no edit too, when a lost connection comes back: everything on screen is read again, and if November's opening arrives last, December gets the old amount first. If November was closed in window 1 meanwhile, December keeps it.
   - Proposed: after each save, and when the connection comes back, read this month's and the next month's opening again together with the entries, and carry only then.
 
-- **"Keep" in the close prompt still counts after an amount changes** (build)
-  - Found while building #167 (2026-12-28), the same way; `main` does the same. November is ready to close at $90.00 and December opens at $500.00, entered by hand. Click "Keep December's opening balance" with a reason, then change a cleared entry so that November closes at $40.00. Close & Archive is still offered and doesn't ask about the new difference. The audit log has the reason for the old one only. No balance is wrong.
-  - Proposed: fix it with #170, which has the same rule for the other prompt.
-
 - **With a lost connection, the installed app can show amounts up to 5 minutes old** (plan)
   - Found while building #162 (2026-12-28), read from `vite.config.ts`, not run. The service worker answers a read that fails with the last answer it kept for the same address, for up to 5 minutes, and nothing on screen says so. The check in #162 and the carry into later months (#168) avoid it, but every other read can get such an answer. It covers `*.supabase.co` only, so no test against the local database can see it.
   - Proposed: leave the database out of that cache.
