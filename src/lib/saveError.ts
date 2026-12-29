@@ -1,5 +1,5 @@
 // saveError — the message shown when a transaction save fails (#119), or a new opening
-// balance's does (#154).
+// balance's does (#154), or closing, unlocking, reopening or re-locking a month (#173).
 //
 // Before #119 a failed edit, add or void was caught and dropped, so the row
 // quietly kept its old values. The register now shows this message instead.
@@ -53,6 +53,47 @@ export function describeSaveError(
       lead = `${description?.trim() ? `${description.trim()}'s` : 'The'} new opening balance wasn't saved, so the register still shows the last saved one.`
       break
   }
+  const detail = errorDetail(err)
+  return detail ? `${lead} Details: ${detail}` : lead
+}
+
+/** What the user clicked: Close & Archive, Unlock & Edit, Reopen or Relock Register */
+export type MonthStep = 'close' | 'unlock' | 'reopen' | 'relock'
+
+const MONTH_STEPS: Record<MonthStep, { done: string; before: string; locks: boolean }> = {
+  close: { done: 'closed', before: 'open', locks: true },
+  unlock: { done: 'unlocked', before: 'locked', locks: false },
+  reopen: { done: 'reopened', before: 'closed', locks: false },
+  relock: { done: 're-locked', before: 'unlocked', locks: true },
+}
+
+/**
+ * The user-facing message for a month that couldn't be closed, unlocked, reopened or re-locked
+ * (#173). `stored` is the month as it was read again after the failure: it says "still open" only
+ * when that was seen. Null when it couldn't be read either.
+ */
+export function describeMonthStepError(
+  step: MonthStep,
+  month: string,
+  err: unknown,
+  stored: { is_locked: boolean } | null,
+): string {
+  const { done, before, locks } = MONTH_STEPS[step]
+  const lead = `${month} wasn't ${done}, because the change couldn't be saved.`
+  const next =
+    stored && stored.is_locked !== locks
+      ? `It is still ${before}. Try again.`
+      : 'Check your connection, then try again.'
+  const detail = errorDetail(err)
+  return detail ? `${lead} ${next} Details: ${detail}` : `${lead} ${next}`
+}
+
+/**
+ * The month is closed, and the one after it too, but it couldn't be marked as hard closed (SPEC
+ * §11). Opening it does that again.
+ */
+export function describeHardCloseError(month: string, err: unknown): string {
+  const lead = `${month} is closed, but it couldn't be locked for good. Open ${month} again to retry.`
   const detail = errorDetail(err)
   return detail ? `${lead} Details: ${detail}` : lead
 }

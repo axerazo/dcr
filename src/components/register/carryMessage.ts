@@ -54,6 +54,11 @@ export function closeCarryFailedMessage(month: string, isHard: boolean): string 
   return `${month} is closed, but updating the following months' opening balances failed. ${again} to try again.`
 }
 
+/** The same after a re-lock. */
+export function relockCarryFailedMessage(month: string): string {
+  return `${month} has been re-locked, but updating the following months' opening balances failed. Unlock and re-lock ${month} to try again.`
+}
+
 /** A change in an open month wasn't carried, or not all the way. */
 export function carryFailedMessage(month: string, err: unknown): string {
   const lead = `${month}'s closing balance couldn't be carried into the months after it, so their opening balances may not be up to date. Open ${month} again to retry.`

@@ -17,7 +17,7 @@ import type { DbRegister, DbTransaction } from '@/types'
 // Each request gets this long. A carry without an answer ends as failed, instead of saving an old
 // amount much later, over a newer one.
 const ANSWER_WITHIN_MS = 10_000
-const inTime = () => AbortSignal.timeout(ANSWER_WITHIN_MS)
+export const inTime = () => AbortSignal.timeout(ANSWER_WITHIN_MS)
 async function readEntries(registerId: string, notCached: string): Promise<DbTransaction[]> {
   const signal = inTime()
   const tooLate = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
@@ -27,11 +27,13 @@ async function readEntries(registerId: string, notCached: string): Promise<DbTra
 /**
  * The later months a carry from `source` gets to, in order, and the one it stops
  * at, if any. `source` can say how the month will be once it is closed or
- * re-locked.
+ * re-locked. `handedOver`: the month whose opening that same close sets, so it
+ * no longer counts as entered by hand (#173).
  */
 export async function fetchCarryForwardMonths(
   step: CarryStep,
   source: CarrySource & Pick<DbRegister, 'account_id'>,
+  handedOver?: string,
 ): Promise<CarryForwardMonth<DbRegister>[]> {
   const notCached = crypto.randomUUID() // see storedMonth.ts
   const { data, error } = await supabase
@@ -45,7 +47,10 @@ export async function fetchCarryForwardMonths(
     .abortSignal(inTime())
   if (error) throw error
 
-  const { months, stoppedAt } = carryReach(step, source, (data ?? []) as DbRegister[])
+  const laterMonths = ((data ?? []) as DbRegister[]).map((later) =>
+    later.id === handedOver ? { ...later, is_manual_opening: false } : later,
+  )
+  const { months, stoppedAt } = carryReach(step, source, laterMonths)
   // One query per register, so no month's rows are cut off by a response row cap.
   const read = await Promise.all(
     months.map(async (register) => ({

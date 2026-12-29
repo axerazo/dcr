@@ -52,11 +52,12 @@ import { fetchCarryForwardMonths, fetchNewMonthSource } from '@/hooks/carryForwa
 import { useCarryForward } from '@/hooks/useCarryForward'
 import { useUnderWay } from '@/hooks/useUnderWay'
 import { fetchStoredMonth, showStoredMonth } from '@/hooks/storedMonth'
+import { holdsChanges, saveMonth, type MonthChanges } from '@/hooks/saveMonth'
 import { OPENING_MESSAGE } from './gridModel'
 import { monthEditing, withStoredLock } from './monthLock'
 import { checkFailedMessage, outOfDateMessage, type CheckedStep } from './outOfDate'
 import { isSettled, isUnread, notCreatedMessage, notSetUpMessage, outdatedMessage, readFailed, unreadMessage } from './monthRead'
-import { carryFailedMessage, closeCarryFailedMessage, closeSuccessMessage, relockSuccessMessage, successDuration } from './carryMessage'
+import { carryFailedMessage, closeCarryFailedMessage, closeSuccessMessage, relockCarryFailedMessage, relockSuccessMessage, successDuration } from './carryMessage'
 import { writeAuditEntry } from '@/lib/audit'
 import { buildMoveAuditEntries, buildTransactionAuditEntries, isAuditedEditRegister } from '@/lib/transactionAudit'
 import { buildReconciliationContext } from '@/lib/reconciliation/buildContext'
@@ -72,7 +73,7 @@ import { MONTH_NAMES } from '@/types'
 import type { DbAccount, DbRegister, DbTransaction } from '@/types'
 import type { ReconciliationResult, ReconciliationSuggestion } from '@/types/reconciliation'
 import { ReconciliationParseError } from '@/types/reconciliation'
-import { describeSaveError } from '@/lib/saveError'
+import { describeHardCloseError, describeMonthStepError, describeSaveError, type MonthStep } from '@/lib/saveError'
 
 interface RegisterViewProps {
   account: DbAccount
@@ -90,6 +91,15 @@ function registerKey({ account_id, month, year }: DbRegister) {
 }
 const NOT_READ_YET: DbTransaction[] = []
 const NO_CARRY: CarryForward = { updates: [], stoppedAt: null }
+const HARD_CLOSED: MonthChanges = { month_status: 'hard_closed', last_closed_type: 'hard' }
+
+/** A red message about something that wasn't saved, or wasn't done */
+interface SaveError {
+  key: string
+  message: string
+  /** What a month's failed close, unlock, reopen or re-lock would have changed (#173) */
+  failedStep?: { registerId: string; step: MonthStep | null; changes: MonthChanges }
+}
 
 /** A carry into later months that failed: after a change in an open month, or after a close or re-lock */
 interface FailedCarry {
@@ -113,7 +123,7 @@ export function RegisterView({ account }: RegisterViewProps) {
   // asks again (#170). State, not a ref: the prompt has to go away on the answer itself.
   const [closeKept, setCloseKept] = useState<MismatchAnswer | null>(null)
   const [mismatchAnswered, setMismatchAnswered] = useState<MismatchAnswer | null>(null)
-  // The months whose Close & Archive or re-lock is being saved (register ids)
+  // The months whose Close & Archive or re-lock, or unlock or reopen (#173), is being saved (register ids)
   const [closing, setClosing] = useState<string[]>([])
   // The months where a click is being checked and carried out (register ids, #162)
   const [checking, setChecking] = useState<string[]>([])
@@ -149,8 +159,9 @@ export function RegisterView({ account }: RegisterViewProps) {
   // dismissed, a later successful save of the same thing (or of a new transaction, for a
   // failed add), or a move to another month. Before #119 these failed silently. `key` is the
   // transaction id, 'add' for the new-transaction row, or 'opening:' and the register id. Also
-  // shows a click that was refused because the window is out of date ('out-of-date', #162).
-  const [saveError, setSaveError] = useState<{ key: string; message: string } | null>(null)
+  // shows a click that was refused because the window is out of date ('out-of-date', #162), and a
+  // month that wasn't closed, unlocked, reopened or re-locked ('month:' and the register id, #173).
+  const [saveError, setSaveError] = useState<SaveError | null>(null)
   const clearSaveError = useCallback(
     (key: string) => setSaveError((e) => (e?.key === key ? null : e)),
     [],
@@ -225,8 +236,14 @@ export function RegisterView({ account }: RegisterViewProps) {
 
   // --- Keeping the screen in step with a month locked here or in another window (#155) ---
   const queryClient = useQueryClient()
-  const showStoredLock = (stored: DbRegister) =>
+  const showStoredLock = (stored: DbRegister) => {
     queryClient.setQueryData<DbRegister | null>(registerKey(stored), (shown) => withStoredLock(shown, stored))
+    void queryClient.invalidateQueries({ queryKey: registerKey(stored) })
+  }
+  const showSavedMonth = (saved: DbRegister) => {
+    queryClient.setQueryData(registerKey(saved), saved)
+    void queryClient.invalidateQueries({ queryKey: registerKey(saved) })
+  }
   // After a refused save: the month may have been closed in another window, so show it as it is now
   const rereadMonth = useCallback(
     (month: DbRegister) =>
@@ -454,19 +471,74 @@ export function RegisterView({ account }: RegisterViewProps) {
   useEffect(() => {
     if (!register || !user) return
     if (!shouldPromoteToHardClosed(register, nextMonthReg)) return
+    void hardClose(register).then((saved) => saved && showSavedMonth(saved))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [register?.id, register?.month_status, nextMonthReg?.month_status])
 
-    updateRegister.mutate({ id: register.id, month_status: 'hard_closed', last_closed_type: 'hard' })
-    writeAuditEntry({
+  // --- Closing, unlocking, reopening and re-locking a month, or saying that it failed (#173) ---
+  // Null when it wasn't saved: the month stays as it was, and nothing after this may go on.
+  async function saveStep(step: MonthStep, month: DbRegister, changes: MonthChanges): Promise<DbRegister | null> {
+    const key = `month:${month.id}`
+    clearSaveError(key) // so that a second failure shows as a new message
+    const result = await saveMonth(month.id, changes)
+    if (result.saved) return result.saved
+    setSaveError({
+      key,
+      message: describeMonthStepError(step, MONTH_NAMES[month.month - 1], result.err, result.stored),
+      failedStep: { registerId: month.id, step, changes },
+    })
+    // Couldn't be read either: read it once the connection is back
+    if (result.stored) void rereadMonth(month)
+    else void queryClient.invalidateQueries({ queryKey: registerKey(month), refetchType: 'none' })
+    return null
+  }
+
+  // The month after this closed one is closed too. Null when it wasn't saved: the stale soft_closed
+  // correction above repeats it when the month is opened.
+  async function hardClose(month: DbRegister): Promise<DbRegister | null> {
+    if (!user) return null
+    const key = `hard-close:${month.id}`
+    const result = await saveMonth(month.id, HARD_CLOSED)
+    if (!result.saved) {
+      setSaveError({
+        key,
+        message: describeHardCloseError(MONTH_NAMES[month.month - 1], result.err),
+        failedStep: { registerId: month.id, step: null, changes: HARD_CLOSED },
+      })
+      return null
+    }
+    clearSaveError(key)
+    await writeAuditEntry({
       user_id: user.id,
       account_id: account.id,
-      register_id: register.id,
+      register_id: month.id,
       action: 'month_hard_closed',
       field_changed: 'month_status',
       value_before: 'soft_closed',
       value_after: 'hard_closed',
     })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [register?.id, register?.month_status, nextMonthReg?.month_status])
+    return result.saved
+  }
+
+  // The month turns out to hold a step that was reported as failed: the answer was lost, and the
+  // month couldn't be read right after. So that message isn't true. What comes after a close or a
+  // re-lock wasn't done, though.
+  useEffect(() => {
+    const failed = saveError?.failedStep
+    if (!failed || !register || register.id !== failed.registerId || !holdsChanges(register, failed.changes)) return
+    setSaveError(null)
+    if (failed.step !== 'close' && failed.step !== 'relock') return
+    const month = MONTH_NAMES[register.month - 1]
+    showFailedCarry({
+      registerId: register.id,
+      accountId: register.account_id,
+      after: 'close',
+      message:
+        failed.step === 'relock'
+          ? relockCarryFailedMessage(month)
+          : closeCarryFailedMessage(month, shouldPromoteToHardClosed(register, nextMonthReg)),
+    })
+  }, [saveError, register, nextMonthReg, showFailedCarry])
 
   // --- Lock state ---
   // DB is the source of truth — handleUnlockConfirm writes is_locked=false directly.
@@ -530,15 +602,13 @@ export function RegisterView({ account }: RegisterViewProps) {
     startClosing(register.id)
     let closed: DbRegister | null = null
     try {
-      // Decision: closeUpdatesNextOpening.
-      if (closeUpdatesNextOpening(updateNextMonthOpening, nextMonthReg) && nextMonthReg) {
-        if (!(await carryIntoNextMonth(nextMonthReg, closingBalance))) return
-      }
+      // Closing also sets the next month's opening. Decision: closeUpdatesNextOpening.
+      const next = closeUpdatesNextOpening(updateNextMonthOpening, nextMonthReg) ? nextMonthReg ?? null : null
 
       // Plan the carry into the months after it (SPEC §11; #168) before closing, so a failed read
       // leaves the month open. After "Keep" next month's opening stays, so nothing carries.
       const carry = updateNextMonthOpening
-        ? await planCarry('close', { ...register, month_status: 'soft_closed', is_locked: true }, closingBalance)
+        ? await planCarry('close', { ...register, month_status: 'soft_closed', is_locked: true }, closingBalance, next?.id)
         : NO_CARRY
       const planFailed = `close:${register.id}`
       if (!carry) {
@@ -550,12 +620,13 @@ export function RegisterView({ account }: RegisterViewProps) {
       }
       clearSaveError(planFailed)
 
-      closed = await updateRegister.mutateAsync({
-        id: register.id,
+      // The first thing saved, so when it fails nothing has changed, in any month (#173)
+      closed = await saveStep('close', register, {
         month_status: 'soft_closed',
         is_locked: true,
         last_closed_type: 'soft',
       })
+      if (!closed) return
       removeUnlockedRegister(register.id)
 
       await writeAuditEntry({
@@ -571,7 +642,8 @@ export function RegisterView({ account }: RegisterViewProps) {
       // Now that the month is closed, the database accepts new openings in closed months after it.
       // Before the status changes below: if one of those fails, the balances are right all the same.
       const month = MONTH_NAMES[register.month - 1]
-      if (!(await saveCarry(carry))) {
+      const isCarried = (next === null || (await handOver(next, closingBalance))) && (await saveCarry(carry))
+      if (!isCarried) {
         const isHard = shouldPromoteToHardClosed({ month_status: 'soft_closed' }, nextMonthReg)
         showFailedCarry({
           registerId: register.id,
@@ -595,20 +667,8 @@ export function RegisterView({ account }: RegisterViewProps) {
       // (prior month's "next" is now this newly soft_closed month)
       // Decision: shouldPromoteToHardClosed(prior month, the month just soft closed).
       if (shouldPromoteToHardClosed(priorMonthReg, { month_status: 'soft_closed' }) && priorMonthReg) {
-        await updateRegister.mutateAsync({
-          id: priorMonthReg.id,
-          month_status: 'hard_closed',
-          last_closed_type: 'hard',
-        })
-        await writeAuditEntry({
-          user_id: user.id,
-          account_id: account.id,
-          register_id: priorMonthReg.id,
-          action: 'month_hard_closed',
-          field_changed: 'month_status',
-          value_before: 'soft_closed',
-          value_after: 'hard_closed',
-        })
+        const prior = await hardClose(priorMonthReg)
+        if (prior) showSavedMonth(prior)
       }
 
       // Direction B: hard-close THIS month immediately if its next month is already
@@ -616,20 +676,7 @@ export function RegisterView({ account }: RegisterViewProps) {
       // month was archived while this month was open for editing).
       // Decision: shouldPromoteToHardClosed(the month just soft closed, next month).
       if (shouldPromoteToHardClosed({ month_status: 'soft_closed' }, nextMonthReg)) {
-        closed = await updateRegister.mutateAsync({
-          id: register.id,
-          month_status: 'hard_closed',
-          last_closed_type: 'hard',
-        })
-        await writeAuditEntry({
-          user_id: user.id,
-          account_id: account.id,
-          register_id: register.id,
-          action: 'month_hard_closed',
-          field_changed: 'month_status',
-          value_before: 'soft_closed',
-          value_after: 'hard_closed',
-        })
+        closed = (await hardClose(closed)) ?? closed
       }
     } finally {
       // Together, so the month never looks open in between. At the end, because the stale
@@ -641,9 +688,14 @@ export function RegisterView({ account }: RegisterViewProps) {
 
   // What closing or re-locking `closed` carries into the months after it, or null when they
   // couldn't be read. Decision: carryForward.
-  async function planCarry(step: CarryStep, closed: DbRegister, closingBalance: number): Promise<CarryForward | null> {
+  async function planCarry(
+    step: CarryStep,
+    closed: DbRegister,
+    closingBalance: number,
+    handedOver?: string, // see fetchCarryForwardMonths
+  ): Promise<CarryForward | null> {
     try {
-      return carryForward(step, closed, closingBalance, await fetchCarryForwardMonths(step, closed))
+      return carryForward(step, closed, closingBalance, await fetchCarryForwardMonths(step, closed, handedOver))
     } catch {
       return null
     }
@@ -668,6 +720,14 @@ export function RegisterView({ account }: RegisterViewProps) {
     } catch {
       return false
     }
+  }
+
+  // After a close: the next month's opening follows this month from now on, also if the same amount
+  // was entered by hand. False when that wasn't saved.
+  async function handOver(next: DbRegister, opening: number): Promise<boolean> {
+    const { saved } = await saveMonth(next.id, { opening_balance: opening, is_manual_opening: false })
+    if (saved) showSavedMonth(saved)
+    return saved !== null
   }
 
   // Sets the next month's opening to this month's closing balance. False when that failed: it
@@ -811,11 +871,14 @@ export function RegisterView({ account }: RegisterViewProps) {
     setShowUnlockDialog(false)
     // Decision: statusAfterUnlock.
     const unlockStatus = statusAfterUnlock(register)
-    await updateRegister.mutateAsync({
-      id: register.id,
+    startClosing(register.id)
+    const unlocked = await saveStep('unlock', register, {
       is_locked: false,
       ...(unlockStatus ? { month_status: unlockStatus } : {}),
     })
+    if (unlocked) showSavedMonth(unlocked)
+    endClosing(register.id)
+    if (!unlocked) return
     await writeAuditEntry({
       user_id: user.id,
       account_id: account.id,
@@ -858,10 +921,11 @@ export function RegisterView({ account }: RegisterViewProps) {
       return
     }
 
-    removeUnlockedRegister(register.id)
     // Previously-closed months return to soft_closed; the stale soft_closed correction
     // effect will immediately promote to hard_closed if the next month is already archived.
-    const relocked = await updateRegister.mutateAsync({ id: register.id, ...lock })
+    const relocked = await saveStep('relock', register, lock)
+    if (!relocked) return
+    removeUnlockedRegister(register.id)
     showStoredLock(relocked)
     await writeAuditEntry({
       user_id: user.id,
@@ -879,7 +943,7 @@ export function RegisterView({ account }: RegisterViewProps) {
         registerId: register.id,
         accountId: account.id,
         after: 'close',
-        message: `${monthName} has been re-locked, but updating the following months' opening balances failed. Unlock and re-lock ${monthName} to try again.`,
+        message: relockCarryFailedMessage(monthName),
       })
       return
     }
@@ -896,12 +960,13 @@ export function RegisterView({ account }: RegisterViewProps) {
   // --- Reopen (soft_closed only — no confirmation, no audit) ---
   async function handleReopen() {
     if (!register) return
-    await updateRegister.mutateAsync({
-      id: register.id,
-      month_status: 'open',
-      is_locked: false,
-    })
-    removeUnlockedRegister(register.id)
+    startClosing(register.id)
+    const reopened = await saveStep('reopen', register, { month_status: 'open', is_locked: false })
+    if (reopened) {
+      removeUnlockedRegister(register.id)
+      showSavedMonth(reopened)
+    }
+    endClosing(register.id)
   }
 
   // --- Month navigation ---
