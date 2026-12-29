@@ -66,7 +66,7 @@ import { useSessionStore } from '@/store/sessionStore'
 import { RegisterHeader } from './RegisterHeader'
 import { TransactionTable } from './TransactionTable'
 import { MonthNav } from './MonthNav'
-import { YearlySummary } from './YearlySummary'
+import { YearlySummary, YearlySummaryLoading } from './YearlySummary'
 import { ReconciliationPanel } from '@/components/reconciliation/ReconciliationPanel'
 import { MONTH_NAMES } from '@/types'
 import type { DbAccount, DbRegister, DbTransaction } from '@/types'
@@ -238,7 +238,7 @@ export function RegisterView({ account }: RegisterViewProps) {
   )
 
   // --- The carry into later months (SPEC §11; #168) ---
-  const { carryFrom, saveOpenings, inTurn } = useCarryForward({
+  const { carryFrom, saveOpenings, inTurn, isTurnTaken } = useCarryForward({
     onDone: useCallback((month: DbRegister) => clearFailedCarry(month.id, 'change'), [clearFailedCarry]),
     onFailed: useCallback(
       (month: DbRegister, err: unknown) =>
@@ -332,6 +332,7 @@ export function RegisterView({ account }: RegisterViewProps) {
   const regLoading = !isSettled(registerRead)
   const isAnySaving = isEntrySaving || openingSaves.length > 0
   useEffect(() => {
+    if (activeMonth === 0) return // the Yearly Summary is no month
     if (
       !shouldAutoCreateRegister({ regLoading, register, carrySourceLoading, carrySource, isSaving: isAnySaving })
     ) return
@@ -1277,7 +1278,12 @@ export function RegisterView({ account }: RegisterViewProps) {
           <p className="text-xs text-slate-400 mt-0.5">{monthLabel}</p>
         </div>
         {notices}
-        <YearlySummary accountId={account.id} year={activeYear} />
+        {/* Read once every change, and its carry into later months, is stored (#172) */}
+        {isAnySaving || isTurnTaken || createRegister.isPending ? (
+          <YearlySummaryLoading />
+        ) : (
+          <YearlySummary accountId={account.id} year={activeYear} />
+        )}
         <MonthNav
           activeMonth={activeMonth}
           activeYear={activeYear}

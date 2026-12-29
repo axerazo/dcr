@@ -18,7 +18,7 @@
 //   Hidden: soft_closed or hard_closed
 // ============================================================
 
-import { formatCurrency } from '@/lib/balance'
+import { formatCurrency, shownAmount } from '@/lib/balance'
 import type { BalanceSummary, MonthStatus } from '@/types'
 
 interface RegisterHeaderProps {
@@ -97,7 +97,7 @@ export function RegisterHeader({
         <div className="flex items-baseline gap-3">
           <span
             className="text-2xl font-bold tabular-nums"
-            style={{ color: actual_balance >= 0 ? '#4ade80' : '#f87171' }}
+            style={{ color: shownAmount(actual_balance) >= 0 ? '#4ade80' : '#f87171' }}
           >
             {formatCurrency(actual_balance)}
           </span>
@@ -108,7 +108,7 @@ export function RegisterHeader({
         <div className="flex items-baseline gap-3">
           <span
             className="text-base font-semibold tabular-nums"
-            style={{ color: available_balance >= 0 ? '#86efac' : '#fca5a5' }}
+            style={{ color: shownAmount(available_balance) >= 0 ? '#86efac' : '#fca5a5' }}
           >
             {formatCurrency(available_balance)}
           </span>
@@ -129,7 +129,7 @@ export function RegisterHeader({
         ) : (
           <>
             <span>⚠️ Reconciliation needed</span>
-            {gap !== 0 && (
+            {shownAmount(gap) !== 0 && (
               <span>
                 Gap: <strong>{formatCurrency(Math.abs(gap))}</strong>
               </span>

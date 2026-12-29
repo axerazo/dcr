@@ -12,6 +12,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { computeClosingBalance } from '@/lib/balance'
 import { carriesAtOnce, carryForward, type OpeningUpdate } from '@/lib/rollover'
 import { fetchCarryForwardMonths, fetchCarrySource, saveCarriedOpening } from '@/hooks/carryForwardData'
+import { useUnderWay } from '@/hooks/useUnderWay'
 import type { DbRegister } from '@/types'
 
 /** As in useRegister */
@@ -32,7 +33,9 @@ export function useCarryForward({ onDone, onFailed }: Options) {
   // a carry gives up by itself (carryForwardData.ts). If something here takes much longer all the
   // same, the next one goes on, so that carrying and closing don't stop until a reload.
   const last = useRef<Promise<unknown>>(Promise.resolve())
-  const inTurn = useCallback(<T,>(job: () => Promise<T>): Promise<T> => {
+  // From the moment one is asked for, until none is left: the Yearly Summary waits for it (#172)
+  const { isUnderWay: isTurnTaken, track } = useUnderWay()
+  const inTurn = useCallback(<T,>(job: () => Promise<T>): Promise<T> => track(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
     const longEnough = new Promise((resolve) => (timer = setTimeout(resolve, MAX_WAIT_MS)))
     const run = Promise.race([last.current, longEnough]).then(() => {
@@ -41,7 +44,7 @@ export function useCarryForward({ onDone, onFailed }: Options) {
     })
     last.current = run.catch(() => {})
     return run
-  }, [])
+  })(), [track])
 
   const saveOpenings = useCallback(
     async (updates: OpeningUpdate[], onSaved?: (update: OpeningUpdate, stored: DbRegister) => Promise<unknown>) => {
@@ -81,5 +84,5 @@ export function useCarryForward({ onDone, onFailed }: Options) {
     [inTurn, saveOpenings, onDone, onFailed],
   )
 
-  return { carryFrom, saveOpenings, inTurn }
+  return { carryFrom, saveOpenings, inTurn, isTurnTaken }
 }

@@ -9,7 +9,9 @@ import {
   growDisplayRows,
   isBlankAgain,
   isComplete,
+  isInMonth,
   missingText,
+  otherMonthMessage,
   parseCell,
   startingDate,
   tabField,
@@ -122,6 +124,25 @@ describe('what a row needs before it is stored (SPEC §17)', () => {
   })
 })
 
+describe('isInMonth (#157)', () => {
+  it('takes the first and the last day, and not the days around them', () => {
+    const days = ['2026-11-30', '2026-12-01', '2026-12-31', '2027-01-01']
+    expect(days.map((d) => isInMonth(d, { month: 12, year: 2026 }))).toEqual([false, true, true, false])
+  })
+
+  it('knows a leap day and a one-digit month', () => {
+    expect(isInMonth('2028-02-29', { month: 2, year: 2028 })).toBe(true)
+    expect(isInMonth('2028-03-01', { month: 2, year: 2028 })).toBe(false)
+    expect(isInMonth('2027-11-05', { month: 1, year: 2027 })).toBe(false)
+  })
+
+  it('refuses the same month of another year, a half-typed or too long year included', () => {
+    for (const d of ['2025-12-05', '2027-12-05', '0002-12-05', '12026-12-05']) {
+      expect(isInMonth(d, { month: 12, year: 2026 })).toBe(false)
+    }
+  })
+})
+
 describe('startingDate (#127)', () => {
   it('is today in the month today belongs to', () => {
     expect(startingDate({ month: 12, year: 2026 }, '2026-12-21')).toBe('2026-12-21')
@@ -134,41 +155,77 @@ describe('startingDate (#127)', () => {
   })
 })
 
+const DECEMBER = { month: 12, year: 2026 }
+const NEW = { isEntry: false, date: '', register: DECEMBER }
+const ENTRY = { isEntry: true, date: '2026-12-10', register: DECEMBER }
+
 describe('parseCell (SPEC §17)', () => {
   it('reads an amount exactly as typed, and an emptied cell clears it', () => {
-    expect(parseCell('debit', '$1,234.56', false)).toEqual({ ok: true, changes: { debit: 1234.56 } })
-    expect(parseCell('credit', '.50', true)).toEqual({ ok: true, changes: { credit: 0.5 } })
-    expect(parseCell('debit', '', true)).toEqual({ ok: true, changes: { debit: null } })
-    expect(parseCell('credit', ' ', false)).toEqual({ ok: true, changes: { credit: null } })
+    expect(parseCell('debit', '$1,234.56', NEW)).toEqual({ ok: true, changes: { debit: 1234.56 } })
+    expect(parseCell('credit', '.50', ENTRY)).toEqual({ ok: true, changes: { credit: 0.5 } })
+    expect(parseCell('debit', '', ENTRY)).toEqual({ ok: true, changes: { debit: null } })
+    expect(parseCell('credit', ' ', NEW)).toEqual({ ok: true, changes: { credit: null } })
   })
 
   it.each([
     'abc', '0', '-5', '0.001',
     '1o0', '10abc', '12.5.0', '1-2', '25,00', '1,23', '12.345', '$1,234.567', // #148
   ])('refuses the amount "%s"', (text) => {
-    expect(parseCell('debit', text, false)).toEqual({ ok: false, message: AMOUNT_MESSAGE })
-    expect(parseCell('credit', text, true)).toEqual({ ok: false, message: AMOUNT_MESSAGE })
+    expect(parseCell('debit', text, NEW)).toEqual({ ok: false, message: AMOUNT_MESSAGE })
+    expect(parseCell('credit', text, ENTRY)).toEqual({ ok: false, message: AMOUNT_MESSAGE })
   })
 
   it('takes only whole check numbers above 0', () => {
-    expect(parseCell('check_number', '1042', false)).toEqual({ ok: true, changes: { check_number: 1042 } })
-    expect(parseCell('check_number', '', false)).toEqual({ ok: true, changes: { check_number: null } })
+    expect(parseCell('check_number', '1042', NEW)).toEqual({ ok: true, changes: { check_number: 1042 } })
+    expect(parseCell('check_number', '', NEW)).toEqual({ ok: true, changes: { check_number: null } })
     for (const text of ['0', '-1', '10.5', '12a', '9999999999']) {
-      expect(parseCell('check_number', text, false).ok).toBe(false)
+      expect(parseCell('check_number', text, NEW).ok).toBe(false)
     }
   })
 
   it('keeps a date and a description on a stored entry, but lets a blank row be emptied', () => {
-    expect(parseCell('description', '  ', true).ok).toBe(false)
-    expect(parseCell('date', '', true).ok).toBe(false)
-    expect(parseCell('description', '', false)).toEqual({ ok: true, changes: { description: '' } })
-    expect(parseCell('date', '', false)).toEqual({ ok: true, changes: { date: '' } })
+    expect(parseCell('description', '  ', ENTRY).ok).toBe(false)
+    expect(parseCell('date', '', ENTRY).ok).toBe(false)
+    expect(parseCell('description', '', NEW)).toEqual({ ok: true, changes: { description: '' } })
+    expect(parseCell('date', '', NEW)).toEqual({ ok: true, changes: { date: '' } })
+  })
+
+  it.each([['a new row', NEW], ['an entry', ENTRY]])(
+    'takes a Date in the month only, and says why it refuses another, on %s (#157)',
+    (_name, row) => {
+      for (const date of ['2026-12-01', '2026-12-31']) {
+        expect(parseCell('date', date, row)).toEqual({ ok: true, changes: { date } })
+      }
+      for (const date of ['2026-11-30', '2027-01-01', '2025-12-05', '2027-12-05']) {
+        expect(parseCell('date', date, row)).toEqual({ ok: false, message: otherMonthMessage(date, DECEMBER) })
+      }
+    },
+  )
+
+  it('names the date typed and the month to use', () => {
+    expect(otherMonthMessage('2027-01-05', DECEMBER)).toBe(
+      '01/05/2027 belongs to another month. Enter a date in December 2026.',
+    )
+  })
+
+  it('leaves an entry already stored outside the month as it is, but takes no other such Date (#157)', () => {
+    const stray = { ...ENTRY, date: '2027-01-05' }
+    expect(parseCell('date', '2027-01-05', stray)).toEqual({ ok: true, changes: { date: '2027-01-05' } })
+    expect(parseCell('date', '2026-12-05', stray).ok).toBe(true)
+    expect(parseCell('date', '2027-01-06', stray).ok).toBe(false)
+    expect(parseCell('description', 'Gas', stray).ok).toBe(true)
+  })
+
+  it('takes a Sched. Date in any month (#157)', () => {
+    const changes = { scheduled_date: '2027-01-05' }
+    expect(parseCell('scheduled_date', '2027-01-05', NEW)).toEqual({ ok: true, changes })
+    expect(parseCell('scheduled_date', '2027-01-05', ENTRY)).toEqual({ ok: true, changes })
   })
 
   it('stores empty notes, confirmation number and Sched. Date as nothing', () => {
-    expect(parseCell('notes', ' ', true)).toEqual({ ok: true, changes: { notes: null } })
-    expect(parseCell('confirmation_number', ' A1 ', true)).toEqual({ ok: true, changes: { confirmation_number: 'A1' } })
-    expect(parseCell('scheduled_date', '', true)).toEqual({ ok: true, changes: { scheduled_date: null } })
+    expect(parseCell('notes', ' ', ENTRY)).toEqual({ ok: true, changes: { notes: null } })
+    expect(parseCell('confirmation_number', ' A1 ', ENTRY)).toEqual({ ok: true, changes: { confirmation_number: 'A1' } })
+    expect(parseCell('scheduled_date', '', ENTRY)).toEqual({ ok: true, changes: { scheduled_date: null } })
   })
 })
 
