@@ -324,8 +324,7 @@ and at Close & Archive when a later month is closed already.
 **Part 2, closing October late**
 - **Preconditions:** October is open, opens at $800 and has a cleared $200 credit and an uncleared $40
   debit (ends at $960). November is closed, opens at $960 and has one cleared $50 debit. December is
-  open and opens at $910. October needs the cleared entry, because a month with only voided entries
-  can't be closed (#179).
+  open and opens at $910.
 - **Path:** Void the $40 → look at November and December → go back to October → Close & Archive →
   look at November and December. November now opens at $1,000 and December at $950.
 - **L5:** While October is still open, voiding its entry changes October's balance, but not the
@@ -337,7 +336,7 @@ and at Close & Archive when a later month is closed already.
   amount.
 
 **Out of scope:** A second open window (#175), an opening typed in by hand (CUJ-08), unlock and
-re-lock (CUJ-07), a month with only voided entries (#179), and audit rows (§6).
+re-lock (CUJ-07), closing a month with only voided entries (#179, unit tests), and audit rows (§6).
 **Traceability:** SPEC §9 Formulas D and E, §11 "Opening Balance Carry-Forward Rule" and "Close &
 Archive Flow", §12 step 9 (the sentences in the message).
 
