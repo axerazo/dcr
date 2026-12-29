@@ -12,7 +12,7 @@ import type { DbRegister } from '@/types'
 export interface MonthLockInput {
   /** The month shows as locked */
   isLocked: boolean
-  /** Close & Archive or a re-lock is being saved for this month */
+  /** Close & Archive or a re-lock, or an unlock or reopen (#173), is being saved for this month */
   isClosing: boolean
   /** Relock was clicked, and waits for a save under way (#127, #154). It can still be refused. */
   relockWaits: boolean

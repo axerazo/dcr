@@ -124,12 +124,19 @@
   - **Optional:** a PreToolUse hook that blocks Bash commands mentioning `.env` (Read deny rules don't stop a script that opens the file itself).
   - **Decide before any unattended, auto-mode or bypass-permissions agent loop:** OS-level isolation, a Docker dev container vs WSL2 with the Claude Code sandbox (native Windows has no sandbox). Evolution Brief section 4, item 9.
 
-- **A month that closed without the app knowing it can miss what comes after the close** (touches-data, plan)
-  - Found while building #173 (2026-12-29), read from the code. Closing is several saves in a row: the month's lock, its audit entry, the later months' openings, and `hard_closed` for the month before. If the connection drops after the lock is stored but before the answer arrives, and the month can't be read again either, the app says that it wasn't closed. Once it can read the month, it says that the month is closed and how to repeat the rest. The first close then has no audit entry. If the user has left the month or closed the page by then, only the closed month shows, and nothing says that the later months weren't updated.
+- **A close is several saves, not one** (touches-data, plan)
+  - Found while building #173 (2026-12-29), and by its checker in a stand-in. A close saves the month's lock, its audit entry, the later months' openings, and `hard_closed` for the month before. If the lock is stored but its answer never arrives (the connection drops, or it takes more than 10 seconds), the rest isn't done. The app says so once it reads the month again, with how to repeat it. That close has no audit entry, and after a reload of the page nothing says that later openings weren't updated.
   - Proposed: one database function that does all of it or nothing (a migration, local and hosted). Only if it ever comes up.
 
-- **Three saves the app does by itself still fail without a message** (plan)
-  - Found while building #173 (2026-12-29), read from `RegisterView.tsx`. A month that can't be saved as `ready_to_close`, or back to `open`: the close prompt doesn't show, or shows although an entry isn't cleared. Reopening a closed month that holds uncleared entries (`isCorruptArchived`): the banner says that it was re-opened, before that is saved. Create Register in the Initialize form: nothing happens.
+- **Small points of the messages after a failed close** (UI-only, plan)
+  - Found by the #173 checker (2026-12-29) in a stand-in. No balance is wrong.
+  - If the month and the one before it both can't be marked `hard_closed`, only one message shows. The other one is put right when that month is opened.
+  - If updating the later openings and `hard_closed` both fail, the message says to unlock and re-lock, while the button reads Reopen. Reopening and closing again works.
+  - Without a connection, closing and re-locking say so after about 7 seconds, because they read the month first (#162). Unlocking and reopening say so at once.
+  - An audit entry that never gets an answer keeps the button on "Archiving…", although the month is closed.
+
+- **Three more saves that fail without a message** (plan)
+  - Found while building #173 (2026-12-29), read from `RegisterView.tsx`. A month that can't be saved as `ready_to_close`, or back to `open`: the close prompt doesn't show, or shows although an entry isn't cleared. Reopening a closed month that holds uncleared entries (`isCorruptArchived`), which the app does by itself: the banner says that it was re-opened, before that is saved. Create Register in the Initialize form: nothing happens.
   - Proposed: the same red message (SPEC §16, When a Save Fails).
 
 - **SPEC wording: carry-forward says "in `row_order` sequence"** (plan)
@@ -244,8 +251,8 @@
   - Found by the #155 checker (2026-12-23) under an artificial load on Postgres 16. Since migration 012 an edit holds the entry and then the month, while a move (migration 011) holds the month and then its entries. If two windows do both on the same date within the same few milliseconds, Postgres stops one after about a second. That window shows the red message ("deadlock detected") and nothing of it is saved, so trying again works.
   - Proposed: leave it, unless it ever shows up in real use.
 
-- **Some closes and re-locks are logged twice** (plan)
-  - Found while building #155 (2026-12-23), the same way; `main` does the same. Closing a month whose next month is already archived writes `month_hard_closed` twice: once from the close itself and once from the correction that runs when the month is shown. No balance is wrong. (A double click on Relock Register no longer re-locks twice since #162.)
+- **A hard close can still be logged twice in one rare case** (plan)
+  - Found while building #155 (2026-12-23). Closing a month whose next month is already archived wrote `month_hard_closed` twice. Since #173 it is written once. It can still be written twice when the month was read more than 30 seconds ago, and the user leaves it and comes back while the close is being saved (#173 checker, in a stand-in). No balance is wrong.
 
 - **"Set Opening Balance" (account setup) drops characters while you type** (UI-only, plan)
   - Found while building #148 (2026-12-22), read from the code. `OpeningBalanceModal.tsx` removes anything that isn't a digit, dot or minus as it is typed, so `1o0` becomes `10` and `25,00` becomes `2500` in the field. What it saves is what the field shows, unlike the bug in #148, but the last step ("Lock opening balance?") doesn't repeat the amount.

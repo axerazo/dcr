@@ -93,7 +93,7 @@ export function describeMonthStepError(
  * §11). Opening it does that again.
  */
 export function describeHardCloseError(month: string, err: unknown): string {
-  const lead = `${month} is closed, but it couldn't be locked for good. Open ${month} again to retry.`
+  const lead = `${month} is closed, but it couldn't be marked as fully closed. Open ${month} again to retry.`
   const detail = errorDetail(err)
   return detail ? `${lead} Details: ${detail}` : lead
 }

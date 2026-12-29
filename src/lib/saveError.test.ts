@@ -76,10 +76,10 @@ describe('describeMonthStepError (#173)', () => {
 describe('describeHardCloseError (#173)', () => {
   it('says that the month is closed all the same', () => {
     expect(describeHardCloseError('September', new Error('x'))).toBe(
-      "September is closed, but it couldn't be locked for good. Open September again to retry. Details: x",
+      "September is closed, but it couldn't be marked as fully closed. Open September again to retry. Details: x",
     )
     expect(describeHardCloseError('September', null)).toBe(
-      "September is closed, but it couldn't be locked for good. Open September again to retry.",
+      "September is closed, but it couldn't be marked as fully closed. Open September again to retry.",
     )
   })
 })

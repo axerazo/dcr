@@ -35,12 +35,17 @@ describe('saveMonth (#173)', () => {
     expect(await saveMonth('oct', lock)).toEqual({ saved: closed })
     expect(db.calls).toContainEqual(['update', lock])
     expect(db.calls).toContainEqual(['eq', 'id', 'oct'])
+    expect(db.calls).toContainEqual(['abortSignal', expect.any(AbortSignal)]) // it gives up by itself
     expect(db.answers).toHaveLength(0)
   })
 
   it('returns the error and the month as it still is when the save is refused', async () => {
     db.answers = [refused, { data: open, error: null }]
     expect(await saveMonth('oct', lock)).toEqual({ saved: null, err: refused.error, stored: open })
+    // Read past every cache, and without trying again: the user is waiting
+    const reading = db.calls.slice(db.calls.findIndex(([method]) => method === 'single') + 1)
+    expect(reading.map(([method]) => method)).toEqual(['select', 'eq', 'neq', 'abortSignal', 'retry', 'maybeSingle'])
+    expect(reading).toContainEqual(['retry', false])
   })
 
   it('counts as saved when only the answer was lost', async () => {
