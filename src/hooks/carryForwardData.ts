@@ -67,6 +67,31 @@ export async function fetchCarrySource(registerId: string): Promise<CarryForward
 }
 
 /**
+ * The month a new month starts from, and its rows, as they are stored now: the most recent one
+ * before it that has a register (SPEC §11; #169). Looked up again here, because another month can
+ * have been created since the new one was opened.
+ */
+export async function fetchNewMonthSource(
+  { account_id, month, year }: Pick<DbRegister, 'account_id' | 'month' | 'year'>,
+): Promise<CarryForwardMonth<DbRegister>> {
+  const notCached = crypto.randomUUID()
+  const { data, error } = await supabase
+    .from('registers')
+    .select('*')
+    .eq('account_id', account_id)
+    .or(`year.lt.${year},and(year.eq.${year},month.lt.${month})`)
+    .neq('id', notCached)
+    .order('year', { ascending: false })
+    .order('month', { ascending: false })
+    .limit(1)
+    .abortSignal(inTime())
+    .single()
+  if (error) throw error
+  const register = data as DbRegister
+  return { register, transactions: await readEntries(register.id, notCached) }
+}
+
+/**
  * Saves one carried opening. Never over an opening entered by hand, also when
  * that happened after the months were read: null then, and nothing is saved.
  */

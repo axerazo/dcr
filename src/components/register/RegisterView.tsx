@@ -48,7 +48,7 @@ import {
   type CarryForward,
   type CarryStep,
 } from '@/lib/rollover'
-import { fetchCarryForwardMonths, fetchCarrySource } from '@/hooks/carryForwardData'
+import { fetchCarryForwardMonths, fetchNewMonthSource } from '@/hooks/carryForwardData'
 import { useCarryForward } from '@/hooks/useCarryForward'
 import { useUnderWay } from '@/hooks/useUnderWay'
 import { fetchStoredMonth, showStoredMonth } from '@/hooks/storedMonth'
@@ -333,27 +333,26 @@ export function RegisterView({ account }: RegisterViewProps) {
     if (
       !shouldAutoCreateRegister({ regLoading, register, carrySourceLoading, carrySource, isSaving: isAnySaving })
     ) return
-    // Narrowing for TS — shouldAutoCreateRegister already returned false without one.
-    if (!carrySource) return
     if (notCreated?.key === visitKey || autoCreating.current.has(visitKey)) return
     autoCreating.current.add(visitKey)
-    void createFrom(carrySource)
+    void createMonth()
       .then((failed) => failed && setNotCreated({ key: visitKey, message: failed }))
       .finally(() => autoCreating.current.delete(visitKey))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [regLoading, register, carrySourceLoading, carrySource?.id, isAnySaving, notCreated, visitKey])
 
-  // Creates the month on screen from the closing balance of `source`. In turn with the carries
-  // (#169): one asked for earlier can still change that balance, and one asked for later finds
-  // the new month and updates it. The balance comes from the database, because the window may not
-  // have read the last save back yet. Resolves to a message when it failed.
-  async function createFrom({ id }: DbRegister): Promise<string | null> {
+  // Creates the month on screen from the closing balance of the one before it. In turn with the
+  // carries (#169): one asked for earlier can still change that balance, and one asked for later
+  // finds the new month and updates it. Which month that is, and its balance, come from the
+  // database: this window may not have read the last save, or the last new month, back yet.
+  // Resolves to a message when it failed.
+  async function createMonth(): Promise<string | null> {
     const newMonth = { account_id: account.id, month: activeMonth, year: activeYear }
     const name = MONTH_NAMES[activeMonth - 1]
     return inTurn(async () => {
       let opening_balance: number
       try {
-        const source = await fetchCarrySource(id)
+        const source = await fetchNewMonthSource(newMonth)
         opening_balance = autoCreateOpeningBalance(source.register, source.transactions)
       } catch {
         return notCreatedMessage(name)
@@ -1174,6 +1173,7 @@ export function RegisterView({ account }: RegisterViewProps) {
   const trackedSave = useMemo(() => track(handleSave), [track, handleSave])
   const trackedVoid = useMemo(() => track(handleVoid), [track, handleVoid])
   const trackedCreate = useMemo(() => track(handleCreate), [track, handleCreate])
+  const trackedReorder = useMemo(() => track(handleReorder), [track, handleReorder])
 
   const lastOpeningSave = useRef(Promise.resolve())
   const handleOpeningBalanceChange = useCallback(
@@ -1336,7 +1336,7 @@ export function RegisterView({ account }: RegisterViewProps) {
 
   if (!register) {
     // Auto-carry applies whenever a prior register exists (SPEC §11) — the
-    // effect above is creating this month right now, so show a transient
+    // effect above is creating this month, or waits for a save first (#169), so show a transient
     // state instead of the Initialize form. The form appears only when there
     // is genuinely nothing to carry from (first-ever register / backfill).
     // Decision: autoCarryApplies.
@@ -1598,7 +1598,7 @@ export function RegisterView({ account }: RegisterViewProps) {
         onSave={trackedSave}
         onVoid={trackedVoid}
         onCreate={trackedCreate}
-        onReorder={handleReorder}
+        onReorder={trackedReorder}
         onSavingChange={setGridSaving}
         onOpeningBalanceChange={handleOpeningBalanceChange}
       />
