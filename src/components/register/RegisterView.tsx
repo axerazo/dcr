@@ -111,6 +111,13 @@ interface FailedStep {
   ifStored: string | null
 }
 
+/**
+ * Is that step stored after all? For a close or a re-lock the lock alone says so: the month can be
+ * hard closed by now, and the next step saved from here forgets the failed one.
+ */
+const isStoredAfterAll = (month: DbRegister, { changes }: FailedStep) =>
+  changes.is_locked ? month.is_locked : holdsChanges(month, changes)
+
 /** A carry into later months that failed: after a change in an open month, or after a close or re-lock */
 interface FailedCarry {
   registerId: string
@@ -545,7 +552,7 @@ export function RegisterView({ account }: RegisterViewProps) {
   // The month turns out to hold a step that was reported as failed: the answer was lost, or came too
   // late. So the message about it isn't true, and what comes after a close or a re-lock wasn't done.
   useEffect(() => {
-    const stored = failedSteps.filter((f) => f.registerId === register?.id && holdsChanges(register, f.changes))
+    const stored = failedSteps.filter((f) => f.registerId === register?.id && isStoredAfterAll(register, f))
     if (!register || stored.length === 0) return
     setFailedSteps((all) => all.filter((f) => !stored.includes(f)))
     for (const { key, ifStored } of stored) {
@@ -590,7 +597,7 @@ export function RegisterView({ account }: RegisterViewProps) {
     const names = { month: MONTH_NAMES[month.month - 1], nextMonth: MONTH_NAMES[nm.month - 1] }
     const neighbours = { prior: pm, next: nm }
     clearSaveError(key)
-    clearSaveError(`month:${month.id}`)
+    if (step === 'close' || step === 'relock') clearSaveError(`month:${month.id}`)
     setRelockError(null)
     try {
       const stored = await fetchStoredMonth(month, neighbours)
@@ -605,7 +612,7 @@ export function RegisterView({ account }: RegisterViewProps) {
       setCloseKept(null) // that choice was about the old amounts
       await showStoredMonth(queryClient, stored, neighbours)
       // This very step was stored after all (#173), and the effect above says what is missing
-      if (failedSteps.some((f) => f.registerId === month.id && holdsChanges(stored.register, f.changes))) return false
+      if (failedSteps.some((f) => f.registerId === month.id && isStoredAfterAll(stored.register, f))) return false
       const changed = { month: MONTH_NAMES[changedMonth - 1], isLocked: stored.register.is_locked }
       setSaveError({ key, message: outOfDateMessage(step, names, changed) })
     } catch (err) {
