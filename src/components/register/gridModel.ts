@@ -9,7 +9,7 @@
 // ============================================================
 
 import { formatCurrency, parseCurrencyInput } from '@/lib/balance'
-import type { DbTransaction, TransactionStatus } from '@/types'
+import { MONTH_NAMES, type DbTransaction, type TransactionStatus } from '@/types'
 
 // ---- Columns ------------------------------------------------
 
@@ -138,14 +138,24 @@ export function missingText(v: RowValues): string {
   return `${missing.slice(0, -1).join(', ')} and ${missing[missing.length - 1]}`
 }
 
+/** The month a register is for */
+export interface RegisterMonth {
+  month: number // 1-12
+  year: number
+}
+
+/** A date (YYYY-MM-DD) in the register's month. Compared as text, so no time zone shifts the day. */
+export function isInMonth(date: string, { month, year }: RegisterMonth): boolean {
+  return date.startsWith(`${year}-${String(month).padStart(2, '0')}-`)
+}
+
 /**
  * The date a new row starts with: today, as the old Add row did, but only in the month today
  * belongs to. In any other month today would file the entry under the wrong month, so the
  * date is left for the user to enter.
  */
-export function startingDate(register: { month: number; year: number }, today: string): string {
-  const prefix = `${register.year}-${String(register.month).padStart(2, '0')}-`
-  return today.startsWith(prefix) ? today : ''
+export function startingDate(register: RegisterMonth, today: string): string {
+  return isInMonth(today, register) ? today : ''
 }
 
 /**
@@ -243,15 +253,26 @@ export const AMOUNT_MESSAGE = 'Enter an amount above 0 with up to 2 decimals, li
 /** The opening balance, which can be 0 or below (SPEC §17) */
 export const OPENING_MESSAGE = 'Enter an amount with up to 2 decimals, like 1,234.50 or -25.00.'
 
+/** A Date outside the register's month (SPEC §17, #157) */
+export function otherMonthMessage(date: string, { month, year }: RegisterMonth): string {
+  return `${formatDate(date)} belongs to another month. Enter a date in ${MONTH_NAMES[month - 1]} ${year}.`
+}
+
+/** What parseCell has to know about the cell's row */
+export interface CellRow {
+  /** A stored entry can't lose its Date or Description; a blank row can */
+  isEntry: boolean
+  /** The row's Date now, '' when it has none */
+  date: string
+  register: RegisterMonth
+}
+
 export type ParsedCell =
   | { ok: true; changes: Partial<RowValues> }
   | { ok: false; message: string }
 
-/**
- * Turns typed text into the value to save, or says why it can't be saved (SPEC §17).
- * `isEntry`: a stored entry can't lose its Date or Description; a blank row can.
- */
-export function parseCell(field: EditField, raw: string, isEntry: boolean): ParsedCell {
+/** Turns typed text into the value to save, or says why it can't be saved (SPEC §17) */
+export function parseCell(field: EditField, raw: string, { isEntry, date, register }: CellRow): ParsedCell {
   const text = raw.trim()
   const refuse = (message: string): ParsedCell => ({ ok: false, message })
   switch (field) {
@@ -273,6 +294,10 @@ export function parseCell(field: EditField, raw: string, isEntry: boolean): Pars
     }
     case 'date':
       if (text === '' && isEntry) return refuse('An entry needs a date.')
+      // An entry stored with such a date before this rule keeps it: closing its cell unchanged is fine
+      if (text !== '' && text !== date && !isInMonth(text, register)) {
+        return refuse(otherMonthMessage(text, register))
+      }
       return { ok: true, changes: { date: text } }
     case 'description':
       if (text === '' && isEntry) return refuse('An entry needs a description.')

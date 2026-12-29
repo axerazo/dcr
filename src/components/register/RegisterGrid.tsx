@@ -295,7 +295,7 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
     setHeld(null)
     setPasting(true)
     try {
-      const result = await pasteRow(transactions, from, cell.rowId, {
+      const result = await pasteRow(transactions, from, cell.rowId, register, {
         reorder: onReorder,
         insertCopy: (row, rowOrder) => saver.insert(crypto.randomUUID(), copiedValues(valuesOf(row)), rowOrder),
         takeRowOrder: () => saver.takeRowOrder(),
@@ -365,7 +365,7 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
     const isEntry = entries.has(rowId) || saver.isSaving(rowId)
     const parsed = value.incomplete
       ? { ok: false as const, message: 'Enter a full date, or press Escape to undo.' }
-      : parseCell(field, value.text, isEntry)
+      : parseCell(field, value.text, { isEntry, date: saver.valuesOf(rowId).date, register })
     if (!parsed.ok) {
       setMessage({ rowId, field, text: parsed.message })
       if (keepOpenIfRefused) return false
