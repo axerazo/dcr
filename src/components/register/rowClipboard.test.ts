@@ -5,7 +5,6 @@ import type { DbTransaction } from '@/types'
 import { valuesOf } from './gridModel'
 import {
   OTHER_DATE_MESSAGE,
-  SORTED_MESSAGE,
   VOID_TARGET_MESSAGE,
   commandResult,
   copiedValues,
@@ -13,6 +12,7 @@ import {
   pasteRow,
   rowCommands,
   rowShortcut,
+  viewRefusal,
   type RowClip,
 } from './rowClipboard'
 
@@ -216,25 +216,38 @@ describe('rowShortcut', () => {
   })
 })
 
-describe('commandResult: a sort blocks moves (#129)', () => {
+describe('commandResult: a sort or a filter blocks moves (#129, #151)', () => {
   const [entry, voided] = [MONTH[1], MONTH[4]]
   const cut: RowClip = { id: 'gas', mode: 'cut' }
-  const open = { isLocked: false, isSorted: false }
-  const sorted = { isLocked: false, isSorted: true }
+  const views = [[true, false], [false, true], [true, true]] as const // [sorted, filtered]
 
-  it('refuses cut, copy and paste while a sort is on, and runs them without one', () => {
+  it.each(views)('refuses cut, copy and paste while sorted: %s, filtered: %s', (isSorted, isFiltered) => {
+    const refusal = viewRefusal(isSorted, isFiltered)
+    expect(refusal).toMatch(/^Rows can't be cut, copied or pasted while /)
     for (const command of ['cut', 'copy', 'paste'] as const) {
-      expect(commandResult(command, entry, cut, sorted)).toEqual({ refused: SORTED_MESSAGE })
-      expect(commandResult(command, entry, cut, open)).toBe('run')
+      expect(commandResult(command, entry, cut, { isLocked: false, refusal })).toEqual({ refused: refusal })
     }
   })
 
-  it('leaves the keys to the browser when there is nothing to cut, copy or paste, sorted or not', () => {
-    for (const isSorted of [false, true]) {
-      expect(commandResult('paste', entry, null, { isLocked: false, isSorted })).toBe('none') // pastes text
-      expect(commandResult('cut', null, cut, { isLocked: false, isSorted })).toBe('none')
-      expect(commandResult('cut', voided, null, { isLocked: false, isSorted })).toBe('none')
-      expect(commandResult('copy', entry, null, { isLocked: true, isSorted })).toBe('none')
+  it('runs them in the plain register', () => {
+    expect(viewRefusal(false, false)).toBeNull()
+    for (const command of ['cut', 'copy', 'paste'] as const) {
+      expect(commandResult(command, entry, cut, { isLocked: false, refusal: null })).toBe('run')
+    }
+  })
+
+  it('says what to clear', () => {
+    expect(viewRefusal(true, false)).toContain('while a sort is on. Clear the sort first.')
+    expect(viewRefusal(false, true)).toContain('while a filter is on. Clear the filters first.')
+    expect(viewRefusal(true, true)).toContain('while a sort and a filter are on. Clear both first.')
+  })
+
+  it('leaves the keys to the browser when there is nothing to cut, copy or paste, in any view', () => {
+    for (const refusal of [null, viewRefusal(true, true)]) {
+      expect(commandResult('paste', entry, null, { isLocked: false, refusal })).toBe('none') // pastes text
+      expect(commandResult('cut', null, cut, { isLocked: false, refusal })).toBe('none')
+      expect(commandResult('cut', voided, null, { isLocked: false, refusal })).toBe('none')
+      expect(commandResult('copy', entry, null, { isLocked: true, refusal })).toBe('none')
     }
   })
 })

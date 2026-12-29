@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { computeRunningBalance } from '@/lib/balance'
 import type { DbTransaction, Transaction } from '@/types'
 import { COLUMN_LABEL, COLUMN_ORDER, type GridField } from './gridModel'
-import { nextSort, sortNotice, sortRows, visibleRowIds, type ColumnSort } from './sortView'
+import { nextSort, sortRows, viewNotice, visibleRowIds, type ColumnSort } from './sortView'
 
 // Sorting the register by a column, as a view (#129, SPEC §16)
 
@@ -124,12 +124,12 @@ describe('visibleRowIds', () => {
   const none = () => false
 
   it('hides the blank rows while sorted, and clearing brings back register order and the blanks', () => {
-    expect(visibleRowIds(ROWS, BLANKS, byDebit, none, null, null)).toEqual(sorted('debit', 'ascending'))
-    expect(visibleRowIds(ROWS, BLANKS, null, none, null, null)).toEqual([...REGISTER_ORDER, ...BLANKS])
+    expect(visibleRowIds(ROWS, BLANKS, byDebit, null, none, null, null)).toEqual(sorted('debit', 'ascending'))
+    expect(visibleRowIds(ROWS, BLANKS, null, null, none, null, null)).toEqual([...REGISTER_ORDER, ...BLANKS])
   })
 
   it('keeps a started, unsaved row at the bottom of a sorted register', () => {
-    expect(visibleRowIds(ROWS, BLANKS, byDebit, (id) => id === 'blank 2', null, null)).toEqual([
+    expect(visibleRowIds(ROWS, BLANKS, byDebit, null, (id) => id === 'blank 2', null, null)).toEqual([
       ...sorted('debit', 'ascending'), 'blank 2',
     ])
   })
@@ -138,36 +138,89 @@ describe('visibleRowIds', () => {
     const kept = sorted('debit', 'ascending')
     // Saved meanwhile: coffee goes from the lowest amount to the highest
     const saved = ROWS.map((r) => (r.id === 'coffee' ? { ...r, debit: 900 } : r))
-    expect(visibleRowIds(saved, BLANKS, byDebit, none, null, kept)).toEqual(kept)
-    expect(visibleRowIds(saved, BLANKS, byDebit, none, null, null)).toEqual(['Bus', 'Art', 'Mistake', 'Rent', 'coffee', 'Pay'])
+    expect(visibleRowIds(saved, BLANKS, byDebit, null, none, null, kept)).toEqual(kept)
+    expect(visibleRowIds(saved, BLANKS, byDebit, null, none, null, null)).toEqual(['Bus', 'Art', 'Mistake', 'Rent', 'coffee', 'Pay'])
   })
 
   it('keeps an emptied new row while the grid has the focus, and shows rows it did not know', () => {
     const kept = [...sorted('debit', 'ascending').filter((id) => id !== 'Bus'), 'blank 1', 'gone']
-    expect(visibleRowIds(ROWS, BLANKS, byDebit, none, null, kept)).toEqual([...kept.slice(0, -1), 'Bus'])
+    expect(visibleRowIds(ROWS, BLANKS, byDebit, null, none, null, kept)).toEqual([...kept.slice(0, -1), 'Bus'])
+  })
+
+  describe('with a filter (#151)', () => {
+    const twelveFifty = (r: Transaction) => r.debit === 12.5 // Bus, Art
+    const nothing = () => false
+
+    it('shows the matches in register order, hides the rest and the blank rows, and clearing brings all back', () => {
+      expect(visibleRowIds(ROWS, BLANKS, null, twelveFifty, none, null, null)).toEqual(['Bus', 'Art'])
+      expect(visibleRowIds(ROWS, BLANKS, null, null, none, null, null)).toEqual([...REGISTER_ORDER, ...BLANKS])
+    })
+
+    it('shows the matches in sorted order when a sort is on too', () => {
+      const byName: ColumnSort = { field: 'description', direction: 'ascending' }
+      expect(visibleRowIds(ROWS, BLANKS, byName, twelveFifty, none, null, null)).toEqual(['Art', 'Bus'])
+    })
+
+    it('never hides a started, unsaved row', () => {
+      expect(visibleRowIds(ROWS, BLANKS, null, nothing, (id) => id === 'blank 2', null, null)).toEqual(['blank 2'])
+    })
+
+    it('keeps an entry that stops matching, in its place, while the grid has the focus', () => {
+      const saved = ROWS.map((r) => (r.id === 'Bus' ? { ...r, debit: 80 } : r))
+      expect(visibleRowIds(saved, BLANKS, null, twelveFifty, none, null, ['Bus', 'Art'])).toEqual(['Bus', 'Art'])
+      expect(visibleRowIds(saved, BLANKS, null, twelveFifty, none, null, null)).toEqual(['Art'])
+    })
+
+    it('shows an entry that starts matching below the kept rows, so none of them moves', () => {
+      const saved = ROWS.map((r) => (r.id === 'Rent' ? { ...r, debit: 12.5 } : r))
+      expect(visibleRowIds(saved, BLANKS, null, twelveFifty, none, null, ['Bus', 'Art'])).toEqual(['Bus', 'Art', 'Rent'])
+      expect(visibleRowIds(saved, BLANKS, null, twelveFifty, none, null, null)).toEqual(['Rent', 'Bus', 'Art'])
+    })
+
+    it('shows no rows when nothing matches', () => {
+      expect(visibleRowIds(ROWS, BLANKS, null, nothing, none, null, null)).toEqual([])
+    })
   })
 
   it('shows nothing but the notice for a sorted empty month', () => {
-    expect(visibleRowIds([], BLANKS, byDebit, none, null, null)).toEqual([])
+    expect(visibleRowIds([], BLANKS, byDebit, null, none, null, null)).toEqual([])
   })
 })
 
-describe('sortNotice', () => {
+describe('viewNotice', () => {
+  it('says nothing when no sort and no filter is on', () => {
+    expect(viewNotice(null, null, false)).toBe('')
+  })
+
   it.each(EVERY_SORT)('$field $direction: names the column and says it is only a view', (sort) => {
-    const text = sortNotice(sort, false)
+    const text = viewNotice(sort, null, false)
     expect(text).toContain(`Sorted by ${COLUMN_LABEL[sort.field]}, `)
     expect(text).toContain('only a view')
   })
 
   it('tells the two directions apart', () => {
     for (const field of COLUMN_ORDER) {
-      expect(sortNotice({ field, direction: 'ascending' }, false)).not.toBe(sortNotice({ field, direction: 'descending' }, false))
+      expect(viewNotice({ field, direction: 'ascending' }, null, false)).not.toBe(viewNotice({ field, direction: 'descending' }, null, false))
     }
   })
 
+  it('names the filtered columns in screen order, and counts more than three', () => {
+    expect(viewNotice(null, { notes: 'a' }, false)).toMatch(/^Filtered by Notes\. This is only a view/)
+    expect(viewNotice(null, { credit: '5', date: '22' }, false)).toMatch(/^Filtered by Date and Credit\. /)
+    expect(viewNotice(null, { notes: 'a', credit: '5', date: '22' }, false)).toMatch(/^Filtered by Date, Credit and Notes\. /)
+    expect(viewNotice(null, { notes: 'a', credit: '5', date: '22', status: 'void' }, false)).toMatch(/^Filtered by 4 columns\. /)
+  })
+
+  it('names both when a sort and a filter are on', () => {
+    expect(viewNotice({ field: 'debit', direction: 'ascending' }, { description: 'a' }, false)).toMatch(
+      /^Sorted by Debit, lowest first, and filtered by Description\. This is only a view/,
+    )
+  })
+
   it('says why rows can’t be moved, except in a locked month, where they never can', () => {
-    const sort: ColumnSort = { field: 'debit', direction: 'ascending' }
-    expect(sortNotice(sort, false)).toContain("can't be cut, copied or pasted, because")
-    expect(sortNotice(sort, true)).not.toContain('pasted')
+    for (const [sort, filters] of [[{ field: 'debit', direction: 'ascending' }, null], [null, { debit: '5' }]] as const) {
+      expect(viewNotice(sort, filters, false)).toContain("can't be cut, copied or pasted, because")
+      expect(viewNotice(sort, filters, true)).not.toContain('pasted')
+    }
   })
 })

@@ -202,6 +202,11 @@
 
 ## **Decisions**
 
+- **The register is filtered with a box under each column** (decided by Alex, 2026-12-22)
+  - Replaces the open question of 2026-12-19 (a box under each column, a filter dialog, or nothing). The dialog idea is dropped. His six answers are in the planning comment on [#151](https://github.com/axerazo/dcr/issues/151), and the rules in SPEC §16 "Filtering by Column".
+  - Guardrail: a filter is a view only. Balances come from the engine over every row, never from the visible rows.
+  - Not built, each its own issue if wanted: searching across months, saved filters, totals for the filtered entries.
+
 - **Rows stay in date order; cut and paste works within a day** (decided by Alex, 2026-12-20)
   - Within a month the register lists rows by date, then by `row_order` within a date. Cut and paste reorders rows only within the same date (to show how the day went); a wrong date is fixed by editing it. The register never follows the bank's order. Replaces the 2026-12-19 note about moving rows across dates. ADR 0001 and SPEC §11 updated; built in #126 and #128.
 
@@ -237,10 +242,6 @@
   - On 2026-11-06 the GitHub connector's create call only opened an unreliable in-chat form, so Alex handed filing to Claude Code. This replaces the 2026-10-26 decision (planning chat files through the connector). The filing rules are `docs/PLANNING_HANDOFF.md` §5.
 
 ## **New Features**
-
-- **Filtering the register** (UI-only, needs-decision)
-  - The #65 prototypes had a filter box under each column. Alex, 2026-12-19: unsure about per-column filters; maybe a filter dialog that works like a query and shows the matching entries, or no filtering at all. Sorting by column is in the grid build; filtering is left out until he decides.
-  - Guardrail if built: a filter is a view only. Balances still come from the engine over every row, never from the visible rows.
 
 - **Option to hide voided rows** (UI-only if session-scoped; touches-data if persisted per user)
   - Today voided rows always render struck-through (SPEC section 10). The SPEC defines no hide option.

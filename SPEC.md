@@ -977,6 +977,21 @@ When reconciled (all non-void transactions cleared):
 - The sort is never saved. A reload, or going to another month, shows register order
 - A locked month can be sorted too, and stays read-only. Its line says how to sort or which sort is on, and nothing about blank rows or moving rows
 
+### Filtering by Column
+- The Filter button, on the line above the grid, shows a filter box under each column's header; pressing it again hides them. They start hidden. Hiding them clears every filter, so no filter is ever on out of sight. The row-number column has no box (#151)
+- The list narrows as you type; no Enter is needed. Emptying a box removes that column's filter. With filters in two or more columns, an entry has to match every one
+- Text, numbers and amounts match on any part of what the cell shows, ignoring capitals, `$` and commas: `45` finds $45.00 and also $145.20
+- Date and Sched. Date match by day (`22`), or by month and day (`12/22`); leading zeros don't matter. The year never matches by itself. A date typed in full (`12/22/2026`) works too
+- Status is picked from a list: All, or one of §7's six
+- A filter is a view, as a sort is. The saved order, every running balance and the header balances stay the same, worked out over every row, hidden ones included. Row numbers count the rows shown
+- While a filter is on, the line above the grid says which columns are filtered, with a Clear filters button. The rules for blank rows, "Add 50 rows", cut, copy and paste are the sort's (above). A new row you have started and that isn't saved yet is never hidden
+- Cells can still be edited. While focus is in the grid, no row moves or goes, whatever is saved: an entry that no longer matches stays, and one that starts to match shows below the others. Once focus leaves the grid, the filters are applied again
+- When nothing matches, the register says "No entries match."
+- A filter and a sort can be on together: the matches show in the sorted order. Each has its own Clear button, and clearing one leaves the other on
+- Every change to a filter shows the list from its first row. Clearing the filters brings back every entry and, unless a sort is on, the blank rows
+- Filters are never saved. A reload, or going to another month, shows every entry, with the boxes hidden
+- A locked month can be filtered too, and stays read-only
+
 ### Sched. Date Field (Column J)
 - **Edit mode:** HTML date picker input; narrow column (date only, no label text)
 - **Clear button:** × appears next to the input when a date is set; `onMouseDown` clears the field without triggering blur-save prematurely

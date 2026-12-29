@@ -234,7 +234,8 @@ Alex tried both prototypes and agreed with option A. His points, and what change
   (fixed: keys typed in the filter row now stay there). More important, Alex is unsure about a
   filter row at all. He may want a filter dialog that runs like a query and shows the matching
   entries, or no filter. So the build includes sorting and leaves filtering out; the filter idea
-  is in BACKLOG.
+  is in BACKLOG. *(2026-12-22: Alex chose the filter box under each column and dropped the dialog,
+  [#151](https://github.com/axerazo/dcr/issues/151).)*
 - **Prototype C:** Tab moved between whole rows, in the wrong direction, instead of across fields.
   One more sign of the glue AG Grid needs here.
 

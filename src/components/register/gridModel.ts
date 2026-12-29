@@ -57,6 +57,25 @@ export const COLUMN_LABEL: Record<GridField, string> = {
   scheduled_date: 'Sched. Date',
 }
 
+/** SPEC §7's order */
+export const STATUS_ORDER: readonly TransactionStatus[] = [
+  'recorded',
+  'scheduled',
+  'in_flight',
+  'pending',
+  'cleared',
+  'void',
+]
+
+export const STATUS_NAME: Record<TransactionStatus, string> = {
+  recorded: 'Recorded',
+  scheduled: 'Scheduled',
+  in_flight: 'In flight',
+  pending: 'Pending',
+  cleared: 'Cleared',
+  void: 'Void',
+}
+
 // ---- Row values ---------------------------------------------
 
 /** What the user can set on a row */

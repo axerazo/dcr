@@ -1,19 +1,21 @@
 // ============================================================
 // TransactionTable — the register: the line above it, headers, opening balance row, and the
-// grid of rows. The headers sort the grid as a view (#129).
-// SPEC §6: columns; §11: row behavior; §9: Formula D; §16: sorting
+// grid of rows. The headers sort the grid as a view (#129), and the boxes under them filter it (#151).
+// SPEC §6: columns; §11: row behavior; §9: Formula D; §16: sorting and filtering
 // ============================================================
 
-import { useState, useRef, useEffect, useLayoutEffect } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'react'
 import { formatCurrency, parseAmount } from '@/lib/balance'
 import { RegisterGrid, type RegisterGridProps } from './RegisterGrid'
 import { findLandingTransactionId, openingScrollTop, shouldPlaceRegister, todayIso, type Landing } from './landingRow'
+import { activeFilters, type ColumnFilters } from './filterView'
+import { FilterRow } from './FilterRow'
 import { COLUMN_ORDER, OPENING_MESSAGE, type GridField } from './gridModel'
 import type { NewEntry } from './rowSaver'
-import { nextSort, sortNotice, type ColumnSort } from './sortView'
+import { nextSort, viewNotice, type ColumnSort } from './sortView'
 import type { DbTransaction } from '@/types'
 
-interface TransactionTableProps extends Omit<RegisterGridProps, 'onCreate' | 'sort'> {
+interface TransactionTableProps extends Omit<RegisterGridProps, 'onCreate' | 'sort' | 'filters'> {
   onCreate: (payload: NewEntry & { register_id: string }) => Promise<DbTransaction | null>
   onOpeningBalanceChange: (newBalance: number) => void
 }
@@ -30,6 +32,9 @@ const HEADER: Record<GridField, { text: string; className: string }> = {
   confirmation_number: { text: 'Confirmation #', className: 'text-left w-36' },
   scheduled_date: { text: 'Sched. Date', className: 'text-left w-32' },
 }
+
+const VIEW_BUTTON =
+  'px-3 py-0.5 text-blue-900 border border-blue-300 rounded-sm hover:bg-blue-100'
 
 export function TransactionTable({
   register,
@@ -52,13 +57,19 @@ export function TransactionTable({
   const landedRef = useRef<Landing | null>(null)
   const usedSinceLandingRef = useRef(false)
 
-  // ---- Sort view (#129): held here only, so a reload or another month shows register order ----
+  // ---- Sort (#129) and filter (#151): views, held here only, so a reload or another month shows
+  // the whole register in its own order ----
   const [sort, setSort] = useState<ColumnSort | null>(null)
+  const [filtersShown, setFiltersShown] = useState(false)
+  const [typedFilters, setTypedFilters] = useState<ColumnFilters>({})
+  const filters = useMemo(() => activeFilters(typedFilters), [typedFilters])
   const [shownRegisterId, setShownRegisterId] = useState(register.id)
   const monthChanged = shownRegisterId !== register.id
   if (monthChanged) {
     setShownRegisterId(register.id)
     setSort(null)
+    setFiltersShown(false)
+    setTypedFilters({})
   }
 
   // An open opening-balance field belongs to its month: leaving or locking the month cancels it,
@@ -75,6 +86,25 @@ export function TransactionTable({
     changeSort(null)
     // The Clear sort button is gone, so the keyboard carries on from the column it was about
     scrollRef.current?.querySelector<HTMLElement>(`th[data-sort="${field}"] button`)?.focus()
+  }
+
+  function changeFilters(next: ColumnFilters) {
+    setTypedFilters(next)
+    scrollRef.current!.scrollTop = 0
+  }
+
+  /** Hiding the boxes clears them, so no filter is ever on out of sight */
+  function toggleFilters() {
+    setFiltersShown(!filtersShown)
+    if (filters) changeFilters({})
+    else setTypedFilters({}) // nothing changes in the rows, so the view stays where it is
+  }
+
+  function clearFilters() {
+    // The Clear filters button goes, so the keyboard carries on from the first box it emptied
+    const first = COLUMN_ORDER.find((field) => filters?.[field] !== undefined)
+    changeFilters({})
+    scrollRef.current?.querySelector<HTMLElement>(`[data-filter="${first}"]`)?.focus()
   }
 
   useEffect(() => {
@@ -131,36 +161,57 @@ export function TransactionTable({
     setEditingOpeningBalance(false)
   }
 
+  const notice = viewNotice(sort, filters, isLocked)
+
   // data-register-scroll: StatusCell measures this container to place the status menu (#59)
   return (
     <>
     {/* One height, with room for two lines, so the headers don't move under the pointer between
-        the clicks of a sort */}
+        the clicks of a sort, or while you type in a filter box */}
     <div
       className={`min-h-[41px] px-4 py-1 flex items-center gap-3 text-xs border-b ${
-        sort ? 'text-blue-900 bg-blue-50 border-blue-200' : 'text-slate-600 bg-slate-50 border-slate-200'
+        notice ? 'text-blue-900 bg-blue-50 border-blue-200' : 'text-slate-600 bg-slate-50 border-slate-200'
       }`}
     >
-      {/* Always there, so a screen reader announces the sort when its text changes */}
-      <p aria-live="polite" className={sort ? '' : 'sr-only'}>{sort && sortNotice(sort, isLocked)}</p>
-      {sort ? (
-        <button
-          type="button"
-          onClick={() => clearSort(sort.field)}
-          className="shrink-0 px-3 py-0.5 bg-white border border-blue-300 rounded-sm hover:bg-blue-100"
-        >
-          Clear sort
-        </button>
-      ) : (
+      {/* Always there, so a screen reader announces the view when its text changes */}
+      <p aria-live="polite" className={notice ? '' : 'sr-only'}>{notice}</p>
+      {!notice && (
         <p>
           {/* A locked month offers no cut or paste (#128) */}
           {isLocked
-            ? 'To sort the register, click a column header.'
-            : 'To move a row within its date, click its number, press Ctrl+X, then press Ctrl+V on the row it should go above. Ctrl+C copies it instead. You can also right-click a row. To sort the register, click a column header.'}
+            ? 'To sort the register, click a column header. To look something up, click Filter.'
+            : 'To move a row within its date, click its number, press Ctrl+X, then press Ctrl+V on the row it should go above. Ctrl+C copies it instead. You can also right-click a row. To sort the register, click a column header. To look something up, click Filter.'}
         </p>
       )}
+      <div className="ml-auto shrink-0 flex items-center gap-2">
+        {sort && (
+          <button type="button" onClick={() => clearSort(sort.field)} className={`${VIEW_BUTTON} bg-white`}>
+            Clear sort
+          </button>
+        )}
+        {filters && (
+          <button type="button" onClick={clearFilters} className={`${VIEW_BUTTON} bg-white`}>
+            Clear filters
+          </button>
+        )}
+        <button
+          type="button"
+          aria-expanded={filtersShown}
+          title={filtersShown ? 'Hide the filter boxes and show every entry' : 'Show a filter box under each column'}
+          onClick={toggleFilters}
+          className={`${VIEW_BUTTON} ${filtersShown ? 'bg-blue-200' : 'bg-white'}`}
+        >
+          Filter
+        </button>
+      </div>
     </div>
-    <div ref={scrollRef} className="overflow-auto flex-1 [scrollbar-gutter:stable]" data-register-scroll>
+    {/* The filter boxes make the sticky headers taller, so a row that the keyboard moves to needs
+        more room above it than TransactionRow gives it */}
+    <div
+      ref={scrollRef}
+      className={`overflow-auto flex-1 [scrollbar-gutter:stable] ${filtersShown ? '[&_tbody_td]:scroll-mt-28' : ''}`}
+      data-register-scroll
+    >
       <table
         role="grid"
         aria-label="Check register"
@@ -200,6 +251,7 @@ export function TransactionTable({
               )
             })}
           </tr>
+          {filtersShown && <FilterRow typed={typedFilters} active={filters} onChange={changeFilters} />}
           {/* Opening balance row — sticky directly below column headers */}
           <tr className="group/ob bg-slate-200 border-b border-slate-300 text-xs text-slate-600 font-medium">
             <td colSpan={7} className="px-3 py-1.5">
@@ -273,6 +325,7 @@ export function TransactionTable({
           isLocked={isLocked}
           showBlankRows={showBlankRows}
           sort={sort}
+          filters={filters}
           onSave={onSave}
           onVoid={onVoid}
           onReorder={onReorder}
