@@ -1019,7 +1019,7 @@ All entries are read-only.
 ```
 
 ### When a Save Fails
-A save that fails is never silent. A red message above the register says what wasn't done, and why when the reason is known. It stays until it is dismissed, the same thing is saved after all, another red message takes its place, or the user goes to another month.
+When one of the saves below fails, a red message above the register says what wasn't done, and why when the reason is known. It stays until it is dismissed, the same thing is saved after all, another red message takes its place, or the user goes to another month.
 - **An entry or an opening balance:** the register shows the last saved values (#119, #154)
 - **Closing, unlocking, reopening or re-locking a month** (decided by Alex 2026-12-29, #173): the message names the month and says that it wasn't closed, unlocked, reopened or re-locked. The month stays as it was, and the same button tries again
   - The month's own lock is the first thing that a close or a re-lock saves. If that fails, nothing else has changed: no other month's opening or status, and no audit entry
