@@ -32,7 +32,7 @@ test.describe('CUJ-04: Month rollover — register auto-created, opening balance
 
         await register.addTransaction({ transactionDate: new Date(year, month - 1, 27), description: 'Cleared Debit', status: 'Cleared', debit: 100 })
         await register.addTransaction({ transactionDate: new Date(year, month - 1, 28), description: 'Recorded Debit', status: 'Cleared', debit: 50 })
-        await register.addTransaction({ transactionDate: new Date(year,month - 1, 29), description: 'Pending Debit', status: 'Pending', debit: 25 })
+        await register.addTransaction({ transactionDate: new Date(year,month - 1, 28), description: 'Pending Debit', status: 'Pending', debit: 25 })
 
         const currentActualBalance = startingBalance - 100 - 50 - 25
         const currentAvailableBalance = startingBalance - 100 - 50
@@ -73,7 +73,7 @@ test.describe('CUJ-04: Month rollover — register auto-created, opening balance
 
         await register.goToMonth(thisMonth)
 
-        await register.addTransaction({ transactionDate: new Date(year,month - 1, 29), description: 'Final Cleared Transaction', status: 'Cleared', debit: 10 })
+        await register.addTransaction({ transactionDate: new Date(year,month - 1, 28), description: 'Final Cleared Transaction', status: 'Cleared', debit: 10 })
 
         await expect(register.row('Final Cleared Transaction').balance).toHaveText(money(currentActualBalance - 10))
         await expect(register.actualBalance).toHaveText(money(updatedOpeningBalance - 10))
