@@ -918,6 +918,7 @@ const isFullyReconciled =
 - **Single column**, two computed ledger values — no bank input fields
 - **Actual Balance** (large, bold, green/red): opening + all non-void debits/credits — the user's source of truth
 - **Available Balance** (secondary): opening + cleared debits/credits only — what is confirmed settled
+- **Zero:** wherever an amount is shown, one that rounds to zero reads `$0.00`, never `-$0.00`, and never in the red of a negative balance. In the status bar, a gap that rounds to zero isn't shown (#171)
 - Bank balance input fields (`current_bank_bal`, `available_bank_bal`) are reserved for **Phase 3 bank sync** and are not displayed in Phase 1. The columns exist in the database but are not read or written from the UI.
 
 ### Reconciliation Status Bar

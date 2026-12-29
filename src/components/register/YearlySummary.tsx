@@ -5,7 +5,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
-import { computeCurrentBalance, formatCurrency } from '@/lib/balance'
+import { computeCurrentBalance, formatCurrency, shownAmount } from '@/lib/balance'
 import { MONTH_NAMES } from '@/types'
 import type { DbRegister, DbTransaction } from '@/types'
 
@@ -116,10 +116,10 @@ export function YearlySummary({ accountId, year }: YearlySummaryProps) {
               </td>
               <td
                 className={`px-3 py-1.5 text-right tabular-nums font-medium ${
-                  row.net_change >= 0 ? 'text-green-700' : 'text-red-700'
+                  shownAmount(row.net_change) >= 0 ? 'text-green-700' : 'text-red-700'
                 }`}
               >
-                {row.net_change >= 0 ? '+' : ''}
+                {shownAmount(row.net_change) >= 0 ? '+' : ''}
                 {formatCurrency(row.net_change)}
               </td>
               <td className="px-3 py-1.5 text-right tabular-nums font-semibold">
@@ -140,10 +140,10 @@ export function YearlySummary({ accountId, year }: YearlySummaryProps) {
             </td>
             <td
               className={`px-3 py-2 text-right tabular-nums ${
-                totals.net_change >= 0 ? 'text-green-700' : 'text-red-700'
+                shownAmount(totals.net_change) >= 0 ? 'text-green-700' : 'text-red-700'
               }`}
             >
-              {totals.net_change >= 0 ? '+' : ''}
+              {shownAmount(totals.net_change) >= 0 ? '+' : ''}
               {formatCurrency(totals.net_change)}
             </td>
             <td className="px-3 py-2 text-right tabular-nums text-slate-400">—</td>
