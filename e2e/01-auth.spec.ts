@@ -29,7 +29,7 @@ test.describe('CUJ-01: Sign in and land on the current month\'s register', () =>
         const monthName = new Date(year, month - 1).toLocaleString('en-US', { month: 'long' })
         await expect(page.getByText(`${accountNickname}`)).toBeVisible()
         await expect(page.getByRole('heading', { name: `Check Register — ${monthName} ${year}` })).toBeVisible()
-        await expect(page.getByRole('table')).toBeVisible()
+        await expect(page.getByRole('grid')).toBeVisible()
 
         // Convert month name to 3-letter abbreviation for assertion
         const monthAbbreviation = monthName.slice(0, 3)

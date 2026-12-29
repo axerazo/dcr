@@ -145,7 +145,12 @@ export interface Database {
       }
     }
     Views: Record<string, never>
-    Functions: Record<string, never>
+    Functions: {
+      reorder_transactions: {
+        Args: { p_register_id: string; p_changes: Json }
+        Returns: undefined
+      }
+    }
     Enums: Record<string, never>
   }
 }

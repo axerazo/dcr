@@ -29,7 +29,26 @@ export function useRegister(accountId: string | null, month: number, year: numbe
  * Most recent existing register strictly before (month, year) for an account.
  * SPEC §11 auto-carry source: "the most recent existing register in the past,
  * not necessarily the immediately prior calendar month. Gaps are allowed."
+ * `notCached`: see fetchTransactions.
  */
+export function mostRecentRegisterBefore(
+  accountId: string,
+  month: number,
+  year: number,
+  notCached?: string,
+) {
+  const query = supabase
+    .from('registers')
+    .select('*')
+    .eq('account_id', accountId)
+    .or(`year.lt.${year},and(year.eq.${year},month.lt.${month})`)
+  return (notCached ? query.neq('id', notCached) : query)
+    .order('year', { ascending: false })
+    .order('month', { ascending: false })
+    .limit(1)
+}
+
+/** Is there a month that this one would start from? The one it does start from is read again when it is created (#169). */
 export function useMostRecentRegisterBefore(
   accountId: string | null,
   month: number,
@@ -40,15 +59,7 @@ export function useMostRecentRegisterBefore(
     enabled: !!accountId,
     queryFn: async (): Promise<DbRegister | null> => {
       if (!accountId) return null
-      const { data, error } = await supabase
-        .from('registers')
-        .select('*')
-        .eq('account_id', accountId)
-        .or(`year.lt.${year},and(year.eq.${year},month.lt.${month})`)
-        .order('year', { ascending: false })
-        .order('month', { ascending: false })
-        .limit(1)
-        .maybeSingle()
+      const { data, error } = await mostRecentRegisterBefore(accountId, month, year).maybeSingle()
       if (error) throw error
       return data as DbRegister | null
     },

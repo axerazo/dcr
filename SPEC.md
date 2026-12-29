@@ -170,7 +170,8 @@ Users can manage one or more bank accounts. Each account has its own independent
 | F | Debit (–) | Decimal(2) | Conditional | Positive numbers only; mutually exclusive with G |
 | G | Credit (+) | Decimal(2) | Conditional | Positive numbers only; mutually exclusive with F |
 | H | Balance | Decimal(2) | — | **COMPUTED — never stored, never editable** |
-| I | Notes / Memos | String | No | Free text only; confirmation numbers, descriptions, user notes |
+| I | Notes / Memos | String | No | Free text only; descriptions, user notes |
+| — | Confirmation # | String | No | Free text; the payment's confirmation number; shown between Notes and Sched. Date; no effect on status or scheduling (#63) |
 | J | Sched. Date | Date | No | User-set via date picker in edit mode; drives scheduled/in_flight status automatically; stored as YYYY-MM-DD; single source of truth for all scheduling behavior |
 
 ---
@@ -365,7 +366,7 @@ Audit entry created for every status transition
 - **Trigger:** User clicks × to clear `scheduled_date`
 - **If status was `scheduled` or `in_flight`:** Status auto-resets to `recorded`; toast notification displayed for 4 seconds
 - **If user had manually set status** (e.g. `pending`, `cleared`) before clearing the date: status is respected — no auto-reset
-- Confirmation number and all other notes content is untouched
+- Confirmation # and Notes are untouched
 
 ### Pending Status Rule
 - **Source:** Bank reports transaction as "in-process" or "incoming" during reconciliation
@@ -395,15 +396,24 @@ Audit entry created for every status transition
 - One month displayed at a time
 - Month navigation: left/right arrows + tab bar at bottom (January–December + Yearly Summary)
 - Current month is default view on login
+- A month opens at the top, with row 1 in view, when its most recent entry dated on or before today fits on screen from there, or when it has no such entry. Otherwise it opens scrolled to that entry. "Dated" means the Date column, whatever the entry's status. After that, saving, editing or changing a status never moves the view. If a notice above the register appears or goes before you click, type or scroll, the month is placed again by the same rule (#61, #146)
 - Register title: `Check Register — [Month Name] [YYYY]`
 
 ### Row Behavior
 - Each row represents one transaction
 - Rows are ordered by date within the month; rows with the same date keep the order the user sets (`row_order`), which cut and paste can change within that date only. The register never follows the bank's order
 - A new entry goes last among the rows of its date. Changing a row's Date moves it to the last place on its new date (#126)
-- Inline editing — click any editable cell to edit
+- Rows are numbered on screen, top to bottom. The numbers are never stored and are not `row_order`
+- A whole row can be cut, copied and pasted above another row of the same date (§16). A move changes `row_order` only, never a date: running balances change only on the rows between the old and new place, and the closing balance and the next month's opening don't change. Every changed `row_order` is saved, or none is (#128)
+- Inline editing — click any editable cell, or type into it, to edit (§16)
 - Autosave — changes save automatically on cell blur or Enter key
-- Row limit: 220 transaction rows per month (matching Excel system capacity)
+- An open month shows its entries, then blank rows to type into, up to 250 rows in all. "Add 50 rows" adds 50 more blank rows. There is no limit on the entries in a month (#127)
+- Blank rows are display only. A new row is stored when you press Enter in it or leave it, once it has a Date, a Description and a Debit or Credit; until then it shows "Not saved yet"
+- Re-lock waits for any row still saving, so the row counts. Close & Archive can't be pressed until that row is saved. The same goes for a new opening balance, so closing and re-locking carry a closing balance that starts from it (#154)
+- If a new opening balance can't be saved, a red message says so, the last saved one still shows, and a re-lock that was waiting for it doesn't happen (#154)
+- A new row's Date starts as today when today is in the month shown; in any other month it is entered by hand. Entering that same date keeps it; opening the Date cell and leaving the row with nothing entered leaves the row blank
+- The row being worked on stays where it is while focus is in it, then takes its place by date
+- A locked month (soft_closed or hard_closed, not unlocked for editing) shows its entries only, with no blank rows
 
 ### Visual Row States
 | State | Visual Treatment |
@@ -455,6 +465,9 @@ When the user navigates to (or the app opens on) any month that has no register,
 
 Auto-carry never fires for a month that already has a register.
 
+**While a change is still being saved (#169):**  
+A new month waits for every change still being saved in the register (an entry, a status, a void or an opening balance), in whatever month, and for every carry already under way (below). Then it is created from the closing balance that is stored at that moment. Meanwhile the "Preparing" screen shows, not the Initialize modal. If a save fails, its red message shows, and the new month opens at the balance that is really stored. If the new month itself can't be saved, a red message takes its place, with a Try again link.
+
 **January — year boundary (revised 2026-07):**  
 January auto-carries from December like any other month. The manual year-boundary copy step was an Excel artifact — separate annual files forced it; the app's data is continuous, so no manual step exists. Manual entry applies only to the first-ever register of an account.
 
@@ -474,17 +487,23 @@ Opening balance formula: `opening_balance = most recent prior month's closing ba
 For auto-carry, this formula determines the opening balance at the moment the register is created. For manually initialized registers (Initialize modal — first-ever register only), the user-entered value is used at creation time.
 
 Once a register exists — whether created by auto-carry or Initialize modal — changes to the prior month's closing balance silently update that register's opening balance (no prompt). Propagation:
-- Is cascading: because each month's closing balance becomes the next month's opening balance, a change in any prior month ripples forward through all subsequent months. This is mathematically correct ledger behavior.
-- **Never** updates a next month whose `is_locked = true`.
-- **Exception: re-lock carries the change forward.** When a month unlocked for editing (§12) is re-locked and its closing balance differs from the next month's opening, the re-lock sets the next month's opening to that closing balance. If that next month is archived, its new closing balance carries into the month after it, and so on. The cascade stops after the first month that is not archived. It also stops at a month whose opening was entered by hand (`is_manual_opening = true`) and leaves that opening unchanged. Each updated opening writes one `opening_balance_updated` audit entry (before/after values) on that month's register, and the re-lock success message names every change (§12 step 9). Because the user's re-lock is the action that makes the change and the change is shown, nothing changes silently (§2). (Added 2026-12-13, #87.)
+- **Reaches every later month.** Each month's closing balance becomes the next month's opening balance, so a change ripples forward through all subsequent months, across the year end, without opening any of them (#168). This is mathematically correct ledger behavior. A month without a register doesn't stop it: the next register that exists opens at the closing balance of the one before it.
+- **Stops at an opening that needs a decision or belongs to a closed month.** A change in an open month never updates a month that is locked or closed, one whose opening was entered by hand (`is_manual_opening = true`), or one that was closed before and is open now. The months after that one keep their openings too. The mismatch prompt asks about the last two (§2: nothing changes silently), and a closed month waits for the close below.
+- **Closing or re-locking a month carries through the closed months after it.** Months can be closed in any order, so a month can change after a later one was closed. When it is closed, or re-locked after an unlock (§12), the next month's opening is set to its closing balance. If that next month is closed too, its new closing balance carries into the month after it, and so on. From the first month that is open, it goes on as a change in an open month does, above. It never changes an opening entered by hand, and stops there. A close also stops at a month that was closed before and is open now, because the user may have chosen to keep that opening; a re-lock does set it, as it did before. (Re-lock: 2026-12-13, #87. Close: decided by Alex 2026-12-28, "Carry it at close", #168.)
+  - Each updated opening writes one `opening_balance_updated` audit entry (before/after values) on that month's register, and a message names every change (§12 step 9; Close & Archive Flow, below). Because the user's close or re-lock is the action that makes the change and the change is shown, nothing changes silently (§2)
+  - After `[ Keep [Next Month]'s opening balance ]` a close carries nothing
+  - The message also names the month where it stopped, if that opening differs
+  - A closed month that comes right after a month without a register isn't changed. The database accepts a new opening in a locked month only from the closed month right before it (§12)
+- If a change can't be carried, or not all the way, a red message says so. Opening the month again carries it again. If it was a close or a re-lock, that month is closed all the same, and the message says how to repeat it. The message stays when the user goes to another month, until it is dismissed or the carry has worked: opening an open month again, or closing or re-locking a closed one again (#168)
 
 ### Close & Archive Flow
 
 Triggered when the user clicks "Close & Archive [Month]" from the ready-to-close prompt:
 
-**Happy path** (closing balance = next month opening, or no next month):
+**Happy path** (closing balance = next month opening, no next month, or a next month that is closed already):
 - Prompt: "✅ All [Month] transactions are cleared. [Month]'s final balance is $X. Ready to close?"
 - Buttons: `[ Not Yet ]` | `[ Close & Archive [Month] ]`
+- The prompt says that the next month's opening is up to date only when it is. When the next month is closed already and its opening differs, the prompt says what closing changes it to, or that it stays as it is because it was entered by hand (#168)
 
 **Unhappy path** (discrepancy between closing and next month opening):
 - Prompt shows the dollar difference and both amounts
@@ -505,7 +524,7 @@ The prompt is suppressed when **ANY** of the following are true:
 
 **Persistence behavior:** The prompt re-appears on every navigation to the month until the month is archived. This is correct — the mismatch is unresolved until the user commits to a final decision via Close & Archive. Once archived (`soft_closed`), the decision is permanent and the prompt never fires again for that month unless it is reopened via the unlock flow.
 
-There is no intermediate "acknowledged but not yet archived" suppression state. Clicking `[ Keep [Next Month]'s opening balance ]` in the unhappy close prompt resolves the discrepancy decision for the archive action only; it does not suppress the prompt on subsequent navigation before archiving.
+There is no intermediate "acknowledged but not yet archived" suppression state. Clicking `[ Keep [Next Month]'s opening balance ]` in the unhappy close prompt resolves the discrepancy decision for the archive action only; it does not suppress the prompt on subsequent navigation before archiving. It counts only for the month where it was clicked: the next month asks about its own difference. The same goes for `[ Not Yet ]` in the ready-to-close prompt (#167).
 
 **On confirm (either path):**
 - `month_status = 'soft_closed'`
@@ -513,6 +532,25 @@ There is no intermediate "acknowledged but not yet archived" suppression state. 
 - Next month's `opening_balance` set to this month's closing balance (if "Use closing" chosen)
 - Audit log: `action = 'month_soft_closed'`
 - If prior month is `soft_closed` → prior month auto-upgrades to `hard_closed`, audit logged
+- The closing balance carries into the later months (Opening Balance Carry-Forward Rule, above). If that changes any opening, or stops at one it can't change, the archive bar briefly shows *"[Month] is closed."*, followed by the same sentences as after a re-lock (§12 step 9). No change, no message. If the later months can't be read, the month isn't closed, and a red message says so (#168)
+
+### A Month That Isn't Read Yet
+
+A month's entries take a moment to arrive, and until then its closing balance isn't known. Opening a month changes nothing by itself (§2), so (#167):
+- Until the month, its entries and the month after it have been read, nothing is carried into the next month, and the month doesn't move between `open` and `ready_to_close`. The same goes for coming back to a month whose amounts are read again. After that, a change carries at once, as above
+- **The month or its entries can't be read:** a red message takes the month's place, with a Try again link. No entries, balances or prompts show, so it can't be edited, closed or re-locked, and nothing is carried or saved
+- **The month has no register yet, and the month it would start from can't be read:** no register is created, and the Initialize modal doesn't show. A red message says why, with a Try again link
+- **They were read before, but can't be read again, or the month after it can't be read:** the month stays on screen. A red message says that it and the next month's opening may not be up to date, with a Try again link. The prompts still check before anything is closed or carried (A Window That Is Out of Date, below)
+
+### A Window That Is Out of Date
+
+A second window doesn't follow changes made in the first one, so it can show a balance that is no longer right. Nobody closes a month on a balance they haven't seen (§2), so each button that uses the closing balance first reads the month again, with the months right before and after it (#162):
+- The buttons are `[ Close & Archive [Month] ]`, `[ Relock Register ]` (§12), and `[ Use … ]` and `[ Keep … ]` in both mismatch prompts
+- **Nothing changed since the window read them:** the click goes on as usual
+- **Something changed:** any entry of the month (its closing balance needn't differ), or the opening balance, the lock or the closed state of one of the three months, or one of them was created. The opening of the month before or after doesn't count while it follows the month before it by itself: in a month never closed, with an opening not entered by hand. Nothing is closed, re-locked, carried or logged. A red message says what wasn't done and why, the window shows the months as they are now, and the user clicks again
+- **They can't be read:** nothing is done, and a red message says so
+- The month can't be edited during the check, and the clicked button can't be pressed twice
+- Only the app checks this. A change saved in another window in the same moment as the click can still be missed
 
 ---
 
@@ -522,6 +560,9 @@ There is no intermediate "acknowledged but not yet archived" suppression state. 
 - The **current month** is always editable
 - **Past months** are locked by default (read-only)
 - **Future months** have no register until the user creates one; once created via the Initialize modal (§11), the month is editable like any other `month_status = 'open'` month — no lock, no unlock flow required
+- A month is read-only from the moment Close & Archive or Relock Register is clicked, not only once it shows as locked. If the close or re-lock fails or is refused, it can be edited again (#155)
+- The database refuses changes to a locked month too, so a window that still shows it as open can't change it: adding, editing, voiding or moving an entry, changing a status, and changing the opening balance. That window shows a red message with the reason, and then the month as locked. A cell still open there closes as Escape does (#155)
+- One change to a locked month's entries or opening balance is allowed: the opening that a close or a re-lock carries forward (§11). The database accepts it only when it equals the closing balance of the month right before, that month is closed too, and the opening wasn't entered by hand (#155)
 
 ### Unlocking a Locked Month
 1. User navigates to a past month
@@ -531,8 +572,8 @@ There is no intermediate "acknowledged but not yet archived" suppression state. 
 5. User confirms → month becomes editable until the user re-locks it
 6. Every save in an unlocked past month writes an audit entry
 7. While unlocked, the month shows `⚠️ Editing a closed register. All changes are logged.` with a `[ Relock Register ]` button
-8. A month cannot be re-locked while any transaction is uncleared (void rows count as resolved). The refusal reads: *"Cannot re-lock while uncleared transactions exist. Please clear or void all transactions before re-locking."*
-9. After a successful re-lock, the lock bar briefly shows *"Success! [Month] has been re-locked."*, followed by any carried-forward openings (§11), e.g. *"November's opening updated to $X."*, one sentence per updated month. If the cascade stopped at a hand-entered opening: *"[Month]'s opening was entered by hand and was not changed."* No change, no extra text. It then returns to the locked bar. No click is needed.
+8. A month cannot be re-locked while any transaction is uncleared (void rows count as resolved). The refusal reads: *"Cannot re-lock while uncleared transactions exist. Please clear or void all transactions before re-locking."* In a window that is out of date it isn't re-locked either (§11, A Window That Is Out of Date)
+9. After a successful re-lock, the lock bar briefly shows *"Success! [Month] has been re-locked."*, followed by any carried-forward openings (§11), e.g. *"November's opening updated to $X."*, one sentence per updated month. If the carry stopped at a hand-entered opening: *"[Month]'s opening was entered by hand and was not changed."* If it stopped at a month that was closed before and is open now (a close only): *"[Month] was closed before and is open now, so its opening was not changed. Check it there."* If it stopped at a closed month after a missing one: *"[Month] is closed and the month before it isn't set up, so its opening was not changed."* No change, no extra text. It then returns to the locked bar. No click is needed. If the user has gone to another month by then, the message shows there.
 
 The month stays unlocked until the user re-locks it; it never re-locks on its own. (Revised 2026-12-05: the former "auto-re-locks at end of session" rule was never implemented and is retired.)
 
@@ -775,7 +816,8 @@ status          TEXT CHECK (status IN (
 debit           NUMERIC(12,2) CHECK (debit > 0)   -- mutually exclusive with credit
 credit          NUMERIC(12,2) CHECK (credit > 0)  -- mutually exclusive with debit
 -- balance column is NOT stored — always computed on read
-notes           TEXT              -- free text only: confirmation numbers, descriptions, user notes
+notes           TEXT              -- free text only: descriptions, user notes
+confirmation_number TEXT          -- optional free text; independent of scheduled_date and status
 scheduled_date  DATE              -- user-set via Column J date picker; drives scheduled/in_flight status; single source of truth for all scheduling behavior
 created_at      TIMESTAMPTZ DEFAULT now()
 updated_at      TIMESTAMPTZ DEFAULT now()
@@ -802,6 +844,8 @@ timestamp       TIMESTAMPTZ DEFAULT now() NOT NULL
 ```
 
 ### Balance Computation (Application Layer — Never SQL Stored)
+The database works out one closing balance itself, only to check the opening a close or a re-lock carries into a locked month (§12, migration 012). It is never stored.
+
 ```typescript
 function computeRunningBalance(
   openingBalance: number,
@@ -861,7 +905,7 @@ const isFullyReconciled =
 │  ⚠️ Reconciliation needed  |  $146.23 gap  |  8 scheduled                 │
 │     1 pending  |  0 unsynced                                               │
 ├───────────────────────────────────────────────────────────────────────────┤
-│  [Check#] [Date] [Description──────] [S] [-] [+] [Bal] [Notes] [Sched.] │
+│  [#] [Check#] [Date] [Description──] [S] [-] [+] [Bal] [Notes] [Conf.#] [Sched.] │
 │  ───────────────────────────────────────────────────────────────────────  │
 │  rows...                                                                   │
 ├───────────────────────────────────────────────────────────────────────────┤
@@ -899,19 +943,45 @@ When reconciled (all non-void transactions cleared):
 | `void` | All text struck through, row grayed out |
 
 ### Inline Editing
-- Click any editable cell → cell becomes an input field
-- Tab key moves to next editable cell in row
-- Enter key saves current cell
+- The register is a grid of cells, blank rows included. Click a cell to edit it, or move to it and type: typing replaces its text. Enter or F2 opens a cell with its text
+- Tab saves the cell and moves on: Check # → Date → Description → Status → Debit → Credit → Notes → Confirmation # → Sched. Date, then the next row's Check #. Shift+Tab goes back the same way
+- Smart skips, both ways: with a Debit entered, Tab skips Credit; with a Credit entered, it skips Debit and Credit (Status ↔ Notes)
+- Enter key saves current cell and stays on it; on a new row it also stores the row
+- Delete or Backspace on a cell opens it empty; pasting into a cell opens it with the pasted text (dates are typed or picked)
 - Escape key cancels edit and reverts to prior value
-- Autosave on blur (clicking away from cell)
-- Debit and credit fields disable each other reactively
+- An open Opening Balance field belongs to the month it was opened in. Going to another month, or closing or re-locking the month, cancels it as Escape does: the field closes and nothing is saved (#152)
+- Autosave on blur (clicking away from cell). Switching to another window doesn't count: the cell stays open
+- Arrow keys move between cells when none is being edited
+- Debit and credit fields disable each other reactively; clearing one frees the other
+- A value that breaks a §17 rule isn't saved, and a message under the cell says why. A message under a cell stays while you are on that cell, until you fix the value or press Escape. Once you leave the cell, the message goes by itself within about 5 seconds
+- Tab enters the grid at one cell. To leave it with the keyboard, press Escape, then Tab
+- Void rows and locked months take no typing
+
+### Row Numbers, Cut, Copy and Paste
+- A row-number column comes first. Clicking a number, or Shift+Space in a cell, selects the whole row and highlights it. Moving to another cell, or Escape, clears the selection
+- Ctrl+X cuts the row and Ctrl+C copies it, from any of its cells or with the row selected. Ctrl+V on another row pastes it directly above that row. This works in a cell you clicked into as well, until you change its text; from then on the keys are for the text. Marked text is always cut or copied as text. Right-clicking a row offers the same: Cut row, Copy row, Paste above this row. A line above the grid says how
+- One row is on the clipboard at a time, within the month shown. It has a dashed outline until it's pasted or Escape clears it. Pasting twice in a row doesn't paste twice: copy the row again first
+- Rows are pasted only on a row with the same date. On any other row, blank rows included, the paste is refused with a message: rows move only within the same date, and a wrong date is fixed by editing the Date cell
+- A copy is a new entry: it keeps the date, description, debit or credit, and notes, starts as Recorded, and has no check number, confirmation number or scheduled date
+- A void row can be copied, but not cut, and nothing can be pasted above it. A locked month offers no cut, copy or paste
+- In a closed month unlocked for editing, a move writes one `edited` audit entry for the moved row (field `row_order`, before and after). A copy is an added entry and writes none, like any other added entry
+
+### Sorting by Column
+- Clicking a column's header sorts the register by that column, lowest first; clicking it again sorts highest first; a third click clears the sort. Clicking another header sorts by that column instead. The row-number column doesn't sort. The headers work from the keyboard: Tab to one, then Enter or Space (#129)
+- The sorted header shows an arrow and carries `aria-sort`. The line above the grid says which sort is on, with a Clear sort button. That line keeps one height, so the headers don't move between clicks
+- A sort is a view. The saved order, every running balance and the header balances stay the same: each row shows the balance it has in register order
+- Empty cells go last in both directions, and rows with equal values keep register order. Status sorts in §7's order, Recorded to Void
+- While a sort is on, blank rows and "Add 50 rows" are hidden. A new row you have started and that isn't saved yet stays at the bottom, so its typing is never hidden
+- While a sort is on, rows can't be cut, copied or pasted, and the line above the grid says why. A row that was already cut or copied stays on the clipboard for after the sort is cleared. Cells can still be edited. No row moves while focus is in the grid, whatever is saved; once focus leaves it, the rows are sorted again
+- Every click on a header, and Clear sort, shows the list from its first row. Clearing the sort brings back register order and the blank rows, from row 1
+- The sort is never saved. A reload, or going to another month, shows register order
+- A locked month can be sorted too, and stays read-only. Its line says how to sort or which sort is on, and nothing about blank rows or moving rows
 
 ### Sched. Date Field (Column J)
 - **Edit mode:** HTML date picker input; narrow column (date only, no label text)
 - **Clear button:** × appears next to the input when a date is set; `onMouseDown` clears the field without triggering blur-save prematurely
 - **Read mode:** Formatted date (`MM/DD/YYYY`) if set; empty cell if null
-- **Tab order (new row):** Notes → Sched. Date → Save (Tab/Enter on Sched. Date submits the row)
-- **Tab order (edit row):** Notes → Sched. Date → blur triggers autosave
+- **Tab order:** Notes → Confirmation # → Sched. Date → the next row's Check #; each cell saves as you leave it
 - **Status icon preview:** Scheduled icon appears in Column E while editing as soon as a date is typed — no save required
 - **Status dropdown:** `Scheduled` option appears in the dropdown only when `scheduled_date IS NOT NULL`; hidden when null (no date = no scheduled state possible)
 
@@ -950,6 +1020,13 @@ All entries are read-only.
 | At least one of Debit/Credit | Row must have either debit or credit to compute balance |
 | Notes | Free text; no format constraints; no effect on status |
 | Sched. Date | Optional; valid date; stored as `YYYY-MM-DD`; drives `scheduled`/`in_flight` status on save |
+
+**How an amount may be typed** (#148). The whole text has to be one amount: it is never read in part and never rounded, so what is saved is what was typed.
+- Accepted: `25`, `25.`, `25.5`, `25.50`, `.50`, `1234.50`, `1,234.50`, with or without a `$` in front, and with spaces before or after
+- A comma only separates thousands: `25,00` and `1,23` are refused
+- More than 2 decimals is refused, not rounded: `12.345`
+- Anything else in the text is refused: `1o0`, `12.5.0`, `1-2`
+- The opening balance, typed in the register or in the Initialize form, follows the same rule and can also be 0 or negative (`-25.00` or `-$25.00`). A refused one isn't saved: a message by the field says why, and the field stays open with its text
 
 ### Balance Validation
 | Rule |

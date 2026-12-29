@@ -1,118 +1,215 @@
 // ============================================================
-// TransactionTable — full register table with running balance
-// SPEC §6: columns B–I; §11: row limit 220; §9: Formula D
+// TransactionTable — the register: the line above it, headers, opening balance row, and the
+// grid of rows. The headers sort the grid as a view (#129).
+// SPEC §6: columns; §11: row behavior; §9: Formula D; §16: sorting
 // ============================================================
 
-import { useState, useRef, useLayoutEffect } from 'react'
-import { computeRunningBalance, formatCurrency } from '@/lib/balance'
-import { TransactionRow, NewTransactionRow } from './TransactionRow'
-import { findLandingTransactionId, todayIso } from './landingRow'
-import { nextRowOrder as nextRowOrderFor } from '@/lib/rowOrder'
-import type { DbTransaction, DbRegister } from '@/types'
+import { useState, useRef, useEffect, useLayoutEffect } from 'react'
+import { formatCurrency, parseAmount } from '@/lib/balance'
+import { RegisterGrid, type RegisterGridProps } from './RegisterGrid'
+import { findLandingTransactionId, openingScrollTop, shouldPlaceRegister, todayIso, type Landing } from './landingRow'
+import { COLUMN_ORDER, OPENING_MESSAGE, type GridField } from './gridModel'
+import type { NewEntry } from './rowSaver'
+import { nextSort, sortNotice, type ColumnSort } from './sortView'
+import type { DbTransaction } from '@/types'
 
-interface TransactionTableProps {
-  register: DbRegister
-  transactions: DbTransaction[]
-  isLocked: boolean
-  onSave: (id: string, changes: Partial<DbTransaction>) => void
-  onVoid: (id: string) => void
-  onCreate: (payload: {
-    register_id: string
-    row_order: number
-    date: string
-    description: string
-    debit?: number | null
-    credit?: number | null
-    check_number?: number | null
-    notes?: string | null
-    scheduled_date?: string | null
-    confirmation_number?: string | null
-  }) => void
+interface TransactionTableProps extends Omit<RegisterGridProps, 'onCreate' | 'sort'> {
+  onCreate: (payload: NewEntry & { register_id: string }) => Promise<DbTransaction | null>
   onOpeningBalanceChange: (newBalance: number) => void
 }
 
-const MAX_ROWS = 220
+const HEADER: Record<GridField, { text: string; className: string }> = {
+  check_number: { text: 'Check #', className: 'text-center w-24' },
+  date: { text: 'Date', className: 'text-left w-32' },
+  description: { text: 'Description', className: 'text-left' },
+  status: { text: 'Status', className: 'text-center w-20' },
+  debit: { text: 'Debit (–)', className: 'text-right w-32' },
+  credit: { text: 'Credit (+)', className: 'text-right w-32' },
+  balance: { text: 'Balance', className: 'text-right w-36' },
+  notes: { text: 'Notes', className: 'text-left w-44' },
+  confirmation_number: { text: 'Confirmation #', className: 'text-left w-36' },
+  scheduled_date: { text: 'Sched. Date', className: 'text-left w-32' },
+}
 
 export function TransactionTable({
   register,
   transactions,
   isLocked,
+  showBlankRows,
   onSave,
   onVoid,
+  onReorder,
   onCreate,
+  onSavingChange,
   onOpeningBalanceChange,
 }: TransactionTableProps) {
   const [editingOpeningBalance, setEditingOpeningBalance] = useState(false)
   const [openingBalanceDraft, setOpeningBalanceDraft] = useState('')
+  const [openingBalanceRefused, setOpeningBalanceRefused] = useState(false)
+  const openingBalanceRef = useRef<HTMLInputElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
-  const landedRegisterIdRef = useRef<string | null>(null)
+  // Where the register shown now was opened, and whether the user has done anything since
+  const landedRef = useRef<Landing | null>(null)
+  const usedSinceLandingRef = useRef(false)
 
-  // #61: when a register is first shown, open scrolled to its most recent entry dated on or
-  // before today. Once per register, so saves, edits and status changes (which change
-  // `transactions` but not the register) never move the view. Runs before paint (no jump).
+  // ---- Sort view (#129): held here only, so a reload or another month shows register order ----
+  const [sort, setSort] = useState<ColumnSort | null>(null)
+  const [shownRegisterId, setShownRegisterId] = useState(register.id)
+  const monthChanged = shownRegisterId !== register.id
+  if (monthChanged) {
+    setShownRegisterId(register.id)
+    setSort(null)
+  }
+
+  // An open opening-balance field belongs to its month: leaving or locking the month cancels it,
+  // as Escape does (#152, SPEC §16). During render, so the field never shows in another month.
+  if (editingOpeningBalance && (monthChanged || isLocked)) setEditingOpeningBalance(false)
+
+  /** A new order starts at its first row, and so does register order once the sort is cleared */
+  function changeSort(next: ColumnSort | null) {
+    setSort(next)
+    scrollRef.current!.scrollTop = 0
+  }
+
+  function clearSort(field: GridField) {
+    changeSort(null)
+    // The Clear sort button is gone, so the keyboard carries on from the column it was about
+    scrollRef.current?.querySelector<HTMLElement>(`th[data-sort="${field}"] button`)?.focus()
+  }
+
+  useEffect(() => {
+    const markUsed = () => { usedSinceLandingRef.current = true }
+    // 'click' too: assistive technology can press a button without a pointer or a key
+    const events = ['pointerdown', 'keydown', 'click']
+    events.forEach((type) => window.addEventListener(type, markUsed, true))
+    return () => events.forEach((type) => window.removeEventListener(type, markUsed, true))
+  }, [])
+
+  // Opens a register with its most recent entry dated on or before today in view (#61, #146,
+  // SPEC §11). shouldPlaceRegister says when. Runs on every render, because RegisterView draws
+  // the notices above the register and redraws this component with them. Before paint: no jump.
   useLayoutEffect(() => {
-    if (landedRegisterIdRef.current === register.id) return
+    const container = scrollRef.current
+    if (!container) return
+    const position = (): Landing => ({
+      registerId: register.id,
+      scrollTop: container.scrollTop,
+      visibleHeight: container.clientHeight,
+    })
+    if (!shouldPlaceRegister(landedRef.current, position(), usedSinceLandingRef.current)) return
     // Insurance only: RegisterView shows its loading screen while a month's transactions
     // load, so the table never sees another register's rows today. Vacuous for [].
     if (transactions.some((t) => t.register_id !== register.id)) return
-    landedRegisterIdRef.current = register.id
 
-    const container = scrollRef.current
-    if (!container) return
     const landingId = findLandingTransactionId(transactions, todayIso())
     const row = landingId
       ? container.querySelector<HTMLElement>(`tr[data-tx-id="${landingId}"]`) // ids are UUIDs
       : null
-    if (!row) {
-      container.scrollTop = 0
-      return
-    }
-    // Center the row in the visible area below the sticky header + opening-balance row.
     // Setting scrollTop on the container (not scrollIntoView) never scrolls the page itself;
     // the browser clamps the value to the scrollable range.
-    const headerHeight = container.querySelector('thead')?.getBoundingClientRect().height ?? 0
-    const rowTop = row.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop
-    const visibleBelowHeader = container.clientHeight - headerHeight
-    container.scrollTop = rowTop - headerHeight - (visibleBelowHeader - row.offsetHeight) / 2
-  }, [register.id, transactions])
-
-  const withBalances = computeRunningBalance(register.opening_balance, transactions)
-  // New entries land last on their own date (SPEC §11, #126)
-  const nextRowOrder = nextRowOrderFor(transactions)
-  const atLimit = transactions.length >= MAX_ROWS
+    const rowBox = row?.getBoundingClientRect()
+    container.scrollTop = rowBox
+      ? openingScrollTop({
+          rowTop: rowBox.top - container.getBoundingClientRect().top + container.scrollTop,
+          rowHeight: rowBox.height,
+          headerHeight: container.querySelector('thead')?.getBoundingClientRect().height ?? 0,
+          visibleHeight: container.clientHeight,
+        })
+      : 0
+    usedSinceLandingRef.current = false
+    landedRef.current = position()
+  })
 
   function handleOpeningBalanceSave() {
-    const n = parseFloat(openingBalanceDraft.replace(/[$,]/g, ''))
-    if (!isNaN(n)) onOpeningBalanceChange(n)
+    const amount = parseAmount(openingBalanceDraft)
+    setOpeningBalanceRefused(amount === null)
+    if (amount === null) {
+      openingBalanceRef.current?.focus() // it stays open to be fixed, also after a click on ✓
+      return
+    }
+    onOpeningBalanceChange(amount)
     setEditingOpeningBalance(false)
   }
 
-  // data-register-scroll: TransactionRow measures this container to place the status menu (#59)
+  // data-register-scroll: StatusCell measures this container to place the status menu (#59)
   return (
-    <div ref={scrollRef} className="overflow-auto flex-1" data-register-scroll>
-      <table className="w-full text-sm border-collapse min-w-[800px]">
+    <>
+    {/* One height, with room for two lines, so the headers don't move under the pointer between
+        the clicks of a sort */}
+    <div
+      className={`min-h-[41px] px-4 py-1 flex items-center gap-3 text-xs border-b ${
+        sort ? 'text-blue-900 bg-blue-50 border-blue-200' : 'text-slate-600 bg-slate-50 border-slate-200'
+      }`}
+    >
+      {/* Always there, so a screen reader announces the sort when its text changes */}
+      <p aria-live="polite" className={sort ? '' : 'sr-only'}>{sort && sortNotice(sort, isLocked)}</p>
+      {sort ? (
+        <button
+          type="button"
+          onClick={() => clearSort(sort.field)}
+          className="shrink-0 px-3 py-0.5 bg-white border border-blue-300 rounded-sm hover:bg-blue-100"
+        >
+          Clear sort
+        </button>
+      ) : (
+        <p>
+          {/* A locked month offers no cut or paste (#128) */}
+          {isLocked
+            ? 'To sort the register, click a column header.'
+            : 'To move a row within its date, click its number, press Ctrl+X, then press Ctrl+V on the row it should go above. Ctrl+C copies it instead. You can also right-click a row. To sort the register, click a column header.'}
+        </p>
+      )}
+    </div>
+    <div ref={scrollRef} className="overflow-auto flex-1 [scrollbar-gutter:stable]" data-register-scroll>
+      <table
+        role="grid"
+        aria-label="Check register"
+        aria-readonly={isLocked}
+        className="w-full text-sm border-collapse min-w-[800px]"
+      >
         <thead className="sticky top-0 z-20">
           <tr className="bg-slate-700 text-xs font-semibold text-slate-200 uppercase tracking-wider">
-            <th className="px-3 py-3 text-center w-24 whitespace-nowrap">Check #</th>
-            <th className="px-3 py-3 text-left w-32 whitespace-nowrap">Date</th>
-            <th className="px-3 py-3 text-left whitespace-nowrap">Description</th>
-            <th className="px-3 py-3 text-center w-20 whitespace-nowrap">Status</th>
-            <th className="px-3 py-3 text-right w-32 whitespace-nowrap">Debit (–)</th>
-            <th className="px-3 py-3 text-right w-32 whitespace-nowrap">Credit (+)</th>
-            <th className="px-3 py-3 text-right w-36 whitespace-nowrap">Balance</th>
-            <th className="px-3 py-3 text-left w-44 whitespace-nowrap">Notes</th>
-            <th className="px-3 py-3 text-left w-36 whitespace-nowrap">Confirmation #</th>
-            <th className="px-3 py-3 text-left w-32 whitespace-nowrap">Sched. Date</th>
+            <th className="px-2 py-3 text-center w-12" aria-label="Row number">#</th>
+            {COLUMN_ORDER.map((field) => {
+              const { text, className } = HEADER[field]
+              const direction = sort?.field === field ? sort.direction : null
+              return (
+                <th
+                  key={field}
+                  scope="col"
+                  data-sort={field}
+                  aria-sort={direction ?? 'none'}
+                  className={`relative p-0 whitespace-nowrap ${className}`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => changeSort(nextSort(sort, field))}
+                    className={`w-full px-3 py-3 uppercase tracking-wider [text-align:inherit] cursor-pointer hover:bg-slate-600 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white ${
+                      direction ? 'bg-slate-600 text-white' : ''
+                    }`}
+                  >
+                    {text}
+                    {/* Out of the text's way, so a sort never changes a column's width */}
+                    {direction && (
+                      <span aria-hidden="true" className="absolute right-0.5 top-1/2 -translate-y-1/2 text-[8px]">
+                        {direction === 'ascending' ? '▲' : '▼'}
+                      </span>
+                    )}
+                  </button>
+                </th>
+              )
+            })}
           </tr>
           {/* Opening balance row — sticky directly below column headers */}
           <tr className="group/ob bg-slate-200 border-b border-slate-300 text-xs text-slate-600 font-medium">
-            <td colSpan={6} className="px-3 py-1.5">
+            <td colSpan={7} className="px-3 py-1.5">
               <span className="italic">Opening Balance</span>
-              {/* Pencil icon — only visible on row hover, only when unlocked and not already editing */}
+              {/* Pencil icon — only visible on row hover, only when the month is editable and not already editing */}
               {!isLocked && !editingOpeningBalance && (
                 <button
                   onClick={() => {
                     setOpeningBalanceDraft(String(register.opening_balance))
+                    setOpeningBalanceRefused(false)
                     setEditingOpeningBalance(true)
                   }}
                   className="ml-2 opacity-0 group-hover/ob:opacity-40 hover:opacity-100! transition-opacity text-slate-500 hover:text-slate-800"
@@ -125,10 +222,11 @@ export function TransactionTable({
                 </button>
               )}
             </td>
-            <td className="px-3 py-1.5 text-right tabular-nums font-semibold text-slate-700">
+            <td className="relative px-3 py-1.5 text-right tabular-nums font-semibold text-slate-700">
               {editingOpeningBalance ? (
                 <span className="flex items-center justify-end gap-1">
                   <input
+                    ref={openingBalanceRef}
                     type="text"
                     value={openingBalanceDraft}
                     onChange={(e) => setOpeningBalanceDraft(e.target.value)}
@@ -155,40 +253,34 @@ export function TransactionTable({
               ) : (
                 formatCurrency(register.opening_balance)
               )}
+              {editingOpeningBalance && openingBalanceRefused && (
+                <span
+                  role="alert"
+                  className="absolute right-0 top-full max-w-xs w-max px-2 py-1 text-left text-xs font-normal text-red-700 bg-red-50 border border-red-200 rounded-sm shadow"
+                >
+                  {OPENING_MESSAGE}
+                </span>
+              )}
             </td>
             <td />
           </tr>
         </thead>
-        <tbody>
-          {withBalances.map((tx, i) => (
-            <TransactionRow
-              key={tx.id}
-              transaction={tx}
-              rowIndex={i}
-              isLocked={isLocked}
-              accountId={register.account_id}
-              onSave={onSave}
-              onVoid={onVoid}
-            />
-          ))}
-          {!atLimit && (
-            <NewTransactionRow
-              registerId={register.id}
-              nextRowOrder={nextRowOrder}
-              isLocked={isLocked}
-              accountId={register.account_id}
-              onCreate={onCreate}
-            />
-          )}
-          {atLimit && !isLocked && (
-            <tr>
-              <td colSpan={10} className="px-4 py-2 text-xs text-amber-600 text-center">
-                Maximum of {MAX_ROWS} transactions per month reached.
-              </td>
-            </tr>
-          )}
-        </tbody>
+        {/* key: another month starts with a fresh grid (its own blank rows, nothing half-typed) */}
+        <RegisterGrid
+          key={register.id}
+          register={register}
+          transactions={transactions}
+          isLocked={isLocked}
+          showBlankRows={showBlankRows}
+          sort={sort}
+          onSave={onSave}
+          onVoid={onVoid}
+          onReorder={onReorder}
+          onSavingChange={onSavingChange}
+          onCreate={(entry) => onCreate({ register_id: register.id, ...entry })}
+        />
       </table>
     </div>
+    </>
   )
 }

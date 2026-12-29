@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import { computeRunningBalance, currencyEq } from './balance'
+import { computeClosingBalance, computeRunningBalance, currencyEq } from './balance'
 import {
   compareRegisterRows,
   nextRowOrder,
+  placeAbove,
   rowOrderForDateChange,
   sortRegisterRows,
   withRowOrderForDateChange,
@@ -180,5 +181,98 @@ describe('withRowOrderForDateChange (#126, the save payload)', () => {
   it('sends the changes as they are when the save has no Date (e.g. a status change)', () => {
     const changes = { status: 'cleared' as const }
     expect(withRowOrderForDateChange(month[0], changes, month)).toEqual(changes)
+  })
+})
+
+describe('placeAbove (#128)', () => {
+  const month = [
+    tx('early', '2026-11-05', 1, { debit: 5 }),
+    tx('gas', '2026-11-12', 2, { debit: 40 }),
+    tx('lunch', '2026-11-12', 5, { debit: 12 }),
+    tx('groceries', '2026-11-12', 6, { credit: 7 }),
+    tx('coffee', '2026-11-12', 9, { debit: 3 }),
+    tx('late', '2026-11-20', 3, { debit: 100 }),
+  ]
+  type Placed = NonNullable<ReturnType<typeof placeAbove>>
+  const apply = (rows: DbTransaction[], { changes }: Placed) =>
+    sortRegisterRows(
+      rows.map((r) => ({ ...r, row_order: changes.find((c) => c.id === r.id)?.to ?? r.row_order })),
+    )
+  const ids = (rows: DbTransaction[]) => rows.map((r) => r.id)
+
+  it('moves a row up: it lands directly above the target and the rows between shift down', () => {
+    const placed = placeAbove(month, 'groceries', 'gas', 10)!
+    expect(placed).toEqual({
+      rowOrder: 2,
+      changes: [
+        { id: 'groceries', from: 6, to: 2 },
+        { id: 'gas', from: 2, to: 5 },
+        { id: 'lunch', from: 5, to: 6 },
+      ],
+    })
+    expect(ids(apply(month, placed))).toEqual(['early', 'groceries', 'gas', 'lunch', 'coffee', 'late'])
+  })
+
+  it('moves a row down: it lands directly above the target', () => {
+    const placed = placeAbove(month, 'gas', 'coffee', 10)!
+    expect(ids(apply(month, placed))).toEqual(['early', 'lunch', 'groceries', 'gas', 'coffee', 'late'])
+    expect(placed.rowOrder).toBe(6)
+  })
+
+  it('changes balances only between the two places, and never the closing balance', () => {
+    const balances = (rows: DbTransaction[]) =>
+      new Map(computeRunningBalance(1000, rows).map((r) => [r.id, r.balance as number]))
+    const before = balances(sortRegisterRows(month))
+    const after = balances(apply(month, placeAbove(month, 'groceries', 'gas', 10)!))
+    const changed = [...after].filter(([id, b]) => !currencyEq(b, before.get(id)!)).map(([id]) => id)
+    // gas 955, lunch 943, groceries 950 becomes groceries 1002, gas 962, lunch 950
+    expect(currencyEq(after.get('groceries')!, 1002)).toBe(true)
+    expect(currencyEq(after.get('gas')!, 962)).toBe(true)
+    expect(currencyEq(after.get('lunch')!, 950)).toBe(true)
+    expect(changed.sort()).toEqual(['gas', 'groceries', 'lunch'])
+    expect(currencyEq(computeClosingBalance(1000, month), after.get('late')!)).toBe(true)
+  })
+
+  it('needs no save when the row is already there', () => {
+    expect(placeAbove(month, 'gas', 'lunch', 10)?.changes).toEqual([])
+    expect(placeAbove(month, 'gas', 'gas', 10)?.changes).toEqual([])
+  })
+
+  it('refuses a target on another date, and a target that is gone', () => {
+    expect(placeAbove(month, 'gas', 'late', 10)).toBeNull()
+    expect(placeAbove(month, 'gas', 'nowhere', 10)).toBeNull()
+  })
+
+  it('makes room for a new row: it takes the target\'s place, and only rows below it on that date shift', () => {
+    const placed = placeAbove(month, 'copy', 'groceries', 10)!
+    expect(placed).toEqual({
+      rowOrder: 6,
+      changes: [
+        { id: 'groceries', from: 6, to: 9 },
+        { id: 'coffee', from: 9, to: 10 },
+      ],
+    })
+    // Before the copy is stored, the order on screen is unchanged
+    expect(ids(apply(month, placed))).toEqual(ids(sortRegisterRows(month)))
+    const copy = tx('copy', '2026-11-12', placed.rowOrder)
+    expect(ids(sortRegisterRows([...apply(month, placed), copy]))).toEqual([
+      'early', 'gas', 'lunch', 'copy', 'groceries', 'coffee', 'late',
+    ])
+  })
+
+  it('numbers the date afresh when two of its rows share a row_order', () => {
+    const tied = [
+      tx('a', '2026-11-12', 4, {}, '2026-11-12T08:00:00Z'),
+      tx('b', '2026-11-12', 4, {}, '2026-11-12T09:00:00Z'),
+      tx('c', '2026-11-12', 5),
+    ]
+    const placed = placeAbove(tied, 'b', 'a', 6)!
+    expect(ids(apply(tied, placed))).toEqual(['b', 'a', 'c'])
+    expect(placed.changes.map((c) => c.to)).toEqual([6, 7, 8])
+  })
+
+  it('works from the register order, whatever order the rows arrive in', () => {
+    const placed = placeAbove([...month].reverse(), 'coffee', 'gas', 10)!
+    expect(ids(apply(month, placed))).toEqual(['early', 'coffee', 'gas', 'lunch', 'groceries', 'late'])
   })
 })

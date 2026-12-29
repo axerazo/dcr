@@ -25,6 +25,21 @@ describe('describeSaveError (#119)', () => {
     expect(describeSaveError('void', new Error('x'), 'Rent')).toBe('"Rent" wasn\'t marked void. Details: x')
   })
 
+  it('says the order is unchanged on a failed move (#128)', () => {
+    expect(describeSaveError('move', new Error('x'), 'Rent')).toBe(
+      '"Rent" wasn\'t moved, so the rows are still in the last saved order. Details: x',
+    )
+  })
+
+  it('names the month on a failed opening balance (#154)', () => {
+    expect(describeSaveError('opening', new Error('x'), 'December')).toBe(
+      "December's new opening balance wasn't saved, so the register still shows the last saved one. Details: x",
+    )
+    expect(describeSaveError('opening', {})).toBe(
+      "The new opening balance wasn't saved, so the register still shows the last saved one.",
+    )
+  })
+
   it('still gives a message with no description and no error detail', () => {
     expect(describeSaveError('edit', undefined, '  ')).toBe(
       "Your change wasn't saved, so the row still shows the last saved values.",

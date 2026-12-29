@@ -43,6 +43,8 @@ jobs:
     # Deliberately a separate job from `verify`, not extra steps on it: the unit
     # suite stays fast, and a Playwright failure is distinguishable at a glance.
     #
+    # flake-check.yml repeats this setup; change both together.
+    #
     # No secrets are required. The Supabase keys this job writes into .env.test
     # are the CLI's public demo keys — the same fixed JWTs every local stack
     # ships with. Nothing here is missing; do not add a secret.
@@ -65,7 +67,20 @@ jobs:
           version: 2.122.0
 
       - name: Start Supabase
-        run: supabase start
+        # Supabase's ports (54320-54329) are in the range Linux hands to outgoing connections,
+        # so a download could take 54322 before the database did. Reserving them prevents that.
+        #
+        # One retry of the start, never of the tests, for anything else (the image registry
+        # being busy, say). A closed connection holds its port for 60 seconds, hence the 75.
+        # If the second start fails too, the job is red.
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
+          supabase start || {
+            echo "::warning::Supabase didn't start. Trying once more in 75 seconds."
+            supabase stop --no-backup || true
+            sleep 75
+            supabase start
+          }
 
       - name: Write .env.test
         # Generated from the running stack rather than committed CI values, so

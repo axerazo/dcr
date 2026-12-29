@@ -6,6 +6,8 @@ import {
   computeClosingBalance,
   isInFlight,
   currencyEq,
+  parseAmount,
+  parseCurrencyInput,
 } from './balance'
 import type { DbTransaction } from '@/types'
 
@@ -277,5 +279,64 @@ describe('currencyEq', () => {
   it('works symmetrically for negative differences', () => {
     expect(currencyEq(100, 99.996)).toBe(true)
     expect(currencyEq(100, 99.993)).toBe(false)
+  })
+})
+
+// ── Typed amounts (SPEC §17, #148) ──────────────────────────────────────────
+
+const WHOLE_AMOUNTS: [string, number][] = [
+  ['25', 25],
+  ['25.5', 25.5],
+  ['25.50', 25.5],
+  ['25.', 25],
+  ['.50', 0.5],
+  ['0.01', 0.01],
+  ['1234.50', 1234.5],
+  ['2,500.00', 2500],
+  ['1,234,567.89', 1234567.89],
+  ['$25', 25],
+  ['$1,234.50', 1234.5],
+  ['$ 1,234.50', 1234.5], // how Excel's accounting format is copied
+  ['  25.00  ', 25],
+  ['9999999999.99', 9999999999.99], // the most the column holds
+]
+
+const NOT_AMOUNTS = [
+  '', ' ', '.', '$', '-', ',',
+  '1o0', '10abc', 'abc', '12.5.0', '1-2', '25-', // part of it would read as a number
+  '25,00', '1,23', '1,2345', '12,34.50', '1234,567', ',500', '1,,234', '0,500', '1.234,50', // commas
+  '12.345', '1,234.567', '0.001', '25.000', '.505', // decimals
+  '1 234', '25 .50', '25.00 30.00', // spaces inside
+  '1e3', '0x10', 'Infinity', 'NaN', '+25', '--5', '$$5', '(25.00)', '25%', '25 USD',
+]
+
+describe('parseCurrencyInput (Debit and Credit)', () => {
+  it.each(WHOLE_AMOUNTS)('reads "%s" as %d', (text, amount) => {
+    expect(parseCurrencyInput(text)).toBe(amount)
+  })
+
+  it.each([...NOT_AMOUNTS, '0', '0.00', '$0', '-0', '-5', '-$1,234.50'])('refuses "%s"', (text) => {
+    expect(parseCurrencyInput(text)).toBeNull()
+  })
+})
+
+describe('parseAmount (the opening balance)', () => {
+  it.each([...WHOLE_AMOUNTS, ['0', 0], ['-0', 0], ['-25.00', -25], ['-$1,234.50', -1234.5], ['-.5', -0.5]] as [string, number][])(
+    'reads "%s" as %d',
+    (text, amount) => {
+      expect(parseAmount(text)).toBe(amount)
+    },
+  )
+
+  it.each([...NOT_AMOUNTS, ...NOT_AMOUNTS.map((text) => `-${text}`)])('refuses "%s"', (text) => {
+    expect(parseAmount(text)).toBeNull()
+  })
+
+  it('reads back every amount the register can store', () => {
+    for (let cents = 0; cents <= 200_000; cents += 7) {
+      const stored = cents / 100
+      expect(parseAmount(String(stored))).toBe(stored)
+      expect(parseAmount(stored.toFixed(2))).toBe(stored)
+    }
   })
 })

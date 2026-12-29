@@ -97,7 +97,7 @@ merged, the PR(s) that delivered it.
 | # | Journey | Priority | Spec file | Status |
 | --- | --- | --- | --- | --- |
 | CUJ-01 | Sign in and land on the current month's register | P0 | `e2e/setup/auth.setup.ts` + `e2e/01-auth.spec.ts` | Done (Wave 1, #3, #16) |
-| CUJ-02 | Record a transaction and see running balances update | P0 | `e2e/02-record-transaction.spec.ts` | Done (Wave 1, #5) |
+| CUJ-02 | Record a transaction and see running balances update; date order, cut and paste; sorting | P0 | `e2e/02-record-transaction.spec.ts` + `e2e/02-dates-cut-paste.spec.ts` + `e2e/02-sort-view.spec.ts` | Done (Wave 1, #5; grid lines #163) |
 | CUJ-03 | Void a transaction — strikethrough renders, voided amount drops out of balances | P0 | `e2e/03-void-transaction.spec.ts` | Done (Wave 1, #9) |
 | CUJ-04 | Month rollover — register auto-created, opening balance live-carries | P0 | `e2e/04-auto-carry.spec.ts` | Done (Wave 2, #15) |
 | CUJ-05 | Transaction status lifecycle — pending → cleared; available vs current balances diverge and reconverge | P1 | `e2e/05-status-lifecycle.spec.ts` | Done (Wave 2, #18; unblocked by #22) |
@@ -114,6 +114,14 @@ merged, the PR(s) that delivered it.
 Each journey below lists goal, preconditions, the essential path, and the oracle — what the
 test asserts to declare success. Steps are outlines, not scripts; the spec files are the
 executable source of truth.
+
+### Read-only month
+A month that is soft_closed or hard_closed and not unlocked for editing:
+- R1: The month shows its entries and no blank rows.
+- R2: Clicking into one entry's cell and typing opens no editor, and the value stays the same.
+- R3: No row has a status menu, so nothing can be voided.
+- R4: The opening balance has no edit control.
+**Traceability:** SPEC §11 (month status table, Row Behavior), §12 Locking Rules
 
 ### CUJ-01 — Sign in and land on the current month's register (P0)
 **Goal:** An existing user authenticates and arrives at their account's register for the
@@ -133,6 +141,41 @@ Formula D exactly.
 opening − debit + credit. Same invariant the golden suite proves at unit level, now verified
 through the assembled UI — one invariant, two layers of the pyramid.
 **Traceability:** SPEC §9 Formulas A/C/D.
+
+**Date order, cut and paste (#126, #128)**
+- **Preconditions:** The current month is open, with entries on three dates and at least three
+  entries on the middle date. Next month's register exists and its opening is auto-carried.
+- **Path:** Add an entry dated on the middle date and leave its row → change another entry's Date
+  to the middle date → cut an entry and paste it on another entry of the same date → reload →
+  check next month's opening → copy an entry and paste it on the same date → paste again → cut an
+  entry and paste it on another date.
+- **D1:** A new entry with an earlier date goes last on that date once you leave its row.
+- **D2:** Changing an entry's Date moves it to last on its new date.
+- **C1:** A cut row lands directly above the row you paste on, and is still there after a reload.
+- **C2:** Only the balances between the old and new place change. Actual Balance and next month's
+  opening don't.
+- **P1:** A copied row becomes a new Recorded entry directly above the row you paste on, and the
+  original is unchanged.
+- **P2:** Pasting on another date is refused with a message, and no row or date changes.
+- **P3:** Pasting twice in a row adds only one copy.
+- **Out of scope:** Which fields a copy keeps and void rows (unit tests cover those), and today's
+  date in a blank row (#142; unit tests cover its rule).
+- **Traceability:** SPEC §11 Row Behavior, §16 Row Numbers, Cut, Copy and Paste.
+
+**Sorting is only a view (#129)**
+- **Preconditions:** An open month with several entries whose register order differs from their
+  order by amount.
+- **Path:** Cut a row → click the Debit header → try to cut, copy and paste → edit a Debit →
+  click outside the grid → click the header again, then a third time → sort again → reload.
+- **S1:** The first click sorts lowest first, the second highest first, and the third brings back
+  register order with row 1 in view.
+- **S2:** Sorting changes no entry's running balance and no header balance.
+- **S3:** While sorted, blank rows are hidden, and cut, copy and paste are refused with a message.
+  Clearing the sort brings them all back.
+- **S4:** After a reload, the month shows register order.
+- **S5:** After an edit while sorted, no row moves until you click outside the grid.
+- **Out of scope:** The sort order of each column and where empty cells go (unit tests).
+- **Traceability:** SPEC §16 Sorting by Column.
 
 ### CUJ-03 — Void a transaction (P0)
 **Goal:** User voids an erroneous entry; the record stays visible but no longer counts
@@ -184,11 +227,17 @@ appears (bridging into CUJ-06).
 ### CUJ-06 — Close & Archive (P1)
 **Goal:** User closes a fully reconciled month; the register locks and the lifecycle cascades.
 **Preconditions:** Register with all transactions cleared (ready_to_close); next-month
-register exists.
-**Path:** Accept the close prompt → Close & Archive.
-**Oracle:** Month shows the closed/locked banner; editing affordances disabled; next month's
-opening balance equals the closing balance and is frozen from this month's perspective; if a
-prior soft-closed month existed, it is promoted to hard_closed (Direction A).
+register exists. The previous month is soft closed.
+**Path:** Accept the close prompt → Close & Archive → click an entry's cell and type → go to next
+month → go back to the previous month
+**Oracle:**
+- L1: the close prompt shows the all-cleared line, the final balance, and Not Yet and Close &
+  Archive [Month].
+- L2: after Close & Archive, the archived bar and Reopen [Month] show.
+- L3: the month is read-only. See Read-only month in §4.
+- L4: next month's opening equals this month's closing balance.
+- L5: the prior archived month becomes locked: lock bar and Unlock to Edit, with no archived bar
+  and no Reopen.
 **Traceability:** SPEC §11–§12 close flow.
 
 ### CUJ-07 — Unlock, edit, re-lock (P2)
@@ -197,17 +246,18 @@ is refused while any transaction in that month is uncleared.
 **Preconditions:** Three consecutive months, with the current month last: two months back
 (e.g. Oct) is hard_closed and all its transactions are cleared; the previous month (e.g. Nov)
 is soft_closed; the current month (e.g. Dec) is open.
-**Path:** Navigate to the hard-closed month → Unlock to Edit → Cancel → Unlock to Edit →
-Unlock & Edit → add up to 4 transactions, at least one left uncleared → Relock (with an
-uncleared row present) → clear or void the remaining uncleared rows → Relock.
+**Path:** Navigate to the hard-closed month → click an entry's cell and type → Unlock to Edit →
+Cancel → Unlock to Edit → Unlock & Edit → add up to 4 transactions, at least one left uncleared →
+Relock (with an uncleared row present) → clear or void the remaining uncleared rows → Relock.
 **Oracle:**
 - L1: Before unlocking, the month shows the lock bar "🔒 Locked — This register is closed" with
-  an Unlock to Edit button, and the month is read-only.
+  an Unlock to Edit button, and the month is read-only. See Read-only month in §4.
 - L2: Clicking Unlock to Edit shows the confirmation dialog "You are about to edit a closed
   register. All changes will be logged with a timestamp. Continue?" with Cancel and Unlock & Edit.
 - L3: After Cancel, the dialog closes and the month is unchanged (L1's state).
 - L4: After Unlock & Edit, the month is editable and shows "⚠️ Editing a closed register. All
-  changes are logged." with a Relock Register button.
+  changes are logged." with a Relock Register button. Blank rows show below the entries and take
+  typing.
 - L5: Relock with an uncleared row present is refused. The user sees "Cannot re-lock while
   uncleared transactions exist. Please clear or void all transactions before re-locking.", and
   the month stays editable (L4's state).

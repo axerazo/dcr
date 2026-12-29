@@ -10,6 +10,9 @@
 //   New entry      row_order = the month's highest + 1 → last on its own date
 //   Date edit      row_order = the month's highest + 1 in the same save →
 //                  last on its new date
+//   Cut and paste  the rows between the old and new place swap row_orders (#128)
+//   Copy and paste the rows from the paste down each take the next row_order, and
+//                  the copy takes the one that frees up (#128)
 //
 // Running balances are computed by the engine (computeRunningBalance in
 // balance.ts) over rows in this order; nothing here touches balances.
@@ -70,4 +73,49 @@ export function withRowOrderForDateChange<C extends Partial<DbTransaction>>(
 ): C & { row_order?: number } {
   const moved = rowOrderForDateChange(row, changes.date, monthRows)
   return moved === null ? changes : { ...changes, row_order: moved }
+}
+
+/** One row's new place. `from` is what the database must still hold for the save to go through. */
+export interface RowOrderChange {
+  id: string
+  from: number
+  to: number
+}
+
+/**
+ * The saves that put a row directly above `targetId` on the target's date (#128): a row that is
+ * already on that date moves there; any other id is a new row. Only that date's rows change, and
+ * only those whose place changes. Returns null when there is no such target, or when the row to
+ * move has another date: a move never changes a date.
+ *
+ * `free`: the lowest row_order the month isn't using. A new row needs one more than its date has.
+ */
+export function placeAbove(
+  monthRows: ReadonlyArray<OrderedRow & { id: string }>,
+  rowId: string,
+  targetId: string,
+  free: number,
+): { rowOrder: number; changes: RowOrderChange[] } | null {
+  const target = monthRows.find((r) => r.id === targetId)
+  const moving = monthRows.find((r) => r.id === rowId)
+  if (!target || (moving && moving.date !== target.date)) return null
+
+  const day = sortRegisterRows(monthRows.filter((r) => r.date === target.date))
+  let places = day.map((r) => r.row_order)
+  if (!moving) places.push(free)
+  // Two rows sharing a place can't be told apart by swapping places, so number the day afresh
+  if (new Set(places).size < places.length) places = places.map((_, i) => free + i)
+
+  let wanted = day.map((r) => r.id)
+  if (rowId !== targetId) {
+    wanted = wanted.filter((id) => id !== rowId)
+    wanted.splice(wanted.indexOf(targetId), 0, rowId)
+  }
+  const before = new Map(day.map((r) => [r.id, r.row_order]))
+  return {
+    rowOrder: places[wanted.indexOf(rowId)],
+    changes: wanted
+      .map((id, i) => ({ id, from: before.get(id), to: places[i] }))
+      .filter((c): c is RowOrderChange => c.from !== undefined && c.from !== c.to),
+  }
 }
