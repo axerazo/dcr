@@ -430,6 +430,8 @@ Audit entry created for every status transition
 - No manual input accepted
 - Displays per month: opening balance, total credits, total debits, net change, closing balance
 - Annual totals row at bottom
+- Every figure is the one the month's own register shows. The amounts are read again each time the tab is opened, once every change still being saved is stored, with its carry into later months and any new month (below). Until then it says that it is loading, so it never shows old amounts. If a save fails, its red message shows above the summary, with the amounts that are really stored (#172)
+- If the amounts can't be read, it says so and shows none. Opening it creates no register
 
 ### Month Status State Machine
 

@@ -1,17 +1,25 @@
 // ============================================================
 // YearlySummary — read-only derived view across all 12 months
 // SPEC §5: no manual input; derived from registers + transactions
+//
+// SPEC §11 (Yearly Summary Tab; #172): it is read from the database each time it is opened, once
+// everything that was still being saved is stored. Until then it says that it is loading, so it
+// never shows amounts from before a change.
 // ============================================================
 
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { computeCurrentBalance, formatCurrency } from '@/lib/balance'
+import { readFailed } from './monthRead'
 import { MONTH_NAMES } from '@/types'
 import type { DbRegister, DbTransaction } from '@/types'
 
 interface YearlySummaryProps {
   accountId: string
   year: number
+  /** A change, or its carry into later months, is still being saved */
+  isSaving: boolean
 }
 
 interface MonthRow {
@@ -23,9 +31,23 @@ interface MonthRow {
   closing_balance: number
 }
 
-export function YearlySummary({ accountId, year }: YearlySummaryProps) {
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['yearly-summary', accountId, year],
+export function YearlySummary({ accountId, year, isSaving }: YearlySummaryProps) {
+  if (isSaving) return <Loading />
+  return <StoredSummary key={`${accountId}:${year}`} accountId={accountId} year={year} />
+}
+
+function Loading() {
+  return <div className="p-8 text-center text-slate-400">Loading yearly summary…</div>
+}
+
+function StoredSummary({ accountId, year }: Omit<YearlySummaryProps, 'isSaving'>) {
+  // New on each visit, so neither an earlier read, also one still on its way, nor the service
+  // worker's cache answers this one (see storedMonth.ts)
+  const [notCached] = useState(() => crypto.randomUUID())
+  const read = useQuery({
+    queryKey: ['yearly-summary', accountId, year, notCached],
+    staleTime: Infinity, // nothing changes while it is on screen
+    gcTime: 0,
     queryFn: async (): Promise<MonthRow[]> => {
       // Fetch all registers for this account + year
       const { data: registers, error: regErr } = await supabase
@@ -33,16 +55,17 @@ export function YearlySummary({ accountId, year }: YearlySummaryProps) {
         .select('*')
         .eq('account_id', accountId)
         .eq('year', year)
+        .neq('id', notCached)
         .order('month')
       if (regErr) throw regErr
 
-      const rows: MonthRow[] = []
-      for (const reg of (registers ?? []) as DbRegister[]) {
+      return Promise.all(((registers ?? []) as DbRegister[]).map(async (reg) => {
         const { data: txs, error: txErr } = await supabase
           .from('transactions')
           .select('*')
           .eq('register_id', reg.id)
           .neq('status', 'void')
+          .neq('id', notCached)
         if (txErr) throw txErr
 
         const txList = (txs ?? []) as DbTransaction[]
@@ -50,23 +73,22 @@ export function YearlySummary({ accountId, year }: YearlySummaryProps) {
         const total_debits = txList.reduce((s, t) => s + (t.debit ?? 0), 0)
         const closing_balance = computeCurrentBalance(reg.opening_balance, txList)
 
-        rows.push({
+        return {
           month: reg.month,
           opening_balance: reg.opening_balance,
           total_credits,
           total_debits,
           net_change: closing_balance - reg.opening_balance,
           closing_balance,
-        })
-      }
-
-      return rows
+        }
+      }))
     },
   })
+  const { data } = read
 
-  if (isLoading) return <div className="p-8 text-center text-slate-400">Loading yearly summary…</div>
-  if (error) return <div className="p-8 text-center text-red-500">Failed to load yearly summary.</div>
-  if (!data || data.length === 0) {
+  if (readFailed(read)) return <div className="p-8 text-center text-red-500">Failed to load yearly summary.</div>
+  if (!data) return <Loading />
+  if (data.length === 0) {
     return (
       <div className="p-8 text-center text-slate-400">
         No register data for {year}. Navigate to a month and start entering transactions.

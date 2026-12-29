@@ -199,11 +199,12 @@
 
 - **A new month waits without an end for a save that never answers** (plan)
   - Found by the #169 checker (2026-12-28) in a stand-in, by holding a save (or the audit entry that belongs to it) forever. The "Preparing" screen stays, with no message, until the browser gives up on the request or the page is reloaded. A save that fails ends the wait, with its red message.
+  - The Yearly Summary waits the same way, on "Loading yearly summary…" (#172). Without a connection, a change waits to be saved until it is back, and so does the summary.
   - Decide: after how long should a message say what it is waiting for?
 
-- **The Yearly Summary asks for a month that doesn't exist** (build)
-  - Found by the #169 checker (2026-12-28) in a stand-in; `main` did the same. On the Yearly Summary, when an earlier year has a register, the app tries to create a "month 0". The database refuses it, and nothing shows.
-  - Proposed: fix it with #172. Don't create anything on that page.
+- **The Yearly Summary leaves out months without a register** (plan)
+  - Found while building #172 (2026-12-28), read from the code. TEST_PLAN §4 CUJ-12 says "months without registers render as such", and SPEC §5 calls it a view "across all 12 monthly registers". The app lists only the months that have one.
+  - Decide with CUJ-12's oracle lines: show the other months as empty rows, or say in the SPEC that they are left out?
 
 - **The Initialize form can show for a moment for the second month** (UI-only)
   - Found by the #169 checker (2026-12-28) in a stand-in; `main` did the same. Create an account's first register and click the next month before that save is back: its Initialize form shows until then, and then the month opens at the right balance.
