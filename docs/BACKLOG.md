@@ -102,6 +102,18 @@
   - Proposed: run the CI E2E job on pushes to `main` only.
   - For whoever builds it: "E2E (Playwright)" is a required check in the `main` ruleset, so decide with Alex whether it leaves that list. A job skipped by its own `if` counts as passed; one whose workflow never starts leaves the PR waiting. The job also uploads the tested build (`dcr-build-<sha>`) and its own Playwright report, which a PR would no longer have. CLAUDE.md ("PR flow", "E2E target") describes both jobs and needs the same change.
 
+- **npm audit warnings in the build tools** (build, January; added by Alex, 2026-12-28)
+  - `npm audit` on `main` 014821e reports 2 high and 4 moderate. `npm audit --omit=dev` reports 0: all six are in tools that run on a PC and on GitHub, not in the app.
+  - High: `exceljs` 4.4.0 brings in `unzipper` 0.10.14 ([GHSA-2756-j7rr-9464](https://github.com/advisories/GHSA-2756-j7rr-9464), every version up to 0.12.4). The risk is opening a harmful zip file. `scripts/extract-fixtures.mjs` is the only file that uses it, so until this is fixed, run it only on your own workbooks.
+  - Moderate: `vite-plugin-pwa` → `workbox-build` → `glob` and `minimatch`. They wait on a new `workbox-build`.
+  - **Don't run `npm audit fix --force`.** It would take `exceljs` back to 1.7.0 and `vite-plugin-pwa` back to 1.1.0.
+  - Options for `exceljs`: an `overrides` entry for a fixed `unzipper`, once there is one that `exceljs` works with, or another reader for the script.
+
+- **ESLint 9 is no longer supported; move to ESLint 10** (build, January; added by Alex, 2026-12-28)
+  - `npm install` warns about `eslint` 9.39.5. It still works, but gets no more updates.
+  - Checked on npm (2026-12-28): `eslint-plugin-react` is what blocks it. Its latest version, 7.37.5, accepts ESLint up to 9.7. `eslint-plugin-react-hooks` accepts 10 from version 7 (we have 5.2.0, and 7 adds rules, so expect new findings). `eslint-plugin-react-refresh` and `typescript-eslint` accept 10 already, and `@eslint/js` moves with it.
+  - Decide first: wait for `eslint-plugin-react`, replace it, or do without it.
+
 - **Agent safety rails: open follow-ups** (tooling; no legend tag applies)
   - Carried over from the retired end-of-day handoff note (2026-11-18) when the Evolution Brief moved into the repo (`docs/EVOLUTION_BRIEF.md`, 2026-12-02). None of them blocks step 1c.
   - **Alex, housekeeping:** back up `C:\workspace\dcr-dev\.claude\settings.local.json` before deleting that retired folder, if anything in it is worth keeping (PR #74 untracked the file). Not confirmed done as of 2026-12-02.
@@ -141,9 +153,9 @@
   - Found by the #146 checker (2026-12-22), read from the code, not seen on screen; `main` did the same before #146. A cleared month can open with the close prompt showing and its latest entry not fitting under it, so it opens scrolled. After "Not Yet" the whole month would fit, but the view stays where it was, with the first rows hidden.
   - SPEC §11: the view isn't placed again once the user has clicked. Decide whether dismissing a prompt should be an exception.
 
-- **Columns can move sideways when an In flight row comes or goes** (UI-only, plan)
-  - Found by the #151 checker (2026-12-28), read from the code. An In flight row has an extra cell at its end ("Payment date passed…"), and the table fits its columns to the rows it shows. So when a filter hides that row, or its status changes, every column can move a little, the box being typed in included.
-  - Proposed: show that note where it takes no width of its own, such as in the status icon's tooltip.
+- **The columns jump sideways when an In flight row comes or goes** (UI-only, needs-decision)
+  - Found by the #151 checker (2026-12-28) and measured in a browser: 101 px at a window width of 1440, 77 px at 1280. An In flight row has an extra cell at its end ("Payment date passed — awaiting bank confirmation"), and the table fits its columns to the rows it shows. Older than #151 (it also happens when a status changes), but a filter hides and shows rows with every key, so the box being typed in can move. Typing still lands in the box.
+  - Proposed: show that text where it takes no width, such as in the status icon's tooltip, which is what SPEC §16 "Row Visual States" describes. Alex to decide.
 
 - **Arrow keys in the Status column can stop under the headers** (UI-only, build)
   - Found by the #151 checker (2026-12-28), read from the code; `main` does the same. In a scrolled month, going up with the arrow keys keeps room for the sticky headers above a cell (`scroll-mt` in `TransactionRow.tsx`), but in the Status column the button inside the cell gets the focus, and it has no such room. The filter boxes make the headers taller, so it shows more with them open.
