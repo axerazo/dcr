@@ -180,6 +180,11 @@
   - **Window 2 was creating the next month:** it opens at the old balance, until the month before is opened again.
   - Proposed: a migration, so that the database works out the carried opening itself. One person can hardly cause this, so only if it ever comes up.
 
+- **In a window that is out of date, an edit of an entry's description or notes puts its old amount back** (bug, build)
+  - Found by the #175 checker (2026-12-29); `main` did the same before #175. Window 1 changes the Water bill from $20.00 to $60.00. Window 2 still shows $20.00, and only the description is changed there. The entry is $20.00 again, with no message, and the next month keeps the opening that belongs to $60.00 until this month is opened again. An entry that window 1 voided comes back the same way.
+  - Why: a save sends every field of the row (`RowSaver.flush` in `rowSaver.ts`), not only the changed one. `handleSave` compares with the row this window had, sees no new amount, and carries nothing.
+  - Proposed: send only the fields that changed, and carry when the stored amount isn't the one on screen. One window never has it.
+
 - **In a window that is out of date, the pencil and ✓ save the old opening balance** (needs-decision)
   - Found while checking #175 (2026-12-29). The pencil fills in the opening balance that the window shows. With ✓, or Enter, and nothing typed, that old amount is saved as entered by hand, over the newer one from the other window, and carried.
   - Decide: should ✓ without a change save nothing?
