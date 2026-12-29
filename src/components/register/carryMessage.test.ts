@@ -3,6 +3,7 @@ import {
   carryFailedMessage,
   closeCarryFailedMessage,
   closeSuccessMessage,
+  relockCarryFailedMessage,
   relockSuccessMessage,
   successDuration,
   SUCCESS_MS,
@@ -103,6 +104,12 @@ describe('when a carry fails (#168)', () => {
   it('after a close: how to do it again depends on how the month closed', () => {
     expect(closeCarryFailedMessage('October', true)).toContain('Unlock and re-lock October to try again.')
     expect(closeCarryFailedMessage('October', false)).toContain('Reopen October and close it again to try again.')
+  })
+
+  it('after a re-lock: says that the month is locked all the same (#173)', () => {
+    expect(relockCarryFailedMessage('October')).toBe(
+      "October has been re-locked, but updating the following months' opening balances failed. Unlock and re-lock October to try again.",
+    )
   })
 
   it('after a change: names the month, and the reason when there is one', () => {
