@@ -11,9 +11,9 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { computeCurrentBalance, formatCurrency } from '@/lib/balance'
-import { readFailed } from './monthRead'
 import { MONTH_NAMES } from '@/types'
 import type { DbRegister, DbTransaction } from '@/types'
+import { readFailed } from './monthRead'
 
 interface YearlySummaryProps {
   accountId: string
