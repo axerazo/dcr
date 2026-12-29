@@ -96,6 +96,24 @@
   - Step 1c (PR #78) adds the second local stack for agent runs with a distinct `project_id` (`dcr-agent`) and ports (55320-55329, 8183; app on 5174), checked by `scripts/agent-stack-config.test.mjs`. CI never starts it, so it can't cause this collision. If it recurs in CI, consider a pre-step that stops any existing stack, or a retry on the start step only.
   - It recurred on `main` on 2026-12-23 ([run 51371125705](https://github.com/axerazo/dcr/actions/runs/51371125705), attempt 1; attempt 2 passed). Likely cause: port 54322 is in the range Linux hands to outgoing connections (32768-60999), so one of the image downloads could have taken it. That gives the same error in a test, but neither log names what held the port. Now `ci.yml` and `flake-check.yml` reserve 54320-54329 before the start, and retry the start once, never the tests. If "Trying once more" keeps showing up in CI logs, look again.
 
+- **CI runs the E2E suite twice on a PR** (build, for after the core is finished)
+  - Raised by Alex on 2026-12-28: if it only adds time, he'd rather fix it. On a PR, the CI job "E2E (Playwright)" and `Flake check` run the same specs on the same production build. CI runs each once, with up to 2 retries; `Flake check` runs each 3 times with none, so it is the stricter one. On `main`, after a merge, only the CI job runs, so it has to stay there.
+  - Measured on the last commit of the 8 latest PRs with both jobs (#159 to #178, 2026-12-23 to 2026-12-28): the CI job took 2 min 25 s to 3 min 20 s (3 min 6 s on average), `Flake check` 3 min 2 s to 4 min 31 s (3 min 56 s on average). They run side by side, and the CI job finished first every time, by 4 to 78 seconds. So dropping it from PRs saves GitHub's machine time, but no waiting before a merge.
+  - Proposed: run the CI E2E job on pushes to `main` only.
+  - For whoever builds it: "E2E (Playwright)" is a required check in the `main` ruleset, so decide with Alex whether it leaves that list. A job skipped by its own `if` counts as passed; one whose workflow never starts leaves the PR waiting. The job also uploads the tested build (`dcr-build-<sha>`) and its own Playwright report, which a PR would no longer have. CLAUDE.md ("PR flow", "E2E target") describes both jobs and needs the same change.
+
+- **npm audit warnings in the build tools** (build, January; added by Alex, 2026-12-28)
+  - `npm audit` on `main` 014821e reports 2 high and 4 moderate. `npm audit --omit=dev` reports 0: all six are in tools that run on a PC and on GitHub, not in the app.
+  - High: `exceljs` 4.4.0 brings in `unzipper` 0.10.14 ([GHSA-2756-j7rr-9464](https://github.com/advisories/GHSA-2756-j7rr-9464), every version up to 0.12.4). The risk is opening a harmful zip file. `scripts/extract-fixtures.mjs` is the only file that uses `exceljs`, and the way it opens a workbook goes through another library (`jszip`), not `unzipper`. Running it only on your own workbooks stays a good rule.
+  - Moderate: `vite-plugin-pwa` → `workbox-build` → `glob` and `minimatch`. They wait on a new `workbox-build`.
+  - **Don't run `npm audit fix --force`.** It would take `exceljs` back to 1.7.0 and `vite-plugin-pwa` back to 1.1.0.
+  - Options for `exceljs`: an `overrides` entry for `unzipper` 0.12.5, which is outside the advisory (not tried yet with `exceljs`), or another reader for the script.
+
+- **ESLint 9 is no longer supported; move to ESLint 10** (build, January; added by Alex, 2026-12-28)
+  - `npm install` warns about `eslint` 9.39.5. It still works, but gets no more updates.
+  - Checked on npm (2026-12-28): `eslint-plugin-react` is what blocks it. Its latest version, 7.37.5, accepts ESLint up to 9.7. `eslint-plugin-react-hooks` accepts 10 from version 7.1.0 (we have 5.2.0; it is two major versions on, so expect new findings). `eslint-plugin-react-refresh` and `typescript-eslint` accept 10 already, and `@eslint/js` moves with it.
+  - Decide first: wait for `eslint-plugin-react`, replace it, or do without it.
+
 - **Agent safety rails: open follow-ups** (tooling; no legend tag applies)
   - Carried over from the retired end-of-day handoff note (2026-11-18) when the Evolution Brief moved into the repo (`docs/EVOLUTION_BRIEF.md`, 2026-12-02). None of them blocks step 1c.
   - **Alex, housekeeping:** back up `C:\workspace\dcr-dev\.claude\settings.local.json` before deleting that retired folder, if anything in it is worth keeping (PR #74 untracked the file). Not confirmed done as of 2026-12-02.
@@ -124,6 +142,7 @@
   - Again in #128: its checker found a real bug this way (Ctrl+V did nothing in a cell you had clicked into) that no committed test could catch.
   - Again in #129: its checker found a serious bug this way (typing could land in a stored entry after emptying a new row while sorted). Unhooking the header clicks, or the block on cut and paste, still passes every unit test.
   - Partly covered since 2026-12-23: the CUJ-02 grid specs (`e2e/02-dates-cut-paste.spec.ts`, `e2e/02-sort-view.spec.ts`) go red on the Ctrl+V bug and on both unhooked cases. Escape, window switching and leaving a month mid-save are still untested in the repo.
+  - Again in #151: its checker found that typing could land in another entry, when a filtered-out row came back while the first row was being edited. No committed test covers it.
   - Decide: add `jsdom` and Testing Library (both MIT, dev only) and commit those tests, or leave it to E2E.
 
 - **The specs only ever run on today's date** (test, plan)
@@ -133,6 +152,13 @@
 - **Closing a prompt can leave row 1 out of view** (UI-only, plan)
   - Found by the #146 checker (2026-12-22), read from the code, not seen on screen; `main` did the same before #146. A cleared month can open with the close prompt showing and its latest entry not fitting under it, so it opens scrolled. After "Not Yet" the whole month would fit, but the view stays where it was, with the first rows hidden.
   - SPEC §11: the view isn't placed again once the user has clicked. Decide whether dismissing a prompt should be an exception.
+
+- **The columns jump sideways when an In flight row comes or goes** (UI-only, needs-decision)
+  - Found by the #151 checker (2026-12-28) and measured in a browser: 101 px at a window width of 1440, 77 px at 1280. An In flight row has an extra cell at its end ("Payment date passed — awaiting bank confirmation"), and the table fits its columns to the rows it shows. Older than #151 (it also happens when a status changes), but a filter hides and shows rows with every key, so the box being typed in can move. Typing still lands in the box.
+  - Proposed: show that text where it takes no width, such as in the status icon's tooltip, which is what SPEC §16 "Row Visual States" describes. Alex to decide.
+
+- **Arrow keys in the Status column can stop under the headers** (UI-only, build)
+  - Found by the #151 checker (2026-12-28), read from the code; `main` does the same. In a scrolled month, going up with the arrow keys keeps room for the sticky headers above a cell (`scroll-mt` in `TransactionRow.tsx`), but in the Status column the button inside the cell gets the focus, and it has no such room. The filter boxes make the headers taller, so it shows more with them open.
 
 - **An edit in a window that is out of date can carry an old amount into the next month** (build)
   - Found while building #167 (2026-12-28) by running the components against a stand-in database, not in a browser; `main` did the same. Two windows show November. Window 1 changes November's opening balance from $100.00 to $1,000.00. Window 2 doesn't show that, and an entry is edited there. Its entries are read again, but November's opening isn't, so December opens at $80.00 instead of $980.00. It corrects itself the next time November is opened. If December is closed first, it doesn't.
@@ -202,6 +228,11 @@
 
 ## **Decisions**
 
+- **The register is filtered with a box under each column** (decided by Alex, 2026-12-22)
+  - Replaces the open question of 2026-12-19 (a box under each column, a filter dialog, or nothing). The dialog idea is dropped. His six answers are in the planning comment on [#151](https://github.com/axerazo/dcr/issues/151), and the rules in SPEC §16 "Filtering by Column".
+  - Guardrail: a filter is a view only. Balances come from the engine over every row, never from the visible rows.
+  - Not built, each its own issue if wanted: searching across months, saved filters, totals for the filtered entries.
+
 - **Rows stay in date order; cut and paste works within a day** (decided by Alex, 2026-12-20)
   - Within a month the register lists rows by date, then by `row_order` within a date. Cut and paste reorders rows only within the same date (to show how the day went); a wrong date is fixed by editing it. The register never follows the bank's order. Replaces the 2026-12-19 note about moving rows across dates. ADR 0001 and SPEC §11 updated; built in #126 and #128.
 
@@ -237,10 +268,6 @@
   - On 2026-11-06 the GitHub connector's create call only opened an unreliable in-chat form, so Alex handed filing to Claude Code. This replaces the 2026-10-26 decision (planning chat files through the connector). The filing rules are `docs/PLANNING_HANDOFF.md` §5.
 
 ## **New Features**
-
-- **Filtering the register** (UI-only, needs-decision)
-  - The #65 prototypes had a filter box under each column. Alex, 2026-12-19: unsure about per-column filters; maybe a filter dialog that works like a query and shows the matching entries, or no filtering at all. Sorting by column is in the grid build; filtering is left out until he decides.
-  - Guardrail if built: a filter is a view only. Balances still come from the engine over every row, never from the visible rows.
 
 - **Option to hide voided rows** (UI-only if session-scoped; touches-data if persisted per user)
   - Today voided rows always render struck-through (SPEC section 10). The SPEC defines no hide option.

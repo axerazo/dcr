@@ -1,8 +1,8 @@
 # ADR 0001: The register grid is built by extending today's table
 
 - Status: **Accepted** (Alex, 2026-12-20)
-- Date: 2026-12-19, accepted 2026-12-20, amended 2026-12-20 (rows stay in date order) and
-  2026-12-21 (sort view without TanStack Table)
+- Date: 2026-12-19, accepted 2026-12-20, amended 2026-12-20 (rows stay in date order),
+  2026-12-21 (sort view without TanStack Table) and 2026-12-28 (filter boxes, also without it)
 - Issue: [#65](https://github.com/axerazo/dcr/issues/65)
 - Evidence: [Spike #65 write-up](../spikes/65-register-grid.md)
 
@@ -48,12 +48,16 @@ around the product) shaped the consequences below.
   never changes a date. A wrong date is fixed by editing the Date cell. A copy starts as Recorded and drops the check number, confirmation number and scheduled
   date. No drag (Alex prefers cut and paste). A row-number column selects whole rows, as in Excel;
   the numbers are screen positions, never stored.
-- Sorting by column is in; filtering is left out of the build until Alex decides between a filter
-  dialog that works like a query, or none (BACKLOG).
+- Sorting by column is in, and so is a filter box under each column (Alex, 2026-12-22, #151). The
+  filter dialog is dropped.
 - The sort view is our own code, without TanStack Table (Alex, 2026-12-21, #129). The prototype used
-  the library for sorting and filtering together; with filtering parked, sorting by one column is
-  one small function (`sortView.ts`), so the app gains no dependency. Look at the library again if
-  filtering comes back.
+  the library for sorting and filtering together; sorting by one column is one small function
+  (`sortView.ts`), so the app gains no dependency.
+- The filters are our own code too (#151). This ADR said to look at the library again if filtering
+  came back. It would still need our own matching rules (dates by day, amounts as shown), and our
+  own rules for the rows that must not move or go while you work. What it would take over is one
+  `filter` call. So nothing changes for the 2026-12-21 choice, and there is still no new dependency.
+  Look again only if the register needs grouping, or filters combined with "or".
 - Tests are built around the product, not the other way around (Alex, 2026-12-19), so E2E
   rework is a cost to plan, not a reason to pick a grid.
 - The register lists rows by date, then by `row_order` within a date (SPEC §11), so moves inside

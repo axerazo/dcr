@@ -11,11 +11,15 @@
 //   While you work rows keep their places until focus leaves the grid. A save can change where
 //                  many rows belong, and your next keys must not land in another entry.
 //
+// A filter (filterView.ts, #151) is a view too, on its own or with a sort, and follows the same
+// last two rules: visibleRowIds and viewNotice cover both.
+//
 // Kept free of React so it can be unit-tested.
 // ============================================================
 
-import type { Transaction, TransactionStatus } from '@/types'
-import { COLUMN_LABEL, displayOrder, type GridField } from './gridModel'
+import type { Transaction } from '@/types'
+import type { ColumnFilters } from './filterView'
+import { COLUMN_LABEL, COLUMN_ORDER, STATUS_ORDER, displayOrder, type GridField } from './gridModel'
 
 export interface ColumnSort {
   field: GridField
@@ -27,9 +31,6 @@ export function nextSort(sort: ColumnSort | null, field: GridField): ColumnSort 
   if (sort?.field !== field) return { field, direction: 'ascending' }
   return sort.direction === 'ascending' ? { field, direction: 'descending' } : null
 }
-
-/** SPEC §7's order */
-const STATUS_ORDER: TransactionStatus[] = ['recorded', 'scheduled', 'in_flight', 'pending', 'cleared', 'void']
 
 /** What a row is sorted on, or null when its cell is empty. YYYY-MM-DD dates sort as text. */
 function sortValue(row: Transaction, field: GridField): number | string | null {
@@ -58,23 +59,27 @@ export function sortRows(rows: readonly Transaction[], { field, direction }: Col
 
 /**
  * The ids of the rows on screen, top to bottom.
- * `held`: see displayOrder. `keptOrder`: the order a sorted register keeps while it has the focus.
+ * `matches`: which entries the filters let through, or null when none is on.
+ * `held`: see displayOrder. `keptOrder`: the rows a sorted or filtered register keeps, in their
+ * places, while it has the focus.
  */
 export function visibleRowIds(
   rows: readonly Transaction[],
   blankIds: readonly string[],
   sort: ColumnSort | null,
+  matches: ((row: Transaction) => boolean) | null,
   isStarted: (blankId: string) => boolean,
   held: { id: string; index: number } | null,
   keptOrder: readonly string[] | null,
 ): string[] {
   const entryIds = rows.map((r) => r.id)
-  if (!sort) return displayOrder(entryIds, blankIds, held)
-  const sorted = [...sortRows(rows, sort).map((r) => r.id), ...blankIds.filter(isStarted)]
-  if (!keptOrder) return sorted
+  if (!sort && !matches) return displayOrder(entryIds, blankIds, held)
+  const found = matches ? rows.filter(matches) : rows
+  const view = [...(sort ? sortRows(found, sort) : found).map((r) => r.id), ...blankIds.filter(isStarted)]
+  if (!keptOrder) return view
   const existing = new Set([...entryIds, ...blankIds])
   const kept = new Set(keptOrder.filter((id) => existing.has(id)))
-  return [...kept, ...sorted.filter((id) => !kept.has(id))]
+  return [...kept, ...view.filter((id) => !kept.has(id))]
 }
 
 const NUMBERS = ['lowest first', 'highest first'] as const
@@ -93,10 +98,27 @@ const ORDER_WORDS: Record<GridField, readonly [string, string]> = {
   scheduled_date: DATES,
 }
 
-/** The line above the grid while a sort is on. A locked month has no blank rows or moves to explain. */
-export function sortNotice({ field, direction }: ColumnSort, isLocked: boolean): string {
-  const how = ORDER_WORDS[field][direction === 'ascending' ? 0 : 1]
-  const view = `Sorted by ${COLUMN_LABEL[field]}, ${how}. This is only a view: your row order and balances stay the same.`
+/** More columns than this are counted instead of named, so the line above the grid stays short */
+const MAX_NAMED = 3
+
+function filteredBy(filters: ColumnFilters): string {
+  const names = COLUMN_ORDER.filter((field) => filters[field] !== undefined).map((field) => COLUMN_LABEL[field])
+  if (names.length > MAX_NAMED) return `${names.length} columns`
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
+/**
+ * The line above the grid while a sort, a filter or both are on; '' when neither is. A locked
+ * month has no blank rows or moves to explain.
+ */
+export function viewNotice(sort: ColumnSort | null, filters: ColumnFilters | null, isLocked: boolean): string {
+  const parts = [
+    sort && `sorted by ${COLUMN_LABEL[sort.field]}, ${ORDER_WORDS[sort.field][sort.direction === 'ascending' ? 0 : 1]}`,
+    filters && `filtered by ${filteredBy(filters)}`,
+  ].filter(Boolean)
+  if (parts.length === 0) return ''
+  const what = parts.join(', and ')
+  const view = `${what[0].toUpperCase()}${what.slice(1)}. This is only a view: your row order and balances stay the same.`
   if (isLocked) return view
   return `${view} Blank rows are hidden. Rows can't be cut, copied or pasted, because their places here aren't their places in the register.`
 }

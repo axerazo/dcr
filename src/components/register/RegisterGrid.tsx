@@ -11,16 +11,18 @@
 // Whole rows (#128): a click on a row number or Shift+Space selects the row; Ctrl+X, Ctrl+C and
 // Ctrl+V, or the right-click menu, cut, copy and paste it within its date.
 // Sorted (#129): the same entries in another order, without the blank rows; rows can't be moved.
-// The rules are in gridModel.ts, rowClipboard.ts and sortView.ts, and the saves in rowSaver.ts;
-// all four are unit-tested.
+// Filtered (#151): only the entries that match, by the same rules, on its own or with a sort.
+// The rules are in gridModel.ts, rowClipboard.ts, sortView.ts and filterView.ts, and the saves in
+// rowSaver.ts; all five are unit-tested.
 // ============================================================
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { invalidateSuggestionCache } from '@/hooks/useSuggestions'
 import { computeRunningBalance } from '@/lib/balance'
-import type { DbRegister, DbTransaction, TransactionStatus } from '@/types'
+import type { DbRegister, DbTransaction, Transaction, TransactionStatus } from '@/types'
 import type { FinishKey, TypedValue } from './CellEditor'
+import { matchesFilters, type ColumnFilters } from './filterView'
 import {
   COLUMN_ORDER,
   DEBIT_CREDIT_MESSAGE,
@@ -40,13 +42,13 @@ import {
 } from './gridModel'
 import { todayIso } from './landingRow'
 import {
-  SORTED_MESSAGE,
   commandResult,
   copiedValues,
   liveClip,
   pasteRow,
   rowCommands,
   rowShortcut,
+  viewRefusal,
   type PasteHandlers,
   type RowClip,
   type RowCommand,
@@ -65,6 +67,8 @@ export interface RegisterGridProps {
   showBlankRows: boolean
   /** Null: register order */
   sort: ColumnSort | null
+  /** The columns filtered now. Null: every entry. */
+  filters: ColumnFilters | null
   onCreate: SaveHandlers['onCreate']
   onSave: SaveHandlers['onSave']
   onVoid: (id: string) => void
@@ -84,7 +88,7 @@ const NOTICE_MS = 4000
 const MESSAGE_MS = 5000
 const newIds = (count: number) => Array.from({ length: count }, () => crypto.randomUUID())
 
-export function RegisterGrid({ register, transactions, isLocked, showBlankRows, sort, onCreate, onSave, onVoid, onReorder, onSavingChange }: RegisterGridProps) {
+export function RegisterGrid({ register, transactions, isLocked, showBlankRows, sort, filters, onCreate, onSave, onVoid, onReorder, onSavingChange }: RegisterGridProps) {
   const bodyRef = useRef<HTMLTableSectionElement>(null)
 
   // ---- Saves ----
@@ -105,8 +109,9 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
   const [blankPool, setBlankPool] = useState(() => newIds(DEFAULT_DISPLAY_ROWS))
   // The row being typed into, kept in place until focus leaves it
   const [held, setHeld] = useState<{ id: string; index: number } | null>(null)
-  // While sorted: every row's place, kept until focus leaves the grid. One save can change where
-  // many rows belong, and none of them may move under the user (#129).
+  // While sorted or filtered: the rows shown and their places, kept until focus leaves the grid.
+  // One save can change where many rows belong, or which ones match, and none of them may move or
+  // go under the user (#129, #151).
   const [keptOrder, setKeptOrder] = useState<string[] | null>(null)
 
   const entries = useMemo(
@@ -117,9 +122,12 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
     const blankIds = showBlankRows
       ? blankPool.filter((id) => !entries.has(id)).slice(0, blankRowCount(displayRows, entries.size))
       : [] // a locked month shows its entries only (SPEC §11)
-    return visibleRowIds([...entries.values()], blankIds, sort, (id) => saver.editsOf(id) !== undefined, held, keptOrder)
+    // What the cells show: typed values count before they are stored, but a status only once it is
+    const shown = (row: Transaction): Transaction => ({ ...row, ...saver.editsOf(row.id), status: row.status })
+    const matches = filters && ((row: Transaction) => matchesFilters(shown(row), filters))
+    return visibleRowIds([...entries.values()], blankIds, sort, matches, (id) => saver.editsOf(id) !== undefined, held, keptOrder)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- savesVersion: which rows are started
-  }, [entries, blankPool, displayRows, showBlankRows, sort, held, keptOrder, saver, savesVersion])
+  }, [entries, blankPool, displayRows, showBlankRows, sort, filters, held, keptOrder, saver, savesVersion])
 
   function addRows() {
     setDisplayRows(growDisplayRows(displayRows, transactions.length))
@@ -131,13 +139,15 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
   const [editing, setEditing] = useState<string | null>(null)
   const [message, setMessage] = useState<(Cell & { text: string }) | null>(null)
   const [notice, setNotice] = useState<{ rowId: string; text: string } | null>(null)
-  // A new sort, or none, puts every row in its place, and a refusal about the old one is out of date
-  const [drawnSort, setDrawnSort] = useState(sort)
-  if (drawnSort !== sort) {
-    setDrawnSort(sort)
+  // A new sort or filter, or none, puts every row in its place, and a refusal about the old one is
+  // out of date
+  const refusal = viewRefusal(!!sort, !!filters)
+  const [drawn, setDrawn] = useState({ sort, filters, refusal })
+  if (drawn.sort !== sort || drawn.filters !== filters) {
+    setDrawn({ sort, filters, refusal })
     setHeld(null)
     setKeptOrder(null)
-    setMessage((m) => (m?.text === SORTED_MESSAGE ? null : m))
+    setMessage((m) => (m?.text === drawn.refusal ? null : m))
   }
   // The active cell's whole row is selected (row number, Shift+Space, cut, copy)
   const [rowSelected, setRowSelected] = useState(false)
@@ -258,7 +268,7 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
   /** False when the row has nothing to cut, copy or paste, so the browser may handle the key */
   function runCommand(command: RowCommand, cell: Cell): boolean {
     const entry = entries.get(cell.rowId) ?? null
-    const result = commandResult(command, entry, clip, { isLocked, isSorted: !!sort })
+    const result = commandResult(command, entry, clip, { isLocked, refusal })
     setMessage(null)
     if (result === 'none') return command === 'paste' && justPasted.current
     if (result !== 'run') {
@@ -309,7 +319,7 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
     const td = target.closest<HTMLElement>('[data-row-id]')
     if (!td || target.closest('input, select')) return // an open cell keeps the browser's menu
     const rowId = td.dataset.rowId!
-    if (sort || rowCommands(entries.get(rowId) ?? null, !!clip, isLocked).length === 0) return
+    if (refusal || rowCommands(entries.get(rowId) ?? null, !!clip, isLocked).length === 0) return
     e.preventDefault()
     justPasted.current = false
     setMessage(null)
@@ -539,11 +549,13 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
   function handleFocus(e: React.FocusEvent) {
     focusInGrid.current = true
     setGridHasFocus(true)
-    if (sort) setKeptOrder((kept) => kept ?? rowIds)
+    if (sort || filters) setKeptOrder((kept) => kept ?? rowIds)
     const td = (e.target as HTMLElement).closest<HTMLElement>('td[data-cell]')
     if (!td) return
     const cell = { rowId: td.dataset.rowId!, field: td.dataset.cell as GridField }
-    if (active?.rowId === cell.rowId && active.field === cell.field && activeCell) return
+    // `active` may only stand in for a cell whose row is hidden. That row can come back, so the
+    // cell with the focus has to become the active one, or what is typed would follow the other row.
+    if (active === activeCell && active?.rowId === cell.rowId && active.field === cell.field) return
     if (active && active.rowId !== cell.rowId) leaveRow(active.rowId)
     setActiveCell(cell)
     setRowSelected(false)
@@ -587,6 +599,9 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
     changeStatus: (id, status) => latest.current.changeStatus(id, status),
   }))
 
+  const canAddRows = showBlankRows && !sort && !filters
+  const noMatch = !!filters && !rowIds.some((id) => entries.has(id))
+
   return (
     <>
       <tbody
@@ -622,10 +637,12 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
           )
         })}
       </tbody>
-      {showBlankRows && !sort && (
-        <tfoot>
-          <tr>
-            <td colSpan={COLUMN_ORDER.length + 1} className="px-4 py-2">
+      <tfoot>
+        <tr>
+          <td colSpan={COLUMN_ORDER.length + 1} className={noMatch || canAddRows ? 'px-4 py-2' : 'p-0'}>
+            {/* Always there, so a screen reader announces it when its text changes */}
+            <p aria-live="polite" className="text-sm text-slate-700">{noMatch && 'No entries match.'}</p>
+            {canAddRows && (
               <button
                 type="button"
                 onClick={addRows}
@@ -633,10 +650,10 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
               >
                 Add {GROW_BY} rows
               </button>
-            </td>
-          </tr>
-        </tfoot>
-      )}
+            )}
+          </td>
+        </tr>
+      </tfoot>
       {menu && (
         <RowMenu
           x={menu.x}

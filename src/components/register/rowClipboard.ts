@@ -4,8 +4,8 @@
 //   One row at a time, either cut (paste moves it) or copied (paste adds a new row).
 //   It lands directly above the row it is pasted on, and only within the same date.
 //   A void row can be copied, but not cut or pasted on. A locked month offers nothing.
-//   While a sort is on (#129) nothing can be cut, copied or pasted: a row's place on screen isn't
-//   its place in the register.
+//   While a sort (#129) or a filter (#151) is on nothing can be cut, copied or pasted: a row's
+//   place on screen isn't its place in the register.
 //
 // Where a row lands is worked out in lib/rowOrder.ts. Kept free of React and Supabase so it can
 // be unit-tested.
@@ -61,8 +61,15 @@ export function rowCommands(
   ]
 }
 
-export const SORTED_MESSAGE =
-  "Rows can't be cut, copied or pasted while a sort is on. Clear the sort first."
+/** Why no row can be cut, copied or pasted in this view, or null when they can */
+export function viewRefusal(isSorted: boolean, isFiltered: boolean): string | null {
+  if (!isSorted && !isFiltered) return null
+  const [what, clear] =
+    isSorted && isFiltered ? ['a sort and a filter are', 'both']
+    : isSorted ? ['a sort is', 'the sort']
+    : ['a filter is', 'the filters']
+  return `Rows can't be cut, copied or pasted while ${what} on. Clear ${clear} first.`
+}
 
 /**
  * What pressing a row command's keys does: 'run' it, refuse it and say why, or 'none' when the row
@@ -72,12 +79,12 @@ export function commandResult(
   command: RowCommand,
   row: Pick<ClipRow, 'status'> | null,
   clip: RowClip | null,
-  { isLocked, isSorted }: { isLocked: boolean; isSorted: boolean },
+  { isLocked, refusal }: { isLocked: boolean; /** See viewRefusal */ refusal: string | null },
 ): 'run' | 'none' | { refused: string } {
   const applies =
     command === 'paste' ? !!clip : rowCommands(row, false, isLocked).some((c) => c.command === command)
   if (!applies) return 'none'
-  return isSorted ? { refused: SORTED_MESSAGE } : 'run'
+  return refusal ? { refused: refusal } : 'run'
 }
 
 /** A copy is a new entry: what belongs to the original payment stays with the original */

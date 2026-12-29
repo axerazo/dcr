@@ -16,6 +16,7 @@ import {
   BLANK_VALUES,
   COLUMN_LABEL,
   COLUMN_ORDER,
+  STATUS_NAME,
   cellText,
   missingText,
   valuesOf,
@@ -77,15 +78,6 @@ const CELL_CLASS: Record<GridField, string> = {
 function selectedText(field: GridField): string {
   if (field === 'debit' || field === 'balance') return ''
   return field === 'credit' ? 'text-green-800!' : 'text-slate-700!'
-}
-
-const STATUS_NAME: Record<TransactionStatus, string> = {
-  recorded: 'Recorded',
-  scheduled: 'Scheduled',
-  in_flight: 'In flight',
-  pending: 'Pending',
-  cleared: 'Cleared',
-  void: 'Void',
 }
 
 export const TransactionRow = memo(function TransactionRow({
