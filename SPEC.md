@@ -556,6 +556,12 @@ A second window doesn't follow changes made in the first one, so it can show a b
 - The month can't be edited during the check, and the clicked button can't be pressed twice
 - Only the app checks this. A change saved in another window in the same moment as the click can still be missed
 
+A change of an amount in such a window is saved, unless the month is closed (§12), and it never carries an old balance (#175):
+- The carry into later months, and the opening of a new month, are worked out from what is stored, not from what the window shows (#168, #169). The same goes for a connection that comes back
+- After an entry is added or voided, or its amount or the opening balance is changed, the window reads the month again if it differs from what is stored, so it shows the right opening and balances too
+- A window where nothing is done keeps showing what it read, until the user leaves the month and comes back after 30 seconds, or reloads the page
+- Two windows that save in the same moment aren't covered (BACKLOG)
+
 ---
 
 ## 12. Locked Month & Audit Log
