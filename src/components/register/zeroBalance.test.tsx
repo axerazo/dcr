@@ -1,16 +1,13 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { computeBalanceSummary, computeRunningBalance } from '@/lib/balance'
 import type { DbTransaction } from '@/types'
+import { netChangeView } from './netChange'
 import { RegisterHeader } from './RegisterHeader'
 import { TransactionRow } from './TransactionRow'
-import { YearlySummary } from './YearlySummary'
 
-vi.mock('@/lib/supabase', () => ({ supabase: {} })) // the summary's figures are handed to it below
-
-// A balance of zero looks like zero: no minus, no red, no gap (#171, SPEC §16). The components are
-// drawn to plain HTML, which needs no browser.
+// A balance of zero looks like zero: no minus, no red, no gap (#171, SPEC §16). The header and a row
+// are drawn to plain HTML, which needs no browser.
 
 const GREEN = { actual: '#4ade80', available: '#86efac', row: '#15803d' }
 const RED = { actual: '#f87171', available: '#fca5a5', row: '#b91c1c' }
@@ -98,27 +95,14 @@ describe('the running balance of an entry', () => {
   })
 })
 
-describe('the Yearly Summary', () => {
-  /** The Net Change cells, the month's and the year's, in a year with only this month */
-  function netChanges(net_change: number): string[] {
-    const client = new QueryClient()
-    const month = { month: 12, opening_balance: 0.3, total_credits: 0, total_debits: 0.3, net_change, closing_balance: 0 }
-    client.setQueryData(['yearly-summary', 'account', 2026], [month])
-    const html = renderToStaticMarkup(
-      <QueryClientProvider client={client}>
-        <YearlySummary accountId="account" year={2026} />
-      </QueryClientProvider>,
-    )
-    return [...html.matchAll(/<td class="[^"]*text-(green|red)-700">([^<]*)</g)]
-      .map(([, color, text]) => `${color} ${text}`)
-      .filter((_, i) => i % 3 === 2) // after Credits and Debits
-  }
-
-  it("doesn't show a net change of zero as a loss, for the month or the year", () => {
-    expect(netChanges(0.3 - 0.1 - 0.2)).toEqual(['green +$0.00', 'green +$0.00'])
+describe("the Yearly Summary's Net Change", () => {
+  it("doesn't show zero as a loss", () => {
+    expect(netChangeView(0.3 - 0.1 - 0.2)).toEqual({ color: 'text-green-700', text: '+$0.00' })
+    expect(netChangeView(0)).toEqual({ color: 'text-green-700', text: '+$0.00' })
   })
 
-  it('still shows one cent below zero as a loss', () => {
-    expect(netChanges(-0.01)).toEqual(['red -$0.01', 'red -$0.01'])
+  it('still shows one cent below zero as a loss, and one cent above as a gain', () => {
+    expect(netChangeView(-0.01)).toEqual({ color: 'text-red-700', text: '-$0.01' })
+    expect(netChangeView(0.01)).toEqual({ color: 'text-green-700', text: '+$0.01' })
   })
 })
