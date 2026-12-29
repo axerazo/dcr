@@ -1038,6 +1038,7 @@ All entries are read-only.
 
 **A Date belongs to its register's month** (decided by Alex 2026-12-28, "Refuse it", #157). In December 2026's register, 12/01/2026 to 12/31/2026 are accepted.
 - Any other date is refused, the same month of another year included. It isn't saved, and a message under the Date cell says that it belongs to another month (§16)
+- Leaving the cell brings an entry's old Date back. A new row's Date is empty instead, and today isn't filled in for it, so the row isn't stored until it gets a Date in the month
 - The rule applies when a Date is entered or changed. An entry stored with such a date before the rule keeps it ("Leave them alone"): it still shows and counts, its other cells can be edited, and it can be moved within its date
 - A copy is a new entry, so copying such an entry is refused too, with a message on the row it is pasted on
 - Sched. Date can be in any month

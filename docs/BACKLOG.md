@@ -156,6 +156,9 @@
 - **Only the app refuses a Date outside the month** (touches-data, plan)
   - Left out of #157 on purpose (Alex decided what the screen does). The database still stores any date, so an import, bank sync (#71) or a script has to check it too, with `isInMonth` in `gridModel.ts`.
 
+- **A refused value can go without its message** (UI-only, plan)
+  - Found by the #157 checker (2026-12-29) in a stand-in; `main` does the same with an amount like `abc`. With a refused value still in the open cell, right-clicking an entry clears the message at once, and clicking a month tab drops the value without one. Nothing wrong is saved.
+
 - **Closing a prompt can leave row 1 out of view** (UI-only, plan)
   - Found by the #146 checker (2026-12-22), read from the code, not seen on screen; `main` did the same before #146. A cleared month can open with the close prompt showing and its latest entry not fitting under it, so it opens scrolled. After "Not Yet" the whole month would fit, but the view stays where it was, with the first rows hidden.
   - SPEC §11: the view isn't placed again once the user has clicked. Decide whether dismissing a prompt should be an exception.
