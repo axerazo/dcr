@@ -102,10 +102,13 @@ describe('matchesFilters: dates', () => {
       expect(found({ date })).toEqual(['Mistake', 'Gas'])
     }
     expect(found({ date: '12/22/2025' })).toEqual([])
+    for (const date of ['0', '02', '12/0', '12/02', '12/02/2026']) expect(found({ date })).toContain('Electric Co')
+    expect(found({ date: '12/0' })).toEqual(['Rent', 'Electric Co']) // the 1st to the 9th
+    expect(found({ scheduled_date: '0' })).toEqual(['Gas'])
   })
 
   it('finds nothing for what isn’t a date, and never an empty Sched. Date', () => {
-    for (const date of ['0', 'dec', '12/22/2026/', '/22', '12//2026', '122']) expect(found({ date })).toEqual([])
+    for (const date of ['00', 'dec', '12/22/2026/', '/22', '12//2026', '122']) expect(found({ date })).toEqual([])
     expect(found({ scheduled_date: '12/' })).toEqual(['Phone'])
     expect(found({ scheduled_date: '27' })).toEqual(['Phone'])
   })

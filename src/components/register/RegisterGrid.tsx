@@ -553,7 +553,9 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
     const td = (e.target as HTMLElement).closest<HTMLElement>('td[data-cell]')
     if (!td) return
     const cell = { rowId: td.dataset.rowId!, field: td.dataset.cell as GridField }
-    if (active?.rowId === cell.rowId && active.field === cell.field && activeCell) return
+    // `active` may only stand in for a cell whose row is hidden. That row can come back, so the
+    // cell with the focus has to become the active one, or what is typed would follow the other row.
+    if (active === activeCell && active?.rowId === cell.rowId && active.field === cell.field) return
     if (active && active.rowId !== cell.rowId) leaveRow(active.rowId)
     setActiveCell(cell)
     setRowSelected(false)

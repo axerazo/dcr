@@ -30,15 +30,18 @@ export function activeFilters(typed: ColumnFilters): ColumnFilters | null {
 /** 22 is a day; 12/22 is a month and day, and 12/ on the way there is the month. A date typed in full works too. */
 const DATE = /^(\d{1,2})(?:\/(\d{0,2})(?:\/(\d{0,4}))?)?$/
 
+/** `part`: 01 to 31. A lone 0 is the start of 01 to 09, so the list doesn't go empty on the way there. */
+const samePart = (typed: string, part: string) => (typed === '0' ? part[0] === '0' : Number(typed) === Number(part))
+
 function matchesDate(date: string | null, typed: string): boolean {
   const parts = DATE.exec(typed.trim())
   if (!parts || !date) return false
   const [year, month, day] = date.split('-')
   const [, first, second, typedYear = ''] = parts
-  if (second === undefined) return Number(first) === Number(day)
+  if (second === undefined) return samePart(first, day)
   return (
-    Number(first) === Number(month) &&
-    (second === '' ? typedYear === '' : Number(second) === Number(day)) &&
+    samePart(first, month) &&
+    (second === '' ? typedYear === '' : samePart(second, day)) &&
     (year.startsWith(typedYear) || year.slice(2) === typedYear)
   )
 }
