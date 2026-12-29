@@ -633,7 +633,7 @@ describe('shouldAutoCreateRegister', () => {
     register: null,
     carrySourceLoading: false,
     carrySource: reg({ id: 'reg-src' }),
-    carryTxLoading: false,
+    isSaving: false,
   }
 
   it('no register, carry source loaded → creates', () => {
@@ -648,9 +648,12 @@ describe('shouldAutoCreateRegister', () => {
     expect(shouldAutoCreateRegister({ ...ready, register: reg() })).toBe(false)
   })
 
-  it('carry source or its transactions still loading → waits', () => {
+  it('carry source still loading → waits', () => {
     expect(shouldAutoCreateRegister({ ...ready, carrySourceLoading: true })).toBe(false)
-    expect(shouldAutoCreateRegister({ ...ready, carryTxLoading: true })).toBe(false)
+  })
+
+  it('an entry or an opening balance still saving → waits (#169)', () => {
+    expect(shouldAutoCreateRegister({ ...ready, isSaving: true })).toBe(false)
   })
 
   it('no prior register (first-ever or backfill) → no create', () => {
