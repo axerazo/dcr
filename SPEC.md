@@ -466,7 +466,7 @@ When the user navigates to (or the app opens on) any month that has no register,
 Auto-carry never fires for a month that already has a register.
 
 **While a change is still being saved (#169):**  
-A new month waits for every entry, status, void and opening balance still being saved, in whatever month, and for every carry already under way (below). Then it is created from the closing balance that is stored at that moment. Meanwhile the "Preparing" screen shows, not the Initialize modal. If a save fails, its red message shows, and the new month opens at the balance that is really stored. If the new month itself can't be saved, a red message takes its place, with a Try again link.
+A new month waits for every change still being saved in the register (an entry, a status, a void or an opening balance), in whatever month, and for every carry already under way (below). Then it is created from the closing balance that is stored at that moment. Meanwhile the "Preparing" screen shows, not the Initialize modal. If a save fails, its red message shows, and the new month opens at the balance that is really stored. If the new month itself can't be saved, a red message takes its place, with a Try again link.
 
 **January — year boundary (revised 2026-07):**  
 January auto-carries from December like any other month. The manual year-boundary copy step was an Excel artifact — separate annual files forced it; the app's data is continuous, so no manual step exists. Manual entry applies only to the first-ever register of an account.
