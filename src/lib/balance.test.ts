@@ -8,6 +8,8 @@ import {
   currencyEq,
   parseAmount,
   parseCurrencyInput,
+  formatCurrency,
+  shownAmount,
 } from './balance'
 import type { DbTransaction } from '@/types'
 
@@ -279,6 +281,47 @@ describe('currencyEq', () => {
   it('works symmetrically for negative differences', () => {
     expect(currencyEq(100, 99.996)).toBe(true)
     expect(currencyEq(100, 99.993)).toBe(false)
+  })
+})
+
+// ── Shown amounts (SPEC §16, #171) ──────────────────────────────────────────
+
+describe('formatCurrency and shownAmount', () => {
+  // Opening 0.30, debits 0.10 and 0.20: exactly zero on paper, -2.8e-17 in floats
+  const toZero = [tx({ status: 'recorded', debit: 0.1 }), tx({ status: 'recorded', debit: 0.2 })]
+
+  it('a balance that comes to zero shows as $0.00, never -$0.00', () => {
+    const balance = computeCurrentBalance(0.3, toZero)
+    expect(balance).toBeLessThan(0) // the leftover this is about
+    expect(formatCurrency(balance)).toBe('$0.00')
+    expect(shownAmount(balance)).toBe(0)
+    expect(formatCurrency(computeRunningBalance(0.3, toZero)[1].balance)).toBe('$0.00')
+  })
+
+  it.each([
+    [-0.01, '-$0.01'],
+    [-0.0051, '-$0.01'],
+    [-0.0049, '$0.00'],
+    [-0, '$0.00'],
+    [0, '$0.00'],
+    [0.0049, '$0.00'],
+    [0.0051, '$0.01'],
+    [0.01, '$0.01'],
+  ])('%d shows as %s, and counts as zero only when it reads $0.00', (value, shown) => {
+    expect(formatCurrency(value)).toBe(shown)
+    expect(shownAmount(value)).toBe(shown === '$0.00' ? 0 : value)
+  })
+
+  it('shows every other amount as before', () => {
+    expect(formatCurrency(1234567.89)).toBe('$1,234,567.89')
+    expect(formatCurrency(-1234.5)).toBe('-$1,234.50')
+    expect(formatCurrency(null)).toBe('')
+    expect(formatCurrency(undefined)).toBe('')
+    const before = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 })
+    for (let tenths = -2_000; tenths <= 2_000; tenths++) {
+      const value = tenths / 1000
+      expect(formatCurrency(value)).toBe(before.format(value).replace(/^-\$0\.00$/, '$0.00'))
+    }
   })
 })
 

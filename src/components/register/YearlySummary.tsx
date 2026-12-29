@@ -1,13 +1,19 @@
 // ============================================================
 // YearlySummary — read-only derived view across all 12 months
 // SPEC §5: no manual input; derived from registers + transactions
+//
+// SPEC §11 (Yearly Summary Tab; #172): it is read from the database each time it is opened, so it
+// never shows amounts from before a change. RegisterView shows YearlySummaryLoading instead while
+// something is still being saved.
 // ============================================================
 
 import { useQuery } from '@tanstack/react-query'
+import { readFailed } from './monthRead'
 import { supabase } from '@/lib/supabase'
 import { computeCurrentBalance, formatCurrency } from '@/lib/balance'
 import { MONTH_NAMES } from '@/types'
 import type { DbRegister, DbTransaction } from '@/types'
+import { netChangeView } from './netChange'
 
 interface YearlySummaryProps {
   accountId: string
@@ -23,26 +29,38 @@ interface MonthRow {
   closing_balance: number
 }
 
+export function YearlySummaryLoading() {
+  return <div className="p-8 text-center text-slate-400">Loading yearly summary…</div>
+}
+
 export function YearlySummary({ accountId, year }: YearlySummaryProps) {
-  const { data, isLoading, error } = useQuery({
+  const read = useQuery({
     queryKey: ['yearly-summary', accountId, year],
-    queryFn: async (): Promise<MonthRow[]> => {
+    // Nothing is kept for the next visit: not these amounts (gcTime), and not a read still on its
+    // way when the user leaves, because using `signal` cancels it
+    gcTime: 0,
+    staleTime: Infinity, // nothing changes while it is on screen
+    queryFn: async ({ signal }): Promise<MonthRow[]> => {
+      const notCached = crypto.randomUUID() // see storedMonth.ts
       // Fetch all registers for this account + year
       const { data: registers, error: regErr } = await supabase
         .from('registers')
         .select('*')
         .eq('account_id', accountId)
         .eq('year', year)
+        .neq('id', notCached)
         .order('month')
+        .abortSignal(signal)
       if (regErr) throw regErr
 
-      const rows: MonthRow[] = []
-      for (const reg of (registers ?? []) as DbRegister[]) {
+      return Promise.all(((registers ?? []) as DbRegister[]).map(async (reg) => {
         const { data: txs, error: txErr } = await supabase
           .from('transactions')
           .select('*')
           .eq('register_id', reg.id)
           .neq('status', 'void')
+          .neq('id', notCached)
+          .abortSignal(signal)
         if (txErr) throw txErr
 
         const txList = (txs ?? []) as DbTransaction[]
@@ -50,23 +68,22 @@ export function YearlySummary({ accountId, year }: YearlySummaryProps) {
         const total_debits = txList.reduce((s, t) => s + (t.debit ?? 0), 0)
         const closing_balance = computeCurrentBalance(reg.opening_balance, txList)
 
-        rows.push({
+        return {
           month: reg.month,
           opening_balance: reg.opening_balance,
           total_credits,
           total_debits,
           net_change: closing_balance - reg.opening_balance,
           closing_balance,
-        })
-      }
-
-      return rows
+        }
+      }))
     },
   })
+  const { data } = read
 
-  if (isLoading) return <div className="p-8 text-center text-slate-400">Loading yearly summary…</div>
-  if (error) return <div className="p-8 text-center text-red-500">Failed to load yearly summary.</div>
-  if (!data || data.length === 0) {
+  if (readFailed(read)) return <div className="p-8 text-center text-red-500">Failed to load yearly summary.</div>
+  if (!data) return <YearlySummaryLoading />
+  if (data.length === 0) {
     return (
       <div className="p-8 text-center text-slate-400">
         No register data for {year}. Navigate to a month and start entering transactions.
@@ -116,11 +133,10 @@ export function YearlySummary({ accountId, year }: YearlySummaryProps) {
               </td>
               <td
                 className={`px-3 py-1.5 text-right tabular-nums font-medium ${
-                  row.net_change >= 0 ? 'text-green-700' : 'text-red-700'
+                  netChangeView(row.net_change).color
                 }`}
               >
-                {row.net_change >= 0 ? '+' : ''}
-                {formatCurrency(row.net_change)}
+                {netChangeView(row.net_change).text}
               </td>
               <td className="px-3 py-1.5 text-right tabular-nums font-semibold">
                 {formatCurrency(row.closing_balance)}
@@ -140,11 +156,10 @@ export function YearlySummary({ accountId, year }: YearlySummaryProps) {
             </td>
             <td
               className={`px-3 py-2 text-right tabular-nums ${
-                totals.net_change >= 0 ? 'text-green-700' : 'text-red-700'
+                netChangeView(totals.net_change).color
               }`}
             >
-              {totals.net_change >= 0 ? '+' : ''}
-              {formatCurrency(totals.net_change)}
+              {netChangeView(totals.net_change).text}
             </td>
             <td className="px-3 py-2 text-right tabular-nums text-slate-400">—</td>
           </tr>

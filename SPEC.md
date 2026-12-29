@@ -430,6 +430,8 @@ Audit entry created for every status transition
 - No manual input accepted
 - Displays per month: opening balance, total credits, total debits, net change, closing balance
 - Annual totals row at bottom
+- Every figure is the one the month's own register shows. The amounts are read again each time the tab is opened, once every change still being saved is stored, with its carry into later months and any new month (below). Until then it says that it is loading, so it never shows old amounts. If saving an entry, an opening balance or a carry fails while the tab is open, its red message shows above the summary, with the amounts that are really stored (#172)
+- If the amounts can't be read, it says so and shows none. Opening it creates no register
 
 ### Month Status State Machine
 
@@ -918,6 +920,7 @@ const isFullyReconciled =
 - **Single column**, two computed ledger values — no bank input fields
 - **Actual Balance** (large, bold, green/red): opening + all non-void debits/credits — the user's source of truth
 - **Available Balance** (secondary): opening + cleared debits/credits only — what is confirmed settled
+- **Zero:** wherever an amount is shown, one that rounds to zero reads `$0.00`, never `-$0.00`, and never in the red of a negative balance. The Yearly Summary's Net Change puts a `+` in front of it, as it does for a gain. In the status bar, a gap that rounds to zero isn't shown (#171)
 - Bank balance input fields (`current_bank_bal`, `available_bank_bal`) are reserved for **Phase 3 bank sync** and are not displayed in Phase 1. The columns exist in the database but are not read or written from the UI.
 
 ### Reconciliation Status Bar

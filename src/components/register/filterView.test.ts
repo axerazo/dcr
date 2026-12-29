@@ -62,6 +62,11 @@ describe('matchesFilters: text, numbers and amounts', () => {
     expect(found({ balance: '-' })).toEqual(['Rent', 'Electric Co'])
     expect(found({ balance: '-$895' })).toEqual(['Electric Co'])
     expect(found({ balance: '0' })).not.toContain('Mistake')
+    // Exactly zero on paper, -2.8e-17 in floats: no minus is shown, so none is found (#171)
+    const [, zero] = computeRunningBalance(0.3, [
+      row('a', '2026-12-01', 1, { debit: 0.1 }), row('b', '2026-12-02', 2, { debit: 0.2 }),
+    ])
+    expect([matchesFilters(zero, { balance: '-' }), matchesFilters(zero, { balance: '0.00' })]).toEqual([false, true])
   })
 
   it('never finds an empty cell', () => {

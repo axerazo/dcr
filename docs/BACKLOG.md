@@ -58,6 +58,7 @@
     - No workbook data in prompts or fixtures (hard rule 3).
     - Current models return a thinking block before the text, so parse the first `text` block
       and check `stop_reason` (including `refusal`), rather than reading `content[0]`.
+  - Known and left alone: its panel shows a "Gap" of $0.00 when the gap is only a tiny leftover of a sum. #171 fixed that in the register's header.
   - Decide: remove the current feature now, or leave it until the replacement lands? Removing it
     early drops the SDK from the browser bundle (clears both build warnings below) and the
     browser-key weakness before Phase 2.
@@ -214,11 +215,19 @@
 
 - **A new month waits without an end for a save that never answers** (plan)
   - Found by the #169 checker (2026-12-28) in a stand-in, by holding a save (or the audit entry that belongs to it) forever. The "Preparing" screen stays, with no message, until the browser gives up on the request or the page is reloaded. A save that fails ends the wait, with its red message.
+  - The Yearly Summary waits the same way, on "Loading yearly summary…" (#172). Without a connection, a change waits to be saved until it is back, and so does the summary.
   - Decide: after how long should a message say what it is waiting for?
 
-- **The Yearly Summary asks for a month that doesn't exist** (build)
-  - Found by the #169 checker (2026-12-28) in a stand-in; `main` did the same. On the Yearly Summary, when an earlier year has a register, the app tries to create a "month 0". The database refuses it, and nothing shows.
-  - Proposed: fix it with #172. Don't create anything on that page.
+- **Leaving a new month before it is saved hides that it failed** (UI-only)
+  - Found by the #172 checker (2026-12-28) in a stand-in; `main` did the same. Click a month without a register, then YEAR at once: if creating the month fails, no message shows. Opening that month again tries again, so nothing is lost.
+
+- **The Yearly Summary leaves out months without a register** (plan)
+  - Found while building #172 (2026-12-28), read from the code. TEST_PLAN §4 CUJ-12 says "months without registers render as such", and SPEC §5 calls it a view "across all 12 monthly registers". The app lists only the months that have one.
+  - Decide with CUJ-12's oracle lines: show the other months as empty rows, or say in the SPEC that they are left out?
+
+- **The audit log keeps the tiny leftovers of a sum** (build)
+  - Found while building #171 (2026-12-28), read from the code (`RegisterView.tsx`), not run. A close writes the closing balance with `toFixed(2)`, so exactly zero can be stored as `-0.00`. Using or keeping an opening writes the plain sum, so it can be stored as `-2.7755575615628914e-17` or `1002.3000000000001`. The app doesn't show these values, and the balances themselves are right.
+  - Proposed: one helper that writes every amount in the audit log with two decimals, and zero without a minus.
 
 - **The Initialize form can show for a moment for the second month** (UI-only)
   - Found by the #169 checker (2026-12-28) in a stand-in; `main` did the same. Create an account's first register and click the next month before that save is back: its Initialize form shows until then, and then the month opens at the right balance.
