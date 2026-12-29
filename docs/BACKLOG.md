@@ -254,6 +254,12 @@
   - Found while building #148 (2026-12-22), read from the code. `OpeningBalanceModal.tsx` removes anything that isn't a digit, dot or minus as it is typed, so `1o0` becomes `10` and `25,00` becomes `2500` in the field. What it saves is what the field shows, unlike the bug in #148, but the last step ("Lock opening balance?") doesn't repeat the amount.
   - Proposed: use the #148 rule (`parseAmount`, SPEC §17) there too, so a typo gets a message, and show the amount in the last step.
 
+- **Going back or forward through the years on a month tab creates a register in every year passed** (touches-data, needs-decision)
+  - Found while building the CUJ-09 spec (2026-12-29), in a real browser. With OCT selected, each click on the year arrow opens October of the next year over. If an earlier register exists, SPEC §11 auto-carry creates that October at once, though the user was only passing. Closing a month later then names those Octobers too ("October 2024's opening updated to …").
+  - The amounts are right, and nothing is lost. The extra months are just there, in the year tabs and the Yearly Summary.
+  - The YEAR tab passes through years without creating anything, so go through it when you only want another year.
+  - Decide: is that fine, or should a month be created only once the user stays on it (a short wait, or the first entry)?
+
 ## **Decisions**
 
 - **The register is filtered with a box under each column** (decided by Alex, 2026-12-22)
