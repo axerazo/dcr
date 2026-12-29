@@ -169,6 +169,8 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
   const dateTouched = useRef(false)
   // New rows whose Date was typed: today's date is then the user's, not just the starting one
   const typedDates = useRef(new Set<string>())
+  // New rows whose Date was refused: today's date doesn't take its place, so they wait for one (#157)
+  const refusedDates = useRef(new Set<string>())
   const focusWanted = useRef(false)
   const focusInGrid = useRef(false) // read in the same event that changes it
   const [gridHasFocus, setGridHasFocus] = useState(false) // the same, for drawing
@@ -244,7 +246,10 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
 
   function leaveRow(rowId: string) {
     // Only looked at: opening a blank row's Date and moving on doesn't start an entry
-    if (!entries.has(rowId) && isBlank(rowId, saver.valuesOf(rowId))) saver.discard(rowId)
+    if (!entries.has(rowId) && isBlank(rowId, saver.valuesOf(rowId))) {
+      saver.discard(rowId)
+      refusedDates.current.delete(rowId)
+    }
     saver.leave(rowId)
     releaseHeld()
   }
@@ -295,7 +300,7 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
     setHeld(null)
     setPasting(true)
     try {
-      const result = await pasteRow(transactions, from, cell.rowId, {
+      const result = await pasteRow(transactions, from, cell.rowId, register, {
         reorder: onReorder,
         insertCopy: (row, rowOrder) => saver.insert(crypto.randomUUID(), copiedValues(valuesOf(row)), rowOrder),
         takeRowOrder: () => saver.takeRowOrder(),
@@ -350,7 +355,9 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
     // picked, so those open with their value. A new row's Date opens on its starting date.
     const keepsValue = !clear && ['date', 'scheduled_date', 'status'].includes(cell.field)
     let initial = keepsValue || text === undefined ? editText(cell.field, values) : text
-    if (cell.field === 'date' && initial === '' && !clear) initial = startingDate(register, todayIso())
+    if (cell.field === 'date' && initial === '' && !clear && !refusedDates.current.has(cell.rowId)) {
+      initial = startingDate(register, todayIso())
+    }
     typed.current = { text: initial, incomplete: false }
     dateTouched.current = false
     setRowSelected(false)
@@ -365,10 +372,14 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
     const isEntry = entries.has(rowId) || saver.isSaving(rowId)
     const parsed = value.incomplete
       ? { ok: false as const, message: 'Enter a full date, or press Escape to undo.' }
-      : parseCell(field, value.text, isEntry)
+      : parseCell(field, value.text, { isEntry, date: saver.valuesOf(rowId).date, register })
     if (!parsed.ok) {
       setMessage({ rowId, field, text: parsed.message })
       if (keepOpenIfRefused) return false
+      if (field === 'date' && !isEntry && !value.incomplete) {
+        saveCell(rowId, { date: '' })
+        refusedDates.current.add(rowId)
+      }
     } else {
       setMessage(null)
       saveCell(rowId, parsed.changes)
@@ -393,7 +404,9 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
     }
 
     if (!entry || 'date' in changes) setHeld({ id: rowId, index: rowIds.indexOf(rowId) })
-    if (!entry && after.date === '' && !('date' in changes)) changes = { ...changes, date: startDate }
+    if (!entry && after.date === '' && !('date' in changes) && !refusedDates.current.has(rowId)) {
+      changes = { ...changes, date: startDate }
+    }
     if (
       entry && changes.scheduled_date === null && before.scheduled_date &&
       (entry.status === 'scheduled' || entry.status === 'in_flight')

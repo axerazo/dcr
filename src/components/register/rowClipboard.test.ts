@@ -8,6 +8,7 @@ import {
   VOID_TARGET_MESSAGE,
   commandResult,
   copiedValues,
+  copyRefusedMessage,
   liveClip,
   pasteRow,
   rowCommands,
@@ -41,8 +42,8 @@ const MONTH = [
 ]
 
 /** A stand-in for the database: `fail` names the save that goes wrong */
-function database(fail?: 'reorder' | 'insert') {
-  let rows = [...MONTH]
+function database(fail?: 'reorder' | 'insert', extra: DbTransaction[] = []) {
+  let rows = [...MONTH, ...extra]
   let free = 7
   const reorder = vi.fn(async (changes: RowOrderChange[]) => {
     if (fail === 'reorder') return false
@@ -58,7 +59,7 @@ function database(fail?: 'reorder' | 'insert') {
     reorder,
     insertCopy,
     paste: (clip: RowClip, targetId: string) =>
-      pasteRow(rows, clip, targetId, { reorder, insertCopy, takeRowOrder: () => free++ }),
+      pasteRow(rows, clip, targetId, { month: 12, year: 2026 }, { reorder, insertCopy, takeRowOrder: () => free++ }),
     order: () => sortRegisterRows(rows).map((r) => r.id),
     rows: () => rows,
   }
@@ -150,6 +151,26 @@ describe('refused pastes', () => {
     expect(db.reorder).not.toHaveBeenCalled()
     expect(db.insertCopy).not.toHaveBeenCalled()
     expect(db.rows()).toEqual(MONTH)
+  })
+})
+
+describe('entries stored outside the month before that was refused (#157)', () => {
+  const stray = [row('jan-a', '2027-01-05', 7), row('jan-b', '2027-01-05', 8)]
+
+  it('refuses a copy, which would be a new entry, and says why', async () => {
+    const db = database(undefined, stray)
+    for (const target of ['jan-a', 'jan-b']) {
+      expect(await db.paste(copy('jan-a'), target)).toEqual({ refused: copyRefusedMessage('2027-01-05') })
+    }
+    expect(copyRefusedMessage('2027-01-05')).toBe("The copy isn't added: 01/05/2027 belongs to another month.")
+    expect(db.reorder).not.toHaveBeenCalled()
+    expect(db.insertCopy).not.toHaveBeenCalled()
+  })
+
+  it('still moves one within its date, which changes no date', async () => {
+    const db = database(undefined, stray)
+    expect(await db.paste(cut('jan-b'), 'jan-a')).toBe('done')
+    expect(db.order()).toEqual([...START, 'jan-b', 'jan-a'])
   })
 })
 

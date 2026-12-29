@@ -164,7 +164,7 @@ Users can manage one or more bank accounts. Each account has its own independent
 | Column | Label | Type | Required | Constraints |
 |---|---|---|---|---|
 | B | Check # | Integer | No | Positive integers only; optional |
-| C | Date | Date | Yes | Format: MM/DD/YYYY; future dates allowed |
+| C | Date | Date | Yes | Format: MM/DD/YYYY; in the register's month (§17); future dates allowed |
 | D | Description of Transaction | String | Yes | Free text; max 255 characters |
 | E | Register Status | Enum (icon) | Auto/User | See Status System section; icons only |
 | F | Debit (–) | Decimal(2) | Conditional | Positive numbers only; mutually exclusive with G |
@@ -1030,7 +1030,7 @@ All entries are read-only.
 ### Transaction Row Validation
 | Field | Rule |
 |---|---|
-| Date | Required; valid MM/DD/YYYY format; future dates allowed |
+| Date | Required; valid MM/DD/YYYY format; in the month and year of its register; future dates allowed |
 | Description | Required; max 255 characters; not blank |
 | Debit | Positive decimal, max 2 decimal places; cannot coexist with Credit |
 | Credit | Positive decimal, max 2 decimal places; cannot coexist with Debit |
@@ -1038,6 +1038,13 @@ All entries are read-only.
 | At least one of Debit/Credit | Row must have either debit or credit to compute balance |
 | Notes | Free text; no format constraints; no effect on status |
 | Sched. Date | Optional; valid date; stored as `YYYY-MM-DD`; drives `scheduled`/`in_flight` status on save |
+
+**A Date belongs to its register's month** (decided by Alex 2026-12-28, "Refuse it", #157). In December 2026's register, 12/01/2026 to 12/31/2026 are accepted.
+- Any other date is refused, the same month of another year included. It isn't saved, and a message under the Date cell says that it belongs to another month (§16)
+- Leaving the cell brings an entry's old Date back. A new row's Date is empty instead, and today isn't filled in for it, so the row isn't stored until a Date in the month is entered
+- The rule applies when a Date is entered or changed. An entry stored with such a date before the rule keeps it ("Leave them alone"): it still shows and counts, its other cells can be edited, and it can be moved within its date
+- A copy is a new entry, so copying such an entry is refused too, with a message on the row it is pasted on
+- Sched. Date can be in any month
 
 **How an amount may be typed** (#148). The whole text has to be one amount: it is never read in part and never rounded, so what is saved is what was typed.
 - Accepted: `25`, `25.`, `25.5`, `25.50`, `.50`, `1234.50`, `1,234.50`, with or without a `$` in front, and with spaces before or after

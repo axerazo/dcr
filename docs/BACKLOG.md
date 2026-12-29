@@ -150,6 +150,21 @@
   - Found on PR #163 (2026-12-28): a new spec passed every check on Dec 23 and failed on Alex's PC on Dec 28. From the 25th on, the month opened scrolled to its last entry (SPEC §11), which upset the test's right-click. The app was fine. CI, Flake check and a PC all test the day they run on, so none of them can see this before the day comes.
   - Proposed: a setting in `e2e/fixtures/seed.ts` that pins a run to another day of the month, and Flake check using it for one early and one late day.
 
+- **CUJ-04 will fail in February: it dates two entries the 29th** (test, due before 2027-02-01)
+  - Found while building #157 (2026-12-29), read from the spec. `e2e/04-auto-carry.spec.ts` dates "Pending Debit" and "Final Cleared Transaction" the 29th of the current month. In a February without a 29th that is March 1, which the register refuses since #157 (SPEC §17). Before, it was stored in February with a March date. No other spec types a day after the 28th.
+  - Proposed: use the 28th in both places. What the journey checks stays the same.
+
+- **Only the app refuses a Date outside the month** (touches-data, plan)
+  - Left out of #157 on purpose (Alex decided what the screen does). The database still stores any date, so an import, bank sync (#71) or a script has to check it too, with `isInMonth` in `gridModel.ts`.
+
+- **A new row that isn't saved yet is lost without a word on a month change or a close** (needs-decision)
+  - Found by the #157 checker (2026-12-29) in a stand-in. Fill in a new row but leave out its description, or enter a Date that is refused, and click a month tab or Close & Archive: the row is gone and nothing says so. `main` did the same with a row that misses something. Since #157 it also goes for a row whose only fault is a refused Date, which `main` stored with that date.
+  - Proposed: Close & Archive waits while a row says "Not saved yet", and a month tab asks first.
+
+- **A refused value can go without its message** (UI-only, plan)
+  - Found by the #157 checkers (2026-12-29) in a stand-in; `main` does the same with an amount like `abc`. With a refused value still in the open cell, right-clicking an entry clears the message at once, and clicking a month tab drops the value without one.
+  - Also rare: a Date refused while its new row is being saved, when that save then fails. The row goes back to the date it had, not to an empty one.
+
 - **Closing a prompt can leave row 1 out of view** (UI-only, plan)
   - Found by the #146 checker (2026-12-22), read from the code, not seen on screen; `main` did the same before #146. A cleared month can open with the close prompt showing and its latest entry not fitting under it, so it opens scrolled. After "Not Yet" the whole month would fit, but the view stays where it was, with the first rows hidden.
   - SPEC §11: the view isn't placed again once the user has clicked. Decide whether dismissing a prompt should be an exception.

@@ -13,7 +13,7 @@
 
 import { placeAbove, type RowOrderChange } from '@/lib/rowOrder'
 import type { DbTransaction } from '@/types'
-import { BLANK_VALUES, type RowValues } from './gridModel'
+import { BLANK_VALUES, formatDate, isInMonth, type RegisterMonth, type RowValues } from './gridModel'
 
 export interface RowClip {
   id: string
@@ -103,6 +103,10 @@ export const OTHER_DATE_MESSAGE =
   'Rows move only within the same date. To fix a wrong date, edit the Date cell.'
 export const VOID_TARGET_MESSAGE = "A row can't be pasted above a void row."
 
+/** A copy is a new entry, so its Date has to be in the month (SPEC §17, #157) */
+export const copyRefusedMessage = (date: string) =>
+  `The copy isn't added: ${formatDate(date)} belongs to another month.`
+
 export interface PasteHandlers<T> {
   /** Saves every change or none. False when the save failed. */
   reorder: (changes: RowOrderChange[], row: T, mode: RowClip['mode'], rowOrder: number) => Promise<boolean>
@@ -119,6 +123,7 @@ export async function pasteRow<T extends ClipRow>(
   rows: readonly T[],
   clip: RowClip,
   targetId: string,
+  register: RegisterMonth,
   { reorder, insertCopy, takeRowOrder }: PasteHandlers<T>,
 ): Promise<'done' | 'failed' | { refused: string }> {
   const source = rows.find((r) => r.id === clip.id)
@@ -127,6 +132,7 @@ export async function pasteRow<T extends ClipRow>(
   if (target.status === 'void') return { refused: VOID_TARGET_MESSAGE }
 
   const isCopy = clip.mode === 'copy'
+  if (isCopy && !isInMonth(source.date, register)) return { refused: copyRefusedMessage(source.date) }
   const place = placeAbove(rows, isCopy ? 'the copy' : source.id, targetId, takeRowOrder())
   if (!place) return { refused: OTHER_DATE_MESSAGE }
 
