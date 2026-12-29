@@ -104,7 +104,7 @@ merged, the PR(s) that delivered it.
 | CUJ-06 | Close & Archive — ready-to-close prompt, soft close, lock banner, prior-month hard-close cascade | P1 | `e2e/06-close-archive.spec.ts` | Done (Wave 2, #18) |
 | CUJ-07 | Unlock an archived month, edit, re-lock — including re-lock blocked while uncleared transactions exist | P2 | `e2e/07-unlock-relock.spec.ts` | Done (Wave 3, #95) |
 | CUJ-08 | Opening-balance mismatch prompt — "Use closing balance" resolves; "Keep" requires a reason | P1 | `e2e/08-mismatch-prompt.spec.ts` | Done (Wave 3, #182) |
-| CUJ-09 | Edit a transaction amount — balances cascade in-month and into later months; closing a month late carries through a closed one | P1 | `e2e/09-edit-cascade.spec.ts` | Done (Wave 3, #PRNUM) |
+| CUJ-09 | Edit a transaction amount — balances cascade in-month and into later months; closing a month late carries through a closed one | P1 | `e2e/09-edit-cascade.spec.ts` | Done (Wave 3, #185) |
 | CUJ-10 | First-ever register initialization — the only remaining manual opening-balance entry | P2 | `e2e/10-first-register.spec.ts` | Wave 3 |
 | CUJ-11 | AI reconciliation session — suggestions render from (mocked) Claude; accept/reject updates statuses | P1 | `e2e/11-ai-reconciliation.spec.ts` | Wave 4, on hold: reconciliation is being re-planned |
 | CUJ-12 | Yearly Summary — populated rows for existing months, navigation back to a month register | P2 | `e2e/12-yearly-summary.spec.ts` | Wave 4 |
