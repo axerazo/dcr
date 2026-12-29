@@ -8,7 +8,7 @@
 
 import { supabase } from '@/lib/supabase'
 import { currencyEq } from '@/lib/balance'
-import { inTime } from '@/hooks/carryForwardData'
+import { answerInTime } from '@/hooks/carryForwardData'
 import type { DbRegister } from '@/types'
 
 export type MonthChanges = Partial<
@@ -32,24 +32,31 @@ export function holdsChanges(month: DbRegister, changes: MonthChanges): boolean 
  * answer was lost, the change is there all the same, and counts as saved.
  */
 export async function saveMonth(id: string, changes: MonthChanges): Promise<MonthSave> {
-  const { data, error } = await supabase
-    .from('registers')
-    .update(changes)
-    .eq('id', id)
-    .select()
-    .abortSignal(inTime())
-    .single()
-  if (!error) return { saved: data as DbRegister }
+  const answer = await answered((signal) =>
+    supabase.from('registers').update(changes).eq('id', id).select().abortSignal(signal).single(),
+  )
+  if (!answer.error) return { saved: answer.data as DbRegister }
 
-  const { data: found } = await supabase
-    .from('registers')
-    .select('*')
-    .eq('id', id)
-    .neq('id', crypto.randomUUID()) // no cached answer, see storedMonth.ts
-    .abortSignal(inTime())
-    .retry(false) // the user is waiting to hear that it failed
-    .maybeSingle()
-  const stored = found as DbRegister | null
+  const { data } = await answered((signal) =>
+    supabase
+      .from('registers')
+      .select('*')
+      .eq('id', id)
+      .neq('id', crypto.randomUUID()) // no cached answer, see storedMonth.ts
+      .abortSignal(signal)
+      .retry(false) // the user is waiting to hear that it failed
+      .maybeSingle(),
+  )
+  const stored = data as DbRegister | null
   if (stored && holdsChanges(stored, changes)) return { saved: stored }
-  return { saved: null, err: error, stored }
+  return { saved: null, err: answer.error, stored }
+}
+
+/** No answer in time counts as an error too. */
+async function answered(ask: (signal: AbortSignal) => PromiseLike<{ data: unknown; error: unknown }>) {
+  try {
+    return await answerInTime(ask)
+  } catch (error) {
+    return { data: null, error }
+  }
 }

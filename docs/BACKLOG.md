@@ -132,7 +132,7 @@
   - Found by the #173 checker (2026-12-29) in a stand-in. No balance is wrong.
   - If the month and the one before it both can't be marked `hard_closed`, only one message shows. The other one is put right when that month is opened.
   - If updating the later openings and `hard_closed` both fail, the message says to unlock and re-lock, while the button reads Reopen. Reopening and closing again works.
-  - Without a connection, closing and re-locking say so after about 7 seconds, because they read the month first (#162). Unlocking and reopening say so at once.
+  - Without a connection, closing and re-locking say so after about 7 seconds, because they read the month first (#162). Unlocking and reopening say so at once, or after up to 20 seconds when the sign-in has run out too, because the app first tries to renew it.
   - An audit entry that never gets an answer keeps the button on "Archiving…", although the month is closed.
 
 - **Three more saves that fail without a message** (plan)

@@ -1,11 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DbRegister } from '@/types'
 
 // What the database answers: first to the save, then to the read after a failed save
 const db = vi.hoisted(() => ({ answers: [] as { data: unknown; error: unknown }[], calls: [] as unknown[][] }))
 vi.mock('@/lib/supabase', () => {
   const query: Record<string, unknown> = {
-    then: (resolve: (answer: unknown) => void) => resolve(db.answers.shift()),
+    // Without an answer left, the request stays open
+    then: (resolve: (answer: unknown) => void) => db.answers.length > 0 && resolve(db.answers.shift()),
   }
   for (const method of ['update', 'select', 'eq', 'neq', 'abortSignal', 'retry', 'single', 'maybeSingle'])
     query[method] = (...args: unknown[]) => {
@@ -56,6 +57,19 @@ describe('saveMonth (#173)', () => {
   it("says when the month couldn't be read again either", async () => {
     db.answers = [refused, { data: null, error: { message: 'Failed to fetch' } }]
     expect(await saveMonth('oct', lock)).toEqual({ saved: null, err: refused.error, stored: null })
+  })
+})
+
+describe('saveMonth without an answer (#173)', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('gives up, on the save and on reading the month again', async () => {
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+      const limit = new AbortController()
+      setTimeout(() => limit.abort(new Error('too late')), 0)
+      return limit.signal
+    })
+    expect(await saveMonth('oct', lock)).toEqual({ saved: null, err: new Error('too late'), stored: null })
   })
 })
 

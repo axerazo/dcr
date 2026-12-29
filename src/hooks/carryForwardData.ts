@@ -12,17 +12,20 @@ import { supabase } from '@/lib/supabase'
 import { mostRecentRegisterBefore } from '@/hooks/useRegister'
 import { fetchTransactions } from '@/hooks/useTransactions'
 import { carryReach, type CarryForwardMonth, type CarrySource, type CarryStep, type OpeningUpdate } from '@/lib/rollover'
-import type { DbRegister, DbTransaction } from '@/types'
+import type { DbRegister } from '@/types'
 
 // Each request gets this long. A carry without an answer ends as failed, instead of saving an old
 // amount much later, over a newer one.
 const ANSWER_WITHIN_MS = 10_000
-export const inTime = () => AbortSignal.timeout(ANSWER_WITHIN_MS)
-async function readEntries(registerId: string, notCached: string): Promise<DbTransaction[]> {
+const inTime = () => AbortSignal.timeout(ANSWER_WITHIN_MS)
+/** The signal alone doesn't end the wait for a new sign-in token, which comes before a request. */
+export async function answerInTime<T>(ask: (signal: AbortSignal) => PromiseLike<T>): Promise<T> {
   const signal = inTime()
   const tooLate = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
-  return Promise.race([fetchTransactions(registerId, notCached), tooLate])
+  return Promise.race([ask(signal), tooLate])
 }
+const readEntries = (registerId: string, notCached: string) =>
+  answerInTime(() => fetchTransactions(registerId, notCached))
 
 /**
  * The later months a carry from `source` gets to, in order, and the one it stops
