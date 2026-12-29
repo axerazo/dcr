@@ -1,13 +1,15 @@
 // ============================================================
-// Data for the carry-forward (SPEC §11; #87, #168).
+// Data for the carry-forward (SPEC §11; #87, #168) and for a new month (#169).
 //
 // Loads the later months a carry gets to, with their rows, in the shape
-// carryForward (src/lib/rollover.ts) takes, and saves one new opening. It reads
-// the database itself: the screen has only the month right after this one, and
-// it can hold amounts that are no longer right (#162).
+// carryForward (src/lib/rollover.ts) takes, and saves one new opening. Loads the
+// month a new month starts from the same way. It reads the database itself: the
+// screen has only the month right after this one, and it can hold amounts that
+// are no longer right (#162).
 // ============================================================
 
 import { supabase } from '@/lib/supabase'
+import { mostRecentRegisterBefore } from '@/hooks/useRegister'
 import { fetchTransactions } from '@/hooks/useTransactions'
 import { carryReach, type CarryForwardMonth, type CarrySource, type CarryStep, type OpeningUpdate } from '@/lib/rollover'
 import type { DbRegister, DbTransaction } from '@/types'
@@ -75,15 +77,7 @@ export async function fetchNewMonthSource(
   { account_id, month, year }: Pick<DbRegister, 'account_id' | 'month' | 'year'>,
 ): Promise<CarryForwardMonth<DbRegister>> {
   const notCached = crypto.randomUUID()
-  const { data, error } = await supabase
-    .from('registers')
-    .select('*')
-    .eq('account_id', account_id)
-    .or(`year.lt.${year},and(year.eq.${year},month.lt.${month})`)
-    .neq('id', notCached)
-    .order('year', { ascending: false })
-    .order('month', { ascending: false })
-    .limit(1)
+  const { data, error } = await mostRecentRegisterBefore(account_id, month, year, notCached)
     .abortSignal(inTime())
     .single()
   if (error) throw error

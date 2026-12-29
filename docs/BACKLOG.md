@@ -150,7 +150,7 @@
 
 - **Small points of the check for a window that is out of date** (plan)
   - Found in the review of #166 (2026-12-28), after its merge. None of them saves a wrong balance.
-  - One window alone can be told that it was out of date, right after voiding an entry or while the next month is still loading. Clicking again works.
+  - One window alone can be told that it was out of date, right after voiding an entry or while the next month is still loading or being created. Clicking again works.
   - An AI suggestion can still be accepted during the check, although the month is read-only then.
   - An opening balance that is only half typed is lost when Use, Keep or Close & Archive is clicked.
   - With no connection, the "couldn't check" message takes about 7 seconds. If a read never answers, the month stays read-only until a reload.
