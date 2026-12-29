@@ -29,7 +29,7 @@ it governs, and cite the section (e.g., "SPEC §9") in commit messages when rele
 - `src/lib/balance.ts` — **the calculation engine.** Pure functions implementing
   Formulas A–E from SPEC §9/§15. INVARIANT: balance is NEVER stored in the database;
   it is always computed. Do not add a stored/cached balance anywhere. Migration 012 repeats
-  Formula E in SQL to check the opening a re-lock carries into a locked month: change both together.
+  Formula E in SQL to check the opening a close or re-lock carries into a locked month: change both together.
 - `src/lib/monthStatus.ts` — month lifecycle state machine:
   open → ready_to_close → soft_closed → hard_closed
 - `src/lib/reconciliation/` — AI-assisted reconciliation (system prompt, context
@@ -67,9 +67,9 @@ it governs, and cite the section (e.g., "SPEC §9") in commit messages when rele
    change.** These files are the product. Treat every edit as high-risk.
    **Core = the balance calculations and the monthly roll-over**, and it is protected at all
    cost. Besides the two files above, the roll-over and month-status decisions live in
-   `src/lib/rollover.ts` (register auto-creation, carry-forward to next month's opening, the
+   `src/lib/rollover.ts` (register auto-creation, carry-forward to later months' openings, the
    mismatch and close prompts, Close & Archive, unlock, re-lock and the status transitions),
-   with `useMostRecentRegisterBefore` in `src/hooks/useRegister.ts`; the golden fixtures are its
+   with `mostRecentRegisterBefore`, the month a new month starts from, in `src/hooks/useRegister.ts`; the golden fixtures are its
    expectations. `src/components/register/RegisterView.tsx` is not core (#64): it keeps only
    the effects and rendering, and asks `rollover.ts` what to do. Any new status or roll-over
    decision goes in `rollover.ts` with tests, never inline in the view. **The core path list
