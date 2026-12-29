@@ -355,7 +355,9 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
     // picked, so those open with their value. A new row's Date opens on its starting date.
     const keepsValue = !clear && ['date', 'scheduled_date', 'status'].includes(cell.field)
     let initial = keepsValue || text === undefined ? editText(cell.field, values) : text
-    if (cell.field === 'date' && initial === '' && !clear) initial = startingDate(register, todayIso())
+    if (cell.field === 'date' && initial === '' && !clear && !refusedDates.current.has(cell.rowId)) {
+      initial = startingDate(register, todayIso())
+    }
     typed.current = { text: initial, incomplete: false }
     dateTouched.current = false
     setRowSelected(false)
