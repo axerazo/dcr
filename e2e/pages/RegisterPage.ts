@@ -61,6 +61,7 @@ export class RegisterPage {
     readonly relockButton: Locator
     readonly relockError: Locator
     readonly relockSuccess: Locator
+    readonly closeSuccess: Locator
     readonly registerScroll: Locator
     readonly tableHeader: Locator
     readonly bodyRows: Locator
@@ -73,6 +74,7 @@ export class RegisterPage {
     readonly useClosingButton: Locator
     readonly keepOpeningButton: Locator
     readonly keepReason: Locator
+    readonly openingChoiceButtons: Locator
 
     private readonly openingBalanceRow: Locator
 
@@ -109,7 +111,9 @@ export class RegisterPage {
         this.editingClosedBanner = this.page.getByText(/^⚠️ Editing a closed register\./)
         this.relockButton = this.page.getByRole('button', { name: 'Relock Register' })
         this.relockError = this.page.getByText(/^Cannot re-lock /)
-        this.relockSuccess = this.page.getByRole('status')     // the re-lock message is the app's only role="status"
+        // One role="status" for both messages: after a re-lock (SPEC §12 step 9) and after a close that has something to say about later openings (§11)
+        this.relockSuccess = this.page.getByRole('status')
+        this.closeSuccess = this.relockSuccess
         this.nextOpeningBalanceBanner = this.page.getByText(/\'s opening balance is/)
         // The register's own scroll area (holds the table, its sticky header and the rows)
         this.registerScroll = this.page.locator('[data-register-scroll]')
@@ -136,6 +140,8 @@ export class RegisterPage {
         this.useClosingButton = this.mismatchPrompt.getByRole('button', { name: /^Use / })
         this.keepOpeningButton = this.mismatchPrompt.getByRole('button', { name: /^Keep / })
         this.keepReason = this.mismatchPrompt.getByRole('textbox')      // its label isn't tied to it (BACKLOG UI-only)
+        // The Use and Keep buttons of either prompt that asks about next month's opening: the mismatch prompt and the close prompt
+        this.openingChoiceButtons = this.page.getByRole('button', { name: /^(Use|Keep) .+ (closing|opening) balance/ })
     }
 
     private watchDatabaseRequests(): void {

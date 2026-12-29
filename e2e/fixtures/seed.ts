@@ -119,6 +119,13 @@ export interface SeededAccount {
   ) => Promise<SeededTransaction[]>
   /** Create an additional register on the same account (e.g. next month). */
   createRegister: (input: CreateRegisterInput) => Promise<string>
+  /**
+   * Give the seeded current-month register another opening balance than the
+   * default 1000, as if it had been carried forward (is_manual_opening stays
+   * false). Straight into the database: reload a page that is already open.
+   * `openingBalance` above keeps the value from the start.
+   */
+  setOpeningBalance: (openingBalance: number) => Promise<void>
 }
 
 /**
@@ -328,14 +335,14 @@ function defaultLastClosedType(
 }
 
 /**
- * Build the insertTransactions/createRegister helpers bound to one seeded
+ * Build the insertTransactions/createRegister/setOpeningBalance helpers bound to one seeded
  * account. Shared by `seed` and `seedUnauthenticated` — the DB-writing
  * surface a spec sees is identical either way; only the browser session
  * setup differs.
  */
 function buildAccountHelpers(account: { accountId: string; registerId: string }): Pick<
   SeededAccount,
-  'insertTransactions' | 'createRegister'
+  'insertTransactions' | 'createRegister' | 'setOpeningBalance'
 > {
   const insertTransactions = async (
     rows: SeedTransactionInput[],
@@ -392,7 +399,20 @@ function buildAccountHelpers(account: { accountId: string; registerId: string })
     return data.id as string
   }
 
-  return { insertTransactions, createRegister }
+  const setOpeningBalance = async (openingBalance: number): Promise<void> => {
+    // select().single() makes a write that matches no row an error instead of a silent no-op
+    const { error } = await supabaseAdmin
+      .from('registers')
+      .update({ opening_balance: openingBalance })
+      .eq('id', account.registerId)
+      .select('id')
+      .single()
+    if (error) {
+      throw new Error(`[e2e/seed] Failed to set the opening balance: ${error.message}`)
+    }
+  }
+
+  return { insertTransactions, createRegister, setOpeningBalance }
 }
 
 /**

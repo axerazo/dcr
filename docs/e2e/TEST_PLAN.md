@@ -104,7 +104,7 @@ merged, the PR(s) that delivered it.
 | CUJ-06 | Close & Archive — ready-to-close prompt, soft close, lock banner, prior-month hard-close cascade | P1 | `e2e/06-close-archive.spec.ts` | Done (Wave 2, #18) |
 | CUJ-07 | Unlock an archived month, edit, re-lock — including re-lock blocked while uncleared transactions exist | P2 | `e2e/07-unlock-relock.spec.ts` | Done (Wave 3, #95) |
 | CUJ-08 | Opening-balance mismatch prompt — "Use closing balance" resolves; "Keep" requires a reason | P1 | `e2e/08-mismatch-prompt.spec.ts` | Done (Wave 3, #182) |
-| CUJ-09 | Edit a transaction amount — balances cascade in-month and next month's opening updates live | P1 | `e2e/09-edit-cascade.spec.ts` | Wave 3 |
+| CUJ-09 | Edit a transaction amount — balances cascade in-month and into later months; closing a month late carries through a closed one | P1 | `e2e/09-edit-cascade.spec.ts` | Done (Wave 3, #185) |
 | CUJ-10 | First-ever register initialization — the only remaining manual opening-balance entry | P2 | `e2e/10-first-register.spec.ts` | Wave 3 |
 | CUJ-11 | AI reconciliation session — suggestions render from (mocked) Claude; accept/reject updates statuses | P1 | `e2e/11-ai-reconciliation.spec.ts` | Wave 4, on hold: reconciliation is being re-planned |
 | CUJ-12 | Yearly Summary — populated rows for existing months, navigation back to a month register | P2 | `e2e/12-yearly-summary.spec.ts` | Wave 4 |
@@ -301,14 +301,45 @@ spaces counts.
 the button labels).
 
 ### CUJ-09 — Edit cascades (P1)
-**Goal:** Editing an amount mid-month ripples forward — through the month and into the next
-month's live opening.
-**Preconditions:** Two adjacent months, next month auto-carried (not manual).
-**Path:** Edit an early transaction's amount in the prior month → observe both months.
-**Oracle:** Every subsequent row's balance in the edited month shifts by the delta; the next
-month's opening balance updates silently to the new closing balance.
-**Traceability:** SPEC §9 Formula D, §11 propagation ("mathematically correct ledger
-behavior").
+**Goal:** A change in one month reaches every balance that depends on it: at once in open months,
+and at Close & Archive when a later month is closed already.
+
+**Part 1, an edit in an open month**
+- **Preconditions:** Three months in a row (e.g. October, November, December), all open, with every
+  opening carried and none typed in by hand. October opens at $1,000 and has debit $100, debit $50 and
+  credit $200 (balances $900, $850, $1,050). November opens at $1,050 and has one $50 debit. December
+  opens at $1,000. It runs twice, with the last entries of October and November not cleared and then
+  cleared. October's $50 is uncleared both times, so October stays open.
+- **Path:** Change October's $50 to $80 → go to December without opening November → go to November →
+  refresh the page → look at all three months. October now reads $900, $820, $1,020, November opens at
+  $1,020 and December at $970.
+- **L1:** After an amount is edited, the balance of that row and every row below it changes by the
+  same difference, to the end of the month. Rows above it don't change.
+- **L2:** November's opening balance equals the balance of October's last entry, cleared or not. It
+  updates automatically, with no prompt.
+- **L3:** December's opening balance equals the balance of November's last entry, cleared or not. It
+  updates automatically, even if November is never opened.
+- **L4:** After a page refresh, all the updated balances are still there.
+
+**Part 2, closing October late**
+- **Preconditions:** October is open, opens at $800 and has a cleared $200 credit and an uncleared $40
+  debit (ends at $960). November is closed, opens at $960 and has one cleared $50 debit. December is
+  open and opens at $910. October needs the cleared entry, because a month with only voided entries
+  can't be closed (#179).
+- **Path:** Void the $40 → look at November and December → go back to October → Close & Archive →
+  look at November and December. November now opens at $1,000 and December at $950.
+- **L5:** While October is still open, voiding its entry changes October's balance, but not the
+  opening of closed November or of December after it.
+- **L6:** Once October is closed, November's opening equals October's last balance, and December's
+  equals November's last balance. Every balance in November moves by the same difference. November
+  stays closed.
+- **L7:** A message says October is closed and names each opening that changed, with the correct new
+  amount.
+
+**Out of scope:** A second open window (#175), an opening typed in by hand (CUJ-08), unlock and
+re-lock (CUJ-07), a month with only voided entries (#179), and audit rows (§6).
+**Traceability:** SPEC §9 Formulas D and E, §11 "Opening Balance Carry-Forward Rule" and "Close &
+Archive Flow", §12 step 9 (the sentences in the message).
 
 ### CUJ-10 — First-ever register initialization (P2)
 **Goal:** The one remaining manual path: a brand-new account with no history.
@@ -370,7 +401,7 @@ the oracle (not incidental DOM), and is traceable here by CUJ number.
 > (SPEC §10), and field edits write `edited` rows while a hard-closed month is unlocked for
 > editing (SPEC §12 rule 6). Adding a transaction writes none. So the amendment now applies to
 > CUJ-03 (void) and CUJ-05 (status changes) as well as the journeys that close/unlock a month,
-> resolve an opening-balance mismatch or run reconciliation (CUJ-06, -07, -08, -11). Their
+> resolve an opening-balance mismatch or run reconciliation (CUJ-06, -07, -08, -09, -11). Their
 > users stay in the local database after the run; seed teardown detects the audit rows and
 > leaves the user with a note, so no spec change is needed. CUJ-03's oracle (§4) still
 > leaves the audit assertion to a later API-level check.
