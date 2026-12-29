@@ -13,6 +13,7 @@ import { supabase } from '@/lib/supabase'
 import { computeCurrentBalance, formatCurrency } from '@/lib/balance'
 import { MONTH_NAMES } from '@/types'
 import type { DbRegister, DbTransaction } from '@/types'
+import { netChangeView } from './netChange'
 
 interface YearlySummaryProps {
   accountId: string
@@ -132,11 +133,10 @@ export function YearlySummary({ accountId, year }: YearlySummaryProps) {
               </td>
               <td
                 className={`px-3 py-1.5 text-right tabular-nums font-medium ${
-                  row.net_change >= 0 ? 'text-green-700' : 'text-red-700'
+                  netChangeView(row.net_change).color
                 }`}
               >
-                {row.net_change >= 0 ? '+' : ''}
-                {formatCurrency(row.net_change)}
+                {netChangeView(row.net_change).text}
               </td>
               <td className="px-3 py-1.5 text-right tabular-nums font-semibold">
                 {formatCurrency(row.closing_balance)}
@@ -156,11 +156,10 @@ export function YearlySummary({ accountId, year }: YearlySummaryProps) {
             </td>
             <td
               className={`px-3 py-2 text-right tabular-nums ${
-                totals.net_change >= 0 ? 'text-green-700' : 'text-red-700'
+                netChangeView(totals.net_change).color
               }`}
             >
-              {totals.net_change >= 0 ? '+' : ''}
-              {formatCurrency(totals.net_change)}
+              {netChangeView(totals.net_change).text}
             </td>
             <td className="px-3 py-2 text-right tabular-nums text-slate-400">—</td>
           </tr>
