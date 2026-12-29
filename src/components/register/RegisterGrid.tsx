@@ -395,7 +395,6 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
 
     if (changes.date === '') typedDates.current.delete(rowId)
     else if (changes.date && dateTouched.current) typedDates.current.add(rowId)
-    if (changes.date) refusedDates.current.delete(rowId)
     if ((Object.keys(changes) as (keyof RowValues)[]).every((f) => after[f] === before[f])) return
     if (!entry && !changes.date && isBlank(rowId, after)) {
       saver.discard(rowId)
