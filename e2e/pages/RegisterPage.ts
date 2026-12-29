@@ -172,9 +172,11 @@ export class RegisterPage {
         await this.waitForSaves()
     }
 
-    // Every amount the mismatch prompt shows, buttons included, with its minus sign if it has one. Empty without a prompt.
+    // Every amount in the mismatch prompt's own text, with its minus sign if it has one. The buttons repeat two of the amounts, so their labels are left
+    // out: otherwise a wrong amount in the text would go unseen. Read in one go, so a re-render can't fail it. Empty without a prompt.
     async mismatchAmounts(): Promise<string[]> {
-        const [text = ''] = await this.mismatchPrompt.allInnerTexts()
+        const text = await this.mismatchPrompt.evaluateAll((prompts: HTMLElement[]) => prompts.map((prompt) =>
+            Array.from(prompt.querySelectorAll('button')).reduce((rest, button) => rest.replace(button.innerText, ' '), prompt.innerText)).join(' '))
         return text.match(/-?\$[\d,]+\.\d{2}/g) ?? []
     }
 

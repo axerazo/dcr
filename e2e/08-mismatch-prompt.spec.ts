@@ -70,14 +70,15 @@ test.describe('CUJ-08: Opening-balance mismatch prompt — "Use closing balance"
         }
     }
 
-    const ALL_AMOUNTS = expect.arrayContaining([money(CLOSING), money(NEXT_OPENING), money(DIFFERENCE)])
+    // The amounts in the prompt's text: these three and no other, in any order
+    const ALL_AMOUNTS = new Set([money(CLOSING), money(NEXT_OPENING), money(DIFFERENCE)])
 
     test('Path A: "Use" sets next month\'s opening to this month\'s closing balance', async ({ page, register, seed }) => {
         const { laterMonth, useLabel, keepLabel } = await openEarlierMonth(page, register, seed)
 
         // L1: both amounts, the difference and the two buttons
         await expect(register.mismatchPrompt).toBeVisible()                                     // oracle: CUJ-08 L1
-        await expect.poll(() => register.mismatchAmounts()).toEqual(ALL_AMOUNTS)                // oracle: CUJ-08 L1
+        await expect.poll(async () => new Set(await register.mismatchAmounts())).toEqual(ALL_AMOUNTS) // oracle: CUJ-08 L1
         await expect(register.useClosingButton).toHaveText(useLabel)                            // oracle: CUJ-08 L1
         await expect(register.keepOpeningButton).toHaveText(keepLabel)                          // oracle: CUJ-08 L1
 
@@ -100,7 +101,7 @@ test.describe('CUJ-08: Opening-balance mismatch prompt — "Use closing balance"
 
         // L1: both amounts, the difference and the two buttons
         await expect(register.mismatchPrompt).toBeVisible()                                     // oracle: CUJ-08 L1
-        await expect.poll(() => register.mismatchAmounts()).toEqual(ALL_AMOUNTS)                // oracle: CUJ-08 L1
+        await expect.poll(async () => new Set(await register.mismatchAmounts())).toEqual(ALL_AMOUNTS) // oracle: CUJ-08 L1
         await expect(register.useClosingButton).toHaveText(useLabel)                            // oracle: CUJ-08 L1
         await expect(register.keepOpeningButton).toHaveText(keepLabel)                          // oracle: CUJ-08 L1
 
@@ -123,7 +124,7 @@ test.describe('CUJ-08: Opening-balance mismatch prompt — "Use closing balance"
 
         // L5: the same prompt again
         await expect(register.mismatchPrompt).toBeVisible()                                     // oracle: CUJ-08 L5
-        await expect.poll(() => register.mismatchAmounts()).toEqual(ALL_AMOUNTS)                // oracle: CUJ-08 L5
+        await expect.poll(async () => new Set(await register.mismatchAmounts())).toEqual(ALL_AMOUNTS) // oracle: CUJ-08 L5
         await expect(register.useClosingButton).toHaveText(useLabel)                            // oracle: CUJ-08 L5
         await expect(register.keepOpeningButton).toHaveText(keepLabel)                          // oracle: CUJ-08 L5
 
