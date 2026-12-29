@@ -66,7 +66,7 @@ import { useSessionStore } from '@/store/sessionStore'
 import { RegisterHeader } from './RegisterHeader'
 import { TransactionTable } from './TransactionTable'
 import { MonthNav } from './MonthNav'
-import { YearlySummary } from './YearlySummary'
+import { YearlySummary, YearlySummaryLoading } from './YearlySummary'
 import { ReconciliationPanel } from '@/components/reconciliation/ReconciliationPanel'
 import { MONTH_NAMES } from '@/types'
 import type { DbAccount, DbRegister, DbTransaction } from '@/types'
@@ -1278,11 +1278,12 @@ export function RegisterView({ account }: RegisterViewProps) {
           <p className="text-xs text-slate-400 mt-0.5">{monthLabel}</p>
         </div>
         {notices}
-        <YearlySummary
-          accountId={account.id}
-          year={activeYear}
-          isSaving={isAnySaving || isTurnTaken || createRegister.isPending}
-        />
+        {/* Read once every change, and its carry into later months, is stored (#172) */}
+        {isAnySaving || isTurnTaken || createRegister.isPending ? (
+          <YearlySummaryLoading />
+        ) : (
+          <YearlySummary accountId={account.id} year={activeYear} />
+        )}
         <MonthNav
           activeMonth={activeMonth}
           activeYear={activeYear}

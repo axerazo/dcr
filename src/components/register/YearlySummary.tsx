@@ -2,12 +2,11 @@
 // YearlySummary — read-only derived view across all 12 months
 // SPEC §5: no manual input; derived from registers + transactions
 //
-// SPEC §11 (Yearly Summary Tab; #172): it is read from the database each time it is opened, once
-// everything that was still being saved is stored. Until then it says that it is loading, so it
-// never shows amounts from before a change.
+// SPEC §11 (Yearly Summary Tab; #172): it is read from the database each time it is opened, so it
+// never shows amounts from before a change. RegisterView shows YearlySummaryLoading instead while
+// something is still being saved.
 // ============================================================
 
-import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { computeCurrentBalance, formatCurrency } from '@/lib/balance'
@@ -18,8 +17,6 @@ import { readFailed } from './monthRead'
 interface YearlySummaryProps {
   accountId: string
   year: number
-  /** A change, or its carry into later months, is still being saved */
-  isSaving: boolean
 }
 
 interface MonthRow {
@@ -31,24 +28,19 @@ interface MonthRow {
   closing_balance: number
 }
 
-export function YearlySummary({ accountId, year, isSaving }: YearlySummaryProps) {
-  if (isSaving) return <Loading />
-  return <StoredSummary key={`${accountId}:${year}`} accountId={accountId} year={year} />
-}
-
-function Loading() {
+export function YearlySummaryLoading() {
   return <div className="p-8 text-center text-slate-400">Loading yearly summary…</div>
 }
 
-function StoredSummary({ accountId, year }: Omit<YearlySummaryProps, 'isSaving'>) {
-  // New on each visit, so neither an earlier read, also one still on its way, nor the service
-  // worker's cache answers this one (see storedMonth.ts)
-  const [notCached] = useState(() => crypto.randomUUID())
+export function YearlySummary({ accountId, year }: YearlySummaryProps) {
   const read = useQuery({
-    queryKey: ['yearly-summary', accountId, year, notCached],
-    staleTime: Infinity, // nothing changes while it is on screen
+    queryKey: ['yearly-summary', accountId, year],
+    // Nothing is kept for the next visit: not these amounts (gcTime), and not a read still on its
+    // way when the user leaves, because using `signal` cancels it
     gcTime: 0,
-    queryFn: async (): Promise<MonthRow[]> => {
+    staleTime: Infinity, // nothing changes while it is on screen
+    queryFn: async ({ signal }): Promise<MonthRow[]> => {
+      const notCached = crypto.randomUUID() // see storedMonth.ts
       // Fetch all registers for this account + year
       const { data: registers, error: regErr } = await supabase
         .from('registers')
@@ -57,6 +49,7 @@ function StoredSummary({ accountId, year }: Omit<YearlySummaryProps, 'isSaving'>
         .eq('year', year)
         .neq('id', notCached)
         .order('month')
+        .abortSignal(signal)
       if (regErr) throw regErr
 
       return Promise.all(((registers ?? []) as DbRegister[]).map(async (reg) => {
@@ -66,6 +59,7 @@ function StoredSummary({ accountId, year }: Omit<YearlySummaryProps, 'isSaving'>
           .eq('register_id', reg.id)
           .neq('status', 'void')
           .neq('id', notCached)
+          .abortSignal(signal)
         if (txErr) throw txErr
 
         const txList = (txs ?? []) as DbTransaction[]
@@ -87,7 +81,7 @@ function StoredSummary({ accountId, year }: Omit<YearlySummaryProps, 'isSaving'>
   const { data } = read
 
   if (readFailed(read)) return <div className="p-8 text-center text-red-500">Failed to load yearly summary.</div>
-  if (!data) return <Loading />
+  if (!data) return <YearlySummaryLoading />
   if (data.length === 0) {
     return (
       <div className="p-8 text-center text-slate-400">
