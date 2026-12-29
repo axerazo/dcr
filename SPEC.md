@@ -439,14 +439,14 @@ Every register has a `month_status` field that tracks its lifecycle:
 
 | Status | Meaning | Editable | UI |
 |---|---|---|---|
-| `open` | Default; has uncleared transactions | Yes | Normal |
-| `ready_to_close` | All non-void transactions cleared | Yes | Close prompt shown once |
+| `open` | Default; has uncleared transactions, or none at all | Yes | Normal |
+| `ready_to_close` | Every transaction is cleared or void, and there is at least one | Yes | Close prompt shown once |
 | `soft_closed` | User closed; next month still open | No (`is_locked = true`) | "Reopen [Month]" button |
 | `hard_closed` | Next month also closed; fully archived | No (`is_locked = true`) | "🔒 Locked" + unlock dialog |
 
 **Transitions:**
-- `open` → `ready_to_close`: automatic when all non-void transactions reach `cleared` status
-- `ready_to_close` → `open`: automatic when any non-cleared transaction is added or editing reverts a cleared transaction
+- `open` → `ready_to_close`: automatic when every transaction is `cleared` or `void`. Void counts as resolved, as for a re-lock (§12), so a month with only void transactions can be closed, at its opening balance. A month without any transactions stays `open` (decided by Alex 2026-12-29, #179)
+- `ready_to_close` → `open`: automatic when a transaction is added that isn't cleared or void, or editing reverts a cleared transaction
 - `ready_to_close` → `soft_closed`: explicit user action ("Close & Archive")
 - `soft_closed` → `open`: user clicks "Reopen" (no confirmation, no audit, only while next month is not soft_closed)
 - `soft_closed` → `hard_closed`: automatic when the next sequential month transitions to `soft_closed`

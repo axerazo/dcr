@@ -142,6 +142,7 @@
 
 - **SPEC wording: carry-forward says "in `row_order` sequence"** (plan)
   - SPEC §9 Formula E and §11's opening-balance formula describe the carry as the running balance at the last amount-bearing, non-void row "in `row_order` sequence". Since #126 the register order is date, then `row_order` within a date. The value doesn't change (`computeClosingBalance` is a plain sum, so order can't affect it); only the wording is stale. Found by the #126 checker (2026-12-20).
+  - A month with only void rows has no such row. It ends at its opening balance, as §11 says since #179. SPEC §5, §9 Formula E and the glossary leave that out. Found by the #179 checker (2026-12-29).
   - Proposed: say "in register order (date, then `row_order`)" in both places.
 
 - **SPEC §12 rule 6 vs. added entries: no audit entry when one is added in an unlocked closed month** (plan)
@@ -243,7 +244,16 @@
 
 - **An open month without entries holds back the closed month after it** (plan)
   - Found by the #168 checker (2026-12-28). October changes and closes, November is open and empty, December is closed. December waits for November to close (decided with #168), but a month without entries can't be closed, and nothing says that December is waiting.
-  - Way out today: add an entry to November and close it.
+  - Decided by Alex (2026-12-29, #179): a month without entries stays open. Still open: should something say that December is waiting?
+  - Way out today: add an entry to November and close it. A voided entry is enough (#179).
+
+- **A month with only voided entries still says "Reconciliation needed"** (touches-core, needs-decision)
+  - Found while building #179 (2026-12-29). Such a month can be closed now, but the bar under its balances keeps saying "⚠️ Reconciliation needed", before the close and after it, and Reconcile stays clickable until the close. SPEC §16's `is_reconciled` (`computeBalanceSummary`, `src/lib/balance.ts`) asks for at least one entry that isn't void. No balance is wrong.
+  - The close prompt below it says "✅ All October transactions are cleared", although they are voided. That is SPEC §11's text for every month. It also shows as soon as the only entry of the current month is voided, as it already does when the only entry is cleared.
+  - Decide: should the bar follow the close rule, and should the prompt say "cleared or voided"?
+
+- **A comment in the CUJ-09 spec is out of date** (test)
+  - `e2e/09-edit-cascade.spec.ts`, Part 2, says that October needs its cleared credit because a month with only voided entries can't be closed. Since #179 it can. The credit does no harm, and the test is right. Change the comment the next time that spec changes.
 
 - **"Auto-carries … and updates live" also shows when the next month's opening doesn't** (UI-only, plan)
   - Found while building #168 (2026-12-28), read from the code; `main` does the same. The grey line above an open month with pending entries says so also when the next month's opening was entered by hand, or that month was closed before and is open now. Those only change through the mismatch prompt. #168 corrected the line for a next month that is closed.

@@ -845,10 +845,25 @@ describe('readyToCloseTransition', () => {
     expect(readyToCloseTransition(reg({ month_status: 'open' }), pending)).toBeNull()
     expect(readyToCloseTransition(reg({ month_status: 'ready_to_close' }), cleared)).toBeNull()
   })
-  it('no rows, or only void rows → not ready (stays open)', () => {
+  it('no rows → not ready (stays open)', () => {
     expect(readyToCloseTransition(reg({ month_status: 'open' }), [])).toBeNull()
-    expect(readyToCloseTransition(reg({ month_status: 'open' }), [tx({ status: 'void', debit: 5 })])).toBeNull()
     expect(readyToCloseTransition(reg({ month_status: 'ready_to_close' }), [])).toBe('open')
+  })
+  it('only void rows → ready_to_close, and it stays there (#179)', () => {
+    const one = [tx({ status: 'void', debit: 40 })]
+    const two = [tx({ status: 'void', debit: 40 }), tx({ status: 'void', credit: 15 })]
+    expect(readyToCloseTransition(reg({ month_status: 'open' }), one)).toBe('ready_to_close')
+    expect(readyToCloseTransition(reg({ month_status: 'open' }), two)).toBe('ready_to_close')
+    expect(readyToCloseTransition(reg({ month_status: 'ready_to_close' }), one)).toBeNull()
+  })
+  it.each(['recorded', 'scheduled', 'in_flight', 'pending'] as const)('void rows and a new %s row → back to open (#179)', (status) => {
+    const rows = [tx({ status: 'void', debit: 40 }), tx({ status, debit: 5 })]
+    expect(readyToCloseTransition(reg({ month_status: 'ready_to_close' }), rows)).toBe('open')
+    expect(readyToCloseTransition(reg({ month_status: 'open' }), rows)).toBeNull()
+  })
+  it('only void rows in a month that was hard closed before → never moves (uses Re-lock)', () => {
+    const rows = [tx({ status: 'void', debit: 40 })]
+    expect(readyToCloseTransition(reg({ month_status: 'open', last_closed_type: 'hard' }), rows)).toBeNull()
   })
   it('previously hard closed → never moves (uses Re-lock)', () => {
     expect(readyToCloseTransition(reg({ month_status: 'open', last_closed_type: 'hard' }), cleared)).toBeNull()

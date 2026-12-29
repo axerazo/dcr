@@ -21,10 +21,11 @@ export function pendingTransactionCount(transactions: DbTransaction[]): number {
 }
 
 /**
- * True when ALL non-void transactions are cleared and at least one exists.
- * This is the condition that triggers ready_to_close.
+ * True when every transaction is cleared or void, and there is at least one.
+ * This is the condition that triggers ready_to_close. Void counts as resolved,
+ * as it does for a re-lock, so a month with only void entries can be closed; a
+ * month without entries can't (SPEC §11; #179).
  */
 export function allTransactionsCleared(transactions: DbTransaction[]): boolean {
-  const nonVoid = transactions.filter((tx) => tx.status !== 'void')
-  return nonVoid.length > 0 && nonVoid.every((tx) => tx.status === 'cleared')
+  return transactions.length > 0 && pendingTransactionCount(transactions) === 0
 }
