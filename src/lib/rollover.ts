@@ -472,8 +472,8 @@ export function monthChanged(shown: MonthState, stored: MonthState): boolean {
  * The automatic open ↔ ready_to_close move for this month, or null for none.
  * Only for a month that is open or ready_to_close and was never hard closed
  * (previously hard-closed months use Re-lock, so they never enter
- * ready_to_close). ready_to_close once every non-void row is cleared (and at
- * least one exists); back to open as soon as one isn't.
+ * ready_to_close). ready_to_close once every row is cleared or void (and there
+ * is at least one, #179); back to open as soon as that no longer holds.
  */
 export function readyToCloseTransition(
   register: Pick<DbRegister, 'month_status' | 'last_closed_type'> | null | undefined,
