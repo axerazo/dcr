@@ -439,14 +439,14 @@ Every register has a `month_status` field that tracks its lifecycle:
 
 | Status | Meaning | Editable | UI |
 |---|---|---|---|
-| `open` | Default; has uncleared transactions | Yes | Normal |
-| `ready_to_close` | All non-void transactions cleared | Yes | Close prompt shown once |
+| `open` | Default; has uncleared transactions, or none at all | Yes | Normal |
+| `ready_to_close` | Every transaction is cleared or void, and there is at least one | Yes | Close prompt shown once |
 | `soft_closed` | User closed; next month still open | No (`is_locked = true`) | "Reopen [Month]" button |
 | `hard_closed` | Next month also closed; fully archived | No (`is_locked = true`) | "🔒 Locked" + unlock dialog |
 
 **Transitions:**
-- `open` → `ready_to_close`: automatic when all non-void transactions reach `cleared` status
-- `ready_to_close` → `open`: automatic when any non-cleared transaction is added or editing reverts a cleared transaction
+- `open` → `ready_to_close`: automatic when every transaction is `cleared` or `void`. Void counts as resolved, as for a re-lock (§12), so a month with only void transactions can be closed, at its opening balance. A month without any transactions stays `open` (decided by Alex 2026-12-29, #179)
+- `ready_to_close` → `open`: automatic when a transaction is added that isn't cleared or void, or editing reverts a cleared transaction
 - `ready_to_close` → `soft_closed`: explicit user action ("Close & Archive")
 - `soft_closed` → `open`: user clicks "Reopen" (no confirmation, no audit, only while next month is not soft_closed)
 - `soft_closed` → `hard_closed`: automatic when the next sequential month transitions to `soft_closed`
@@ -1023,6 +1023,16 @@ When reconciled (all non-void transactions cleared):
 All entries are read-only.
 [ Unlock to Edit ]
 ```
+
+### When a Save Fails
+When one of the saves below fails, a red message above the register says what wasn't done, and why when the reason is known. It stays until it is dismissed, the same thing is saved after all, another red message takes its place, or the user goes to another month.
+- **An entry or an opening balance:** the register shows the last saved values (#119, #154)
+- **Closing, unlocking, reopening or re-locking a month** (decided by Alex 2026-12-29, #173): the message names the month and says that it wasn't closed, unlocked, reopened or re-locked. The month stays as it was, and the same button tries again
+  - The month's own lock is the first thing that a close or a re-lock saves. If that fails, nothing else has changed: no other month's opening or status, and no audit entry
+  - If the lock was saved and something after it wasn't, the month is closed all the same, and a red message says what is missing: the later months' openings (§11), or that the month, or the one before it, isn't `hard_closed` yet. Opening that month does the last one again
+  - Without a connection these four fail too. They don't wait to be saved later, as an entry does
+  - If only the answer was lost, the step counts as saved: the app reads the month again to find out. If it can't read it either, or the save arrives later, it has said that the step failed. It takes that back once it reads the month again, and names what a close or a re-lock left undone in the later months
+- **A carry into later months:** see §11 (#168)
 
 ### Mobile Responsiveness
 - Progressive Web App (PWA) — installable on mobile home screen
