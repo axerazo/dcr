@@ -7,10 +7,6 @@
   - Still open: whether to extract the effects too. Not needed for the guard; only if the view's size or testing calls for it.
   - `src/hooks/useRegister.ts`: only `useMostRecentRegisterBefore` is core, but the guard matches the whole file, so any change to the other hooks there still trips the guard.
 
-- **Month adjacency helpers are duplicated and untested** (touches-core, plan)
-  - `nextMonthOf` / `prevMonthOf` in `RegisterView.tsx` and a copy of `nextMonthOf` in `src/hooks/relockCarryForwardData.ts` decide which register counts as next or prior month (including the December → January year boundary), which drives carry-forward and hard-close promotion. Neither file is core and neither copy has a test. Found by the #64 checker (2026-12-18); unchanged by #64.
-  - Proposed: one shared helper in `src/lib/` with tests, used by both, added to the core path list.
-
 - **Core guard: an approval label survives later commits** (CI-only; no legend tag applies)
   - Today `core-change-approved` stays on a PR after new pushes, so commits made after approval are approved too. CLAUDE.md's PR flow covers this by process: apply the label only as the last step before merging, after the final commit.
   - Possible hardening: have the guard remove the label on `synchronize`, so every new commit needs fresh approval. That needs `pull-requests: write` (today the workflow has read only), and the label must then be re-applied after any "Update branch".
@@ -21,12 +17,12 @@
   - Accepted cost for now. Revisit if duplicate reviews get expensive. Options: skip when the new head commit is a merge from `main`, or compare the PR diff against the last reviewed one.
 
 - **Roll-over: auto-update runs while this month is `ready_to_close`, the mismatch prompt doesn't** (touches-core, needs-decision)
-  - `shouldAutoUpdateNextOpening` (`src/lib/rollover.ts`) skips only a soft/hard-closed current month, so it still carries forward in `ready_to_close`. `shouldShowMismatchPrompt` requires `open`.
+  - The carry (`carriesAtOnce`, `src/lib/rollover.ts`) skips only a closed or locked current month, so it still carries forward in `ready_to_close`. `shouldShowMismatchPrompt` requires `open`.
   - SPEC §11 "Unhappy Path Prompt Suppression Rule" says the prompt shows when the current month is `open` **or `ready_to_close`**, so the prompt side diverges from the SPEC. Today, in `ready_to_close` with a manually entered or previously closed next month, neither fires. The close prompt's unhappy path is the only place the mismatch shows.
   - Decide: does the prompt follow the SPEC (show in `ready_to_close`), or does the SPEC change to match the code? Pinned by `rollover.test.ts` ("this month ready_to_close → still updates", "this month ready_to_close → hidden"). Change those tests on purpose when the decision lands.
 
 - **Roll-over: `is_locked` is checked only by auto-update, not by the mismatch prompt** (touches-core, needs-decision)
-  - `shouldAutoUpdateNextOpening` returns false for a locked next month (SPEC §11 carry-forward rule: "Never updates a next month whose `is_locked = true`"). `shouldShowMismatchPrompt` only checks archive status (`soft_closed`/`hard_closed`), not `is_locked`.
+  - `followsByItself` returns false for a locked next month (SPEC §11 carry-forward rule: "Never updates a next month whose `is_locked = true`"). `shouldShowMismatchPrompt` only checks archive status (`soft_closed`/`hard_closed`), not `is_locked`.
   - Per SPEC §11's status table, `is_locked = true` goes with `soft_closed`/`hard_closed`, so the two should coincide. A locked-but-not-archived next month would show a prompt whose "Use closing" action then updates it. (`handleMismatchUseClosing` checks archive status only, too.)
   - Decide: should both decisions key on the same condition (archive status, `is_locked`, or both)? Pinned by `rollover.test.ts` ("next month locked → no update", "next month locked but not archived → still shows").
 
@@ -34,19 +30,6 @@
   - SPEC §11 "Unhappy Path Prompt Suppression Rule" lists only `is_manual_opening = true` as the next-month trigger, and suppresses the prompt when it is `false`.
   - `shouldShowMismatchPrompt` (`src/lib/rollover.ts`) also shows it when `last_closed_type !== null`, meaning the next month was soft or hard closed and is now reopened, even if `is_manual_opening = false`. The code comment cites SPEC §2 ("never silently overwrite a balance that was part of a committed record"), so the code looks intentional and the SPEC wording looks stale.
   - Decide: update the SPEC to name both triggers, or narrow the code to the SPEC? Pinned by `rollover.test.ts` ("next month previously closed (soft|hard), now open → shows").
-
-- **SPEC drift: silent carry-forward is blocked by more than `is_locked`** (touches-core, needs-decision)
-  - SPEC §11 "Opening Balance Carry-Forward Rule" says changes to the prior month's closing balance silently update the next month's opening "regardless of the prior month's archive state", and that it "**Never** updates a next month whose `is_locked = true`". `is_locked` is the only block it names.
-  - `shouldAutoUpdateNextOpening` is more conservative. It also skips when:
-    - this month is soft or hard closed (an archived prior month doesn't carry, which contradicts "regardless of the prior month's archive state")
-    - next month is archived
-    - next month was previously closed (`last_closed_type !== null`)
-    - next month's opening was entered by hand (`is_manual_opening`)
-
-    The last two cases go to the mismatch prompt instead (SPEC §2: nothing changes without user knowledge).
-  - Also relevant to CUJ-09 (edit cascade): the SPEC's "ripples forward through all subsequent months" doesn't hold past a manually entered, previously closed or archived month.
-  - Decide: update the SPEC to list the code's guards, or change the code? Pinned by `rollover.test.ts` (the `shouldAutoUpdateNextOpening` cases).
-  - Partly resolved by #87 (2026-12-13): the "regardless of the prior month's archive state" sentence is gone, and SPEC §11 now has the re-lock exception (re-lock carries an edited month's closing into later archived openings, stopping at a hand-entered one). Still open: SPEC doesn't list the `last_closed_type` and `is_manual_opening` guards on live carry.
 
 - **E2E: void x status matrix** (test-only, no `src/` change; no legend tag applies)
   - Analysis: `CUJ-03_void_matrix_analysis.xlsx` (Matrix sheet). Summary below.
@@ -124,7 +107,7 @@
 - **Save failures: decide what the user sees when a save fails** (touches-core, needs-decision)
   - Raised by Alex on 2026-12-05 while revising CUJ-07's oracle. He left it out of CUJ-07 on purpose: it is a product decision for the whole app, not a re-lock detail, so discuss it first, then implement.
   - Today: register and transaction saves have no error handling for the user. `handleRelock`, `handleUnlockConfirm`, `handleReopen` and the close flow in `RegisterView.tsx` await the update with no `try`/`catch`, and the TanStack Query mutation hooks in `src/hooks/` define no `onError`. A failed save shows nothing, and `handleRelock` has already cleared the session unlock state before its write. Only account setup, the opening-balance modal, login and the AI reconciliation run show an error.
-  - Since then: a failed transaction save shows a red message (#119), and so does a failed opening balance save (#154, decided by Alex 2026-12-22). Still silent: closing, unlocking, reopening, storing the lock itself on a re-lock, and the automatic carry-forward.
+  - Since then: a failed transaction save shows a red message (#119), and so do a failed opening balance save (#154, decided by Alex 2026-12-22) and a failed carry into later months (#168). Still silent: closing, unlocking, reopening, and storing the lock itself on a re-lock.
   - Decide before building: which failures count (network down, session expired, permission or RLS refusal, validation); what the user sees (inline message, banner, toast) and whether it needs a click; whether the screen rolls back to the last saved state or keeps the edit for a retry; and whether a failed write to a closed month still writes an audit entry.
   - Once decided: a SPEC line (§16 UI or §17 Validation), then the code. The handlers live in `RegisterView.tsx`, which is no longer core (#64); a fix that changes a status or roll-over decision still goes in `rollover.ts` and through the Core guard. E2E would fake the failure with `page.route()`, so check it against the 12-CUJ cap before adding a journey for it.
 
@@ -167,7 +150,7 @@
   - Proposed: fix it with #170, which has the same rule for the other prompt.
 
 - **With a lost connection, the installed app can show amounts up to 5 minutes old** (plan)
-  - Found while building #162 (2026-12-28), read from `vite.config.ts`, not run. The service worker answers a read that fails with the last answer it kept for the same address, for up to 5 minutes, and nothing on screen says so. The check in #162 avoids it, but every other read can get such an answer, including the later months that a re-lock carries into. It covers `*.supabase.co` only, so no test against the local database can see it.
+  - Found while building #162 (2026-12-28), read from `vite.config.ts`, not run. The service worker answers a read that fails with the last answer it kept for the same address, for up to 5 minutes, and nothing on screen says so. The check in #162 and the carry into later months (#168) avoid it, but every other read can get such an answer. It covers `*.supabase.co` only, so no test against the local database can see it.
   - Proposed: leave the database out of that cache.
 
 - **Small points of the check for a window that is out of date** (plan)
@@ -176,6 +159,28 @@
   - An AI suggestion can still be accepted during the check, although the month is read-only then.
   - An opening balance that is only half typed is lost when Use, Keep or Close & Archive is clicked.
   - With no connection, the "couldn't check" message takes about 7 seconds. If a read never answers, the month stays read-only until a reload.
+
+- **A closed month after a month that isn't set up keeps its old opening** (touches-data, plan)
+  - Found while building #168 (2026-12-28). October and December exist, November doesn't, and December is closed. Closing or re-locking October can't update December's opening: migration 012 accepts a new opening in a locked month only from the closed month right before it. The message after the close says that December wasn't changed. An open December does follow.
+  - Way out today: open November (it starts from October's closing balance), add an entry, and close it.
+  - Proposed: a migration that compares with the most recent month before it that exists, as auto-create does (SPEC §11). Only if it ever comes up.
+
+- **A re-lock sets the opening of a reopened month, a close doesn't** (touches-core, needs-decision)
+  - Found by the #168 checker (2026-12-28). November is closed. December was closed before, is open again, and has its own opening. Re-locking October sets December's opening anyway (since #87). Closing October stops there and says so, as #168's acceptance criteria ask.
+  - When a close can't save a later opening, its red message says to unlock and re-lock, so that way sets December's opening too.
+  - Decide: should a re-lock stop there too? Pinned by `rollover.test.ts` ("an unlocked (open, previously closed) month in the chain is updated and ends it", "a close stops at a month that was closed before and is open now").
+
+- **A save that is given up on can still arrive** (plan)
+  - Found by the #168 checker (2026-12-28), with made-up delays. A carry gives a save 10 seconds, then shows the red message. If the database stores it later all the same, over a newer amount, the next month has the older one until the earlier month is opened again. If that one is closed by then, until it is closed again.
+  - The same on a very slow connection: a carry, close or re-lock that takes more than 30 seconds no longer holds up the next one, and can then save its own older amounts after it.
+  - Proposed: leave it, unless it ever shows up in real use.
+
+- **An open month without entries holds back the closed month after it** (plan)
+  - Found by the #168 checker (2026-12-28). October changes and closes, November is open and empty, December is closed. December waits for November to close (decided with #168), but a month without entries can't be closed, and nothing says that December is waiting.
+  - Way out today: add an entry to November and close it.
+
+- **"Auto-carries … and updates live" also shows when the next month's opening doesn't** (UI-only, plan)
+  - Found while building #168 (2026-12-28), read from the code; `main` does the same. The grey line above an open month with pending entries says so also when the next month's opening was entered by hand, or that month was closed before and is open now. Those only change through the mismatch prompt. #168 corrected the line for a next month that is closed.
 
 - **An edit and a row move at the same instant can block each other** (touches-data, plan)
   - Found by the #155 checker (2026-12-23) under an artificial load on Postgres 16. Since migration 012 an edit holds the entry and then the month, while a move (migration 011) holds the month and then its entries. If two windows do both on the same date within the same few milliseconds, Postgres stops one after about a second. That window shows the red message ("deadlock detected") and nothing of it is saved, so trying again works.
