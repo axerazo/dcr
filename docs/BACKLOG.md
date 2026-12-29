@@ -151,10 +151,6 @@
   - Found on PR #163 (2026-12-28): a new spec passed every check on Dec 23 and failed on Alex's PC on Dec 28. From the 25th on, the month opened scrolled to its last entry (SPEC §11), which upset the test's right-click. The app was fine. CI, Flake check and a PC all test the day they run on, so none of them can see this before the day comes.
   - Proposed: a setting in `e2e/fixtures/seed.ts` that pins a run to another day of the month, and Flake check using it for one early and one late day.
 
-- **CUJ-04 will fail in February: it dates two entries the 29th** (test, due before 2027-02-01)
-  - Found while building #157 (2026-12-29), read from the spec. `e2e/04-auto-carry.spec.ts` dates "Pending Debit" and "Final Cleared Transaction" the 29th of the current month. In a February without a 29th that is March 1, which the register refuses since #157 (SPEC §17). Before, it was stored in February with a March date. No other spec types a day after the 28th.
-  - Proposed: use the 28th in both places. What the journey checks stays the same.
-
 - **Only the app refuses a Date outside the month** (touches-data, plan)
   - Left out of #157 on purpose (Alex decided what the screen does). The database still stores any date, so an import, bank sync (#71) or a script has to check it too, with `isInMonth` in `gridModel.ts`.
 
