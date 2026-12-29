@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isSettled, isUnread, notCreatedMessage, outdatedMessage, readFailed, unreadMessage } from './monthRead'
+import { isSettled, isUnread, notCreatedMessage, notSetUpMessage, outdatedMessage, readFailed, unreadMessage } from './monthRead'
 
 type Read = Parameters<typeof isSettled>[0]
 const read = (data: unknown, status: Read['status'], fetchStatus: Read['fetchStatus']): Read => ({
@@ -38,6 +38,10 @@ describe('monthRead (#167)', () => {
     expect(notCreatedMessage('December')).toBe(
       "December isn't set up yet, and the month before it couldn't be read, so it has no opening balance to start from. Check your connection, then try again.",
     )
+  })
+
+  it('says that a new month could not be saved', () => {
+    expect(notSetUpMessage('December')).toBe("December couldn't be set up. Check your connection, then try again.")
   })
 
   it('names both months when the month on screen may be old', () => {

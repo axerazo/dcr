@@ -69,7 +69,7 @@ it governs, and cite the section (e.g., "SPEC §9") in commit messages when rele
    cost. Besides the two files above, the roll-over and month-status decisions live in
    `src/lib/rollover.ts` (register auto-creation, carry-forward to later months' openings, the
    mismatch and close prompts, Close & Archive, unlock, re-lock and the status transitions),
-   with `useMostRecentRegisterBefore` in `src/hooks/useRegister.ts`; the golden fixtures are its
+   with `mostRecentRegisterBefore`, the month a new month starts from, in `src/hooks/useRegister.ts`; the golden fixtures are its
    expectations. `src/components/register/RegisterView.tsx` is not core (#64): it keeps only
    the effects and rendering, and asks `rollover.ts` what to do. Any new status or roll-over
    decision goes in `rollover.ts` with tests, never inline in the view. **The core path list

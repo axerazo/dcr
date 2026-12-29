@@ -134,11 +134,6 @@
   - Found by the #146 checker (2026-12-22), read from the code, not seen on screen; `main` did the same before #146. A cleared month can open with the close prompt showing and its latest entry not fitting under it, so it opens scrolled. After "Not Yet" the whole month would fit, but the view stays where it was, with the first rows hidden.
   - SPEC §11: the view isn't placed again once the user has clicked. Decide whether dismissing a prompt should be an exception.
 
-- **Opening a new month right after changing the month before can create it from the old balance** (touches-core, plan)
-  - Found by the #154 checker (2026-12-22) by running the components against a stand-in database, not in a browser; `main` did the same before #154. Save a new opening balance in November with ✓, then open a December that doesn't exist yet before that save is back: December is created from November's old closing balance. It corrects itself the next time November is opened, unless one of the two has been closed by then.
-  - Cause: the new month is created from the balance the database holds at that moment (SPEC §11 auto-carry), and nothing waits for a save still under way in another month.
-  - The same happens in a window that read November earlier: December starts from the entries it has, also when they can't be read again (found by the #167 checker, 2026-12-28, the same way). Both are in #169.
-
 - **An edit in a window that is out of date can carry an old amount into the next month** (build)
   - Found while building #167 (2026-12-28) by running the components against a stand-in database, not in a browser; `main` did the same. Two windows show November. Window 1 changes November's opening balance from $100.00 to $1,000.00. Window 2 doesn't show that, and an entry is edited there. Its entries are read again, but November's opening isn't, so December opens at $80.00 instead of $980.00. It corrects itself the next time November is opened. If December is closed first, it doesn't.
   - #162 checks the buttons, and #167 checks a month when it is opened or opened again. Neither checks a window that simply stays on the month. Coming back within 30 seconds counts as staying: nothing is read again that soon.
@@ -155,7 +150,7 @@
 
 - **Small points of the check for a window that is out of date** (plan)
   - Found in the review of #166 (2026-12-28), after its merge. None of them saves a wrong balance.
-  - One window alone can be told that it was out of date, right after voiding an entry or while the next month is still loading. Clicking again works.
+  - One window alone can be told that it was out of date, right after voiding an entry or while the next month is still loading or being created. Clicking again works.
   - An AI suggestion can still be accepted during the check, although the month is read-only then.
   - An opening balance that is only half typed is lost when Use, Keep or Close & Archive is clicked.
   - With no connection, the "couldn't check" message takes about 7 seconds. If a read never answers, the month stays read-only until a reload.
@@ -173,7 +168,19 @@
 - **A save that is given up on can still arrive** (plan)
   - Found by the #168 checker (2026-12-28), with made-up delays. A carry gives a save 10 seconds, then shows the red message. If the database stores it later all the same, over a newer amount, the next month has the older one until the earlier month is opened again. If that one is closed by then, until it is closed again.
   - The same on a very slow connection: a carry, close or re-lock that takes more than 30 seconds no longer holds up the next one, and can then save its own older amounts after it.
+  - Creating a new month takes a turn there too (#169), and that save has no time limit of its own. Without an answer, it holds up the carries, closes and re-locks after it for those 30 seconds.
   - Proposed: leave it, unless it ever shows up in real use.
+
+- **A new month waits without an end for a save that never answers** (plan)
+  - Found by the #169 checker (2026-12-28) in a stand-in, by holding a save (or the audit entry that belongs to it) forever. The "Preparing" screen stays, with no message, until the browser gives up on the request or the page is reloaded. A save that fails ends the wait, with its red message.
+  - Decide: after how long should a message say what it is waiting for?
+
+- **The Yearly Summary asks for a month that doesn't exist** (build)
+  - Found by the #169 checker (2026-12-28) in a stand-in; `main` did the same. On the Yearly Summary, when an earlier year has a register, the app tries to create a "month 0". The database refuses it, and nothing shows.
+  - Proposed: fix it with #172. Don't create anything on that page.
+
+- **The Initialize form can show for a moment for the second month** (UI-only)
+  - Found by the #169 checker (2026-12-28) in a stand-in; `main` did the same. Create an account's first register and click the next month before that save is back: its Initialize form shows until then, and then the month opens at the right balance.
 
 - **An open month without entries holds back the closed month after it** (plan)
   - Found by the #168 checker (2026-12-28). October changes and closes, November is open and empty, December is closed. December waits for November to close (decided with #168), but a month without entries can't be closed, and nothing says that December is waiting.

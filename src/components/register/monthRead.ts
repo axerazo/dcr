@@ -39,6 +39,11 @@ export function notCreatedMessage(month: string): string {
   return `${month} isn't set up yet, and the month before it couldn't be read, so it has no opening balance to start from. Check your connection, then try again.`
 }
 
+/** Takes the place of a month that has no register yet, when saving the new one failed. */
+export function notSetUpMessage(month: string): string {
+  return `${month} couldn't be set up. Check your connection, then try again.`
+}
+
 /** Shown above a month that is on screen, when it or the month after it couldn't be read (again). */
 export function outdatedMessage(month: string, nextMonth: string): string {
   return `The latest changes couldn't be read, so ${month} may not be up to date here, and ${nextMonth}'s opening balance may not be updated. Check your connection, then try again.`

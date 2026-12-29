@@ -48,13 +48,14 @@ import {
   type CarryForward,
   type CarryStep,
 } from '@/lib/rollover'
-import { fetchCarryForwardMonths } from '@/hooks/carryForwardData'
+import { fetchCarryForwardMonths, fetchNewMonthSource } from '@/hooks/carryForwardData'
 import { useCarryForward } from '@/hooks/useCarryForward'
+import { useUnderWay } from '@/hooks/useUnderWay'
 import { fetchStoredMonth, showStoredMonth } from '@/hooks/storedMonth'
 import { OPENING_MESSAGE } from './gridModel'
 import { monthEditing, withStoredLock } from './monthLock'
 import { checkFailedMessage, outOfDateMessage, type CheckedStep } from './outOfDate'
-import { isSettled, isUnread, notCreatedMessage, outdatedMessage, readFailed, unreadMessage } from './monthRead'
+import { isSettled, isUnread, notCreatedMessage, notSetUpMessage, outdatedMessage, readFailed, unreadMessage } from './monthRead'
 import { carryFailedMessage, closeCarryFailedMessage, closeSuccessMessage, relockSuccessMessage, successDuration } from './carryMessage'
 import { writeAuditEntry } from '@/lib/audit'
 import { buildMoveAuditEntries, buildTransactionAuditEntries, isAuditedEditRegister } from '@/lib/transactionAudit'
@@ -183,17 +184,14 @@ export function RegisterView({ account }: RegisterViewProps) {
 
   // Auto-carry source — the most recent register strictly before this month
   // (gaps allowed, SPEC §11). Drives silent register auto-creation below.
-  // Not read counts as loading, also after a failed read: without that month's entries the new month
-  // would open at its opening balance (#167).
+  // Not read counts as loading, also after a failed read (#167).
   const carrySourceRead = useMostRecentRegisterBefore(account.id, activeMonth, activeYear)
   const carrySource = carrySourceRead.data
   const carrySourceLoading = carrySource === undefined
-  const carryEntriesRead = useTransactions(carrySource?.id)
-  const carrySourceTxs = carryEntriesRead.data ?? NOT_READ_YET
-  const carryTxLoading = !!carrySource && carryEntriesRead.data === undefined
-  // One auto-create attempt per account+month — guards StrictMode double-fire
-  // and prevents retry loops if creation fails.
-  const autoCreateKeyRef = useRef<string | null>(null)
+  // The months being created (visit keys): one attempt at a time for each, also in StrictMode
+  const autoCreating = useRef(new Set<string>())
+  // The month that couldn't be created, until the user tries again or goes to another month
+  const [notCreated, setNotCreated] = useState<{ key: string; message: string } | null>(null)
 
   const createRegister = useCreateRegister()
   const updateRegister = useUpdateRegister()
@@ -247,6 +245,10 @@ export function RegisterView({ account }: RegisterViewProps) {
       [showFailedCarry],
     ),
   })
+
+  // --- Saves still under way, also in a month the user has left ---
+  const { isUnderWay: isEntrySaving, track } = useUnderWay()
+  const [openingSaves, setOpeningSaves] = useState<string[]>([]) // a register id per save under way
 
   // Unlock state: true when this specific register has been unlocked this session.
   const isSessionUnlocked = register ? unlockedRegisters.has(register.id) : false
@@ -326,33 +328,45 @@ export function RegisterView({ account }: RegisterViewProps) {
   // Decision: shouldAutoCreateRegister. While it is being read, or can't be, the register may well
   // exist (#167).
   const regLoading = !isSettled(registerRead)
+  const isAnySaving = isEntrySaving || openingSaves.length > 0
   useEffect(() => {
     if (
-      !shouldAutoCreateRegister({ regLoading, register, carrySourceLoading, carrySource, carryTxLoading })
+      !shouldAutoCreateRegister({ regLoading, register, carrySourceLoading, carrySource, isSaving: isAnySaving })
     ) return
-    // Narrowing for TS — shouldAutoCreateRegister already returned false without one.
-    if (!carrySource) return
-    const key = `${account.id}:${activeYear}-${activeMonth}`
-    if (autoCreateKeyRef.current === key) return
-    autoCreateKeyRef.current = key
-    createRegister.mutate({
-      account_id: account.id,
-      month: activeMonth,
-      year: activeYear,
-      opening_balance: autoCreateOpeningBalance(carrySource, carrySourceTxs),
-      is_manual_opening: false,
-    })
+    if (notCreated?.key === visitKey || autoCreating.current.has(visitKey)) return
+    autoCreating.current.add(visitKey)
+    void createMonth()
+      .then((failed) => failed && setNotCreated({ key: visitKey, message: failed }))
+      .finally(() => autoCreating.current.delete(visitKey))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    regLoading,
-    register,
-    carrySourceLoading,
-    carrySource?.id,
-    carryTxLoading,
-    activeMonth,
-    activeYear,
-    account.id,
-  ])
+  }, [regLoading, register, carrySourceLoading, carrySource?.id, isAnySaving, notCreated, visitKey])
+
+  // Creates the month on screen from the closing balance of the one before it. In turn with the
+  // carries (#169): one asked for earlier can still change that balance, and one asked for later
+  // finds the new month and updates it. Which month that is, and its balance, come from the
+  // database: this window may not have read the last save, or the last new month, back yet.
+  // Resolves to a message when it failed.
+  async function createMonth(): Promise<string | null> {
+    const newMonth = { account_id: account.id, month: activeMonth, year: activeYear }
+    const name = MONTH_NAMES[activeMonth - 1]
+    return inTurn(async () => {
+      let opening_balance: number
+      try {
+        const source = await fetchNewMonthSource(newMonth)
+        opening_balance = autoCreateOpeningBalance(source.register, source.transactions)
+      } catch {
+        return notCreatedMessage(name)
+      }
+      try {
+        await createRegister.mutateAsync({ ...newMonth, opening_balance, is_manual_opening: false })
+        return null
+      } catch {
+        // It may be there all the same (only the answer was lost), so look
+        void queryClient.invalidateQueries({ queryKey: ['register', account.id, activeMonth, activeYear] })
+        return notSetUpMessage(name)
+      }
+    })
+  }
 
   // --- Ready-to-close detection ---
   // Only applies to 'open' and 'ready_to_close' states, and only for months that
@@ -381,6 +395,7 @@ export function RegisterView({ account }: RegisterViewProps) {
     setSaveError(null)
     setWasCorrupted(false)
     setMismatchArchivedBlocked(false)
+    setNotCreated(null)
     // The prompts come back on every visit until the month is archived (SPEC §11, Persistence behavior)
     setClosePromptDismissedFor(null)
     setCloseKeepAcknowledgedFor(null)
@@ -674,7 +689,6 @@ export function RegisterView({ account }: RegisterViewProps) {
   // so it runs once the saved row is back. (Close & Archive is disabled meanwhile instead.)
   // The same goes for a new opening balance: both carry a closing balance that starts from it.
   const [gridSaving, setGridSaving] = useState(false)
-  const [openingSaves, setOpeningSaves] = useState<string[]>([]) // a register id per save under way
   const isSaving = gridSaving || (!!register && openingSaves.includes(register.id))
   const [relockAfterSaves, setRelockAfterSaves] = useState<string | null>(null) // register id
   useEffect(() => {
@@ -1155,6 +1169,12 @@ export function RegisterView({ account }: RegisterViewProps) {
     [register, user, account.id, reorderTransactions, clearSaveError, rereadMonth],
   )
 
+  // What the register calls: a new month waits for these (#169)
+  const trackedSave = useMemo(() => track(handleSave), [track, handleSave])
+  const trackedVoid = useMemo(() => track(handleVoid), [track, handleVoid])
+  const trackedCreate = useMemo(() => track(handleCreate), [track, handleCreate])
+  const trackedReorder = useMemo(() => track(handleReorder), [track, handleReorder])
+
   const lastOpeningSave = useRef(Promise.resolve())
   const handleOpeningBalanceChange = useCallback(
     (newBalance: number) => {
@@ -1274,8 +1294,10 @@ export function RegisterView({ account }: RegisterViewProps) {
   // month with no register is new, and starts from the month before: that one is needed then.
   const monthReads = [registerRead, entriesRead]
   const unreadMonth = monthReads.filter(isUnread)
-  const unreadSource = register === null ? [carrySourceRead, carryEntriesRead].filter(isUnread) : []
-  if (unreadMonth.length > 0 || unreadSource.length > 0) {
+  const unreadSource = register === null ? [carrySourceRead].filter(isUnread) : []
+  const failedCreate = register === null && notCreated?.key === visitKey ? notCreated : null
+  if (unreadMonth.length > 0 || unreadSource.length > 0 || failedCreate) {
+    const name = MONTH_NAMES[activeMonth - 1]
     return (
       <div className="flex flex-col h-full">
         <div className="bg-slate-900 text-white px-4 py-3 border-b border-slate-700">
@@ -1283,10 +1305,12 @@ export function RegisterView({ account }: RegisterViewProps) {
           <p className="text-xs text-slate-400 mt-0.5">{monthLabel}</p>
         </div>
         <ReadFailed
-          message={(unreadMonth.length > 0 ? unreadMessage : notCreatedMessage)(MONTH_NAMES[activeMonth - 1])}
-          onRetry={() =>
-            [...unreadMonth, ...unreadSource, ...[nextMonthRead].filter(readFailed)].forEach((read) => void read.refetch())
-          }
+          message={unreadMonth.length > 0 ? unreadMessage(name) : failedCreate?.message ?? notCreatedMessage(name)}
+          onRetry={() => {
+            setNotCreated(null)
+            const reads = failedCreate ? [registerRead] : [...unreadMonth, ...unreadSource]
+            ;[...reads, ...[nextMonthRead].filter(readFailed)].forEach((read) => void read.refetch())
+          }}
         />
         {notices}
         <div className="flex-1" />
@@ -1312,7 +1336,7 @@ export function RegisterView({ account }: RegisterViewProps) {
 
   if (!register) {
     // Auto-carry applies whenever a prior register exists (SPEC §11) — the
-    // effect above is creating this month right now, so show a transient
+    // effect above is creating this month, or waits for a save first (#169), so show a transient
     // state instead of the Initialize form. The form appears only when there
     // is genuinely nothing to carry from (first-ever register / backfill).
     // Decision: autoCarryApplies.
@@ -1571,10 +1595,10 @@ export function RegisterView({ account }: RegisterViewProps) {
         transactions={transactions}
         isLocked={isReadOnly}
         showBlankRows={showBlankRows}
-        onSave={handleSave}
-        onVoid={handleVoid}
-        onCreate={handleCreate}
-        onReorder={handleReorder}
+        onSave={trackedSave}
+        onVoid={trackedVoid}
+        onCreate={trackedCreate}
+        onReorder={trackedReorder}
         onSavingChange={setGridSaving}
         onOpeningBalanceChange={handleOpeningBalanceChange}
       />

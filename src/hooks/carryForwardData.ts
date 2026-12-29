@@ -1,13 +1,15 @@
 // ============================================================
-// Data for the carry-forward (SPEC §11; #87, #168).
+// Data for the carry-forward (SPEC §11; #87, #168) and for a new month (#169).
 //
 // Loads the later months a carry gets to, with their rows, in the shape
-// carryForward (src/lib/rollover.ts) takes, and saves one new opening. It reads
-// the database itself: the screen has only the month right after this one, and
-// it can hold amounts that are no longer right (#162).
+// carryForward (src/lib/rollover.ts) takes, and saves one new opening. Loads the
+// month a new month starts from the same way. It reads the database itself: the
+// screen has only the month right after this one, and it can hold amounts that
+// are no longer right (#162).
 // ============================================================
 
 import { supabase } from '@/lib/supabase'
+import { mostRecentRegisterBefore } from '@/hooks/useRegister'
 import { fetchTransactions } from '@/hooks/useTransactions'
 import { carryReach, type CarryForwardMonth, type CarrySource, type CarryStep, type OpeningUpdate } from '@/lib/rollover'
 import type { DbRegister, DbTransaction } from '@/types'
@@ -64,6 +66,23 @@ export async function fetchCarrySource(registerId: string): Promise<CarryForward
   ])
   if (error) throw error
   return { register: data as DbRegister, transactions }
+}
+
+/**
+ * The month a new month starts from, and its rows, as they are stored now: the most recent one
+ * before it that has a register (SPEC §11; #169). Looked up again here, because another month can
+ * have been created since the new one was opened.
+ */
+export async function fetchNewMonthSource(
+  { account_id, month, year }: Pick<DbRegister, 'account_id' | 'month' | 'year'>,
+): Promise<CarryForwardMonth<DbRegister>> {
+  const notCached = crypto.randomUUID()
+  const { data, error } = await mostRecentRegisterBefore(account_id, month, year, notCached)
+    .abortSignal(inTime())
+    .single()
+  if (error) throw error
+  const register = data as DbRegister
+  return { register, transactions: await readEntries(register.id, notCached) }
 }
 
 /**

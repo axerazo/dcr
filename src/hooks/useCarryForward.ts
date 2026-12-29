@@ -27,8 +27,8 @@ interface Options {
 export function useCarryForward({ onDone, onFailed }: Options) {
   const queryClient = useQueryClient()
 
-  // One at a time, closes and re-locks included: each reads the later months and then saves
-  // them, so two at once could leave an older amount behind. Each request of
+  // One at a time, closes, re-locks and new months (#169) included: each reads other months and
+  // then saves, so two at once could leave an older amount behind. Each request of
   // a carry gives up by itself (carryForwardData.ts). If something here takes much longer all the
   // same, the next one goes on, so that carrying and closing don't stop until a reload.
   const last = useRef<Promise<unknown>>(Promise.resolve())

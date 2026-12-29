@@ -249,26 +249,28 @@ export interface AutoCreateInput {
   carrySourceLoading: boolean
   /** The most recent register before this month (gaps allowed), if any. */
   carrySource: object | null | undefined
-  /** The carry source's transactions are still loading. */
-  carryTxLoading: boolean
+  /** An entry or an opening balance is still being saved, in whatever month. */
+  isSaving: boolean
 }
 
 /**
  * Should a missing register be created now, seeded from the carry source?
  * Only once everything has loaded, when this month has no register and a
  * prior register exists. With no prior register the Initialize form is shown
- * instead (first-ever register or backfill).
+ * instead (first-ever register or backfill). Not while something is still
+ * being saved: that can change the closing balance the month starts from, also
+ * through the months in between (#169).
  */
 export function shouldAutoCreateRegister({
   regLoading,
   register,
   carrySourceLoading,
   carrySource,
-  carryTxLoading,
+  isSaving,
 }: AutoCreateInput): boolean {
   if (regLoading || register) return false
-  if (carrySourceLoading || !carrySource || carryTxLoading) return false
-  return true
+  if (carrySourceLoading || !carrySource) return false
+  return !isSaving
 }
 
 /**

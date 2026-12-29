@@ -465,6 +465,9 @@ When the user navigates to (or the app opens on) any month that has no register,
 
 Auto-carry never fires for a month that already has a register.
 
+**While a change is still being saved (#169):**  
+A new month waits for every change still being saved in the register (an entry, a status, a void or an opening balance), in whatever month, and for every carry already under way (below). Then it is created from the closing balance that is stored at that moment. Meanwhile the "Preparing" screen shows, not the Initialize modal. If a save fails, its red message shows, and the new month opens at the balance that is really stored. If the new month itself can't be saved, a red message takes its place, with a Try again link.
+
 **January — year boundary (revised 2026-07):**  
 January auto-carries from December like any other month. The manual year-boundary copy step was an Excel artifact — separate annual files forced it; the app's data is continuous, so no manual step exists. Manual entry applies only to the first-ever register of an account.
 
@@ -536,7 +539,7 @@ There is no intermediate "acknowledged but not yet archived" suppression state. 
 A month's entries take a moment to arrive, and until then its closing balance isn't known. Opening a month changes nothing by itself (§2), so (#167):
 - Until the month, its entries and the month after it have been read, nothing is carried into the next month, and the month doesn't move between `open` and `ready_to_close`. The same goes for coming back to a month whose amounts are read again. After that, a change carries at once, as above
 - **The month or its entries can't be read:** a red message takes the month's place, with a Try again link. No entries, balances or prompts show, so it can't be edited, closed or re-locked, and nothing is carried or saved
-- **The month has no register yet, and the month it would start from can't be read (and hasn't been read in this window before):** no register is created, and the Initialize modal doesn't show. A red message says why, with a Try again link
+- **The month has no register yet, and the month it would start from can't be read:** no register is created, and the Initialize modal doesn't show. A red message says why, with a Try again link
 - **They were read before, but can't be read again, or the month after it can't be read:** the month stays on screen. A red message says that it and the next month's opening may not be up to date, with a Try again link. The prompts still check before anything is closed or carried (A Window That Is Out of Date, below)
 
 ### A Window That Is Out of Date
