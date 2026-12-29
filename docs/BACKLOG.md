@@ -202,6 +202,9 @@
   - The Yearly Summary waits the same way, on "Loading yearly summary…" (#172). Without a connection, a change waits to be saved until it is back, and so does the summary.
   - Decide: after how long should a message say what it is waiting for?
 
+- **Leaving a new month before it is saved hides that it failed** (UI-only)
+  - Found by the #172 checker (2026-12-28) in a stand-in; `main` did the same. Click a month without a register, then YEAR at once: if creating the month fails, no message shows. Opening that month again tries again, so nothing is lost.
+
 - **The Yearly Summary leaves out months without a register** (plan)
   - Found while building #172 (2026-12-28), read from the code. TEST_PLAN §4 CUJ-12 says "months without registers render as such", and SPEC §5 calls it a view "across all 12 monthly registers". The app lists only the months that have one.
   - Decide with CUJ-12's oracle lines: show the other months as empty rows, or say in the SPEC that they are left out?
