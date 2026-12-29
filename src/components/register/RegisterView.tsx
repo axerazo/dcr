@@ -78,6 +78,12 @@ interface RegisterViewProps {
   account: DbAccount
 }
 
+/** The user's answer to a mismatch prompt: it counts for this month, at this closing balance */
+interface MismatchAnswer {
+  registerId: string
+  balance: number
+}
+
 /** As in useRegister */
 function registerKey({ account_id, month, year }: DbRegister) {
   return ['register', account_id, month, year]
@@ -100,17 +106,17 @@ export function RegisterView({ account }: RegisterViewProps) {
   const [activeMonth, setActiveMonth] = useState(now.getMonth() + 1)
   const [activeYear, setActiveYear] = useState(now.getFullYear())
   const [showUnlockDialog, setShowUnlockDialog] = useState(false)
-  // "Not Yet" and "Keep" in the close prompt count for one month only, so each holds that month's
-  // register id (#167)
+  // "Not Yet" in the close prompt counts for one month only, so it holds that month's register id (#167)
   const [closePromptDismissedFor, setClosePromptDismissedFor] = useState<string | null>(null)
-  const [closeKeepAcknowledgedFor, setCloseKeepAcknowledgedFor] = useState<string | null>(null)
+  // What the user answered in the close prompt ("Keep") and in the mismatch prompt ("Use" or "Keep").
+  // Each counts until the user leaves the month or its closing balance changes, and then the prompt
+  // asks again (#170). State, not a ref: the prompt has to go away on the answer itself.
+  const [closeKept, setCloseKept] = useState<MismatchAnswer | null>(null)
+  const [mismatchAnswered, setMismatchAnswered] = useState<MismatchAnswer | null>(null)
   // The months whose Close & Archive or re-lock is being saved (register ids)
   const [closing, setClosing] = useState<string[]>([])
   // The months where a click is being checked and carried out (register ids, #162)
   const [checking, setChecking] = useState<string[]>([])
-  // Tracks the month and the closingBalance value at which the user dismissed the mismatch prompt.
-  // When balance changes to a new value the ref resets and the prompt re-arms.
-  const mismatchDismissedRef = useRef<{ registerId: string; balance: number } | null>(null)
   // Re-lock validation error — shown inline, cleared on navigation. It can come after the user
   // has gone to another month, so it says which register it is about.
   const [relockError, setRelockError] = useState<{ registerId: string; message: string } | null>(null)
@@ -259,7 +265,11 @@ export function RegisterView({ account }: RegisterViewProps) {
   const unclearedCount = pendingTransactionCount(transactions)
 
   const closePromptDismissed = !!register && closePromptDismissedFor === register.id
-  const closeKeepAcknowledged = !!register && closeKeepAcknowledgedFor === register.id
+  // Decision: shouldRearmMismatchPrompt, the same rule as for the mismatch prompt.
+  const closeKeepAcknowledged =
+    closeKept !== null &&
+    closeKept.registerId === register?.id &&
+    !shouldRearmMismatchPrompt(closeKept.balance, closingBalance)
 
   // Is the close prompt in "happy path"? Decision: isHappyClose (rollover.ts).
   const isHappyClose = isHappyCloseFor({
@@ -268,30 +278,22 @@ export function RegisterView({ account }: RegisterViewProps) {
     keepAcknowledged: closeKeepAcknowledged,
   })
 
-  // Mismatch prompt — fully computed, no state (decision: shouldShowMismatchPrompt).
-  // Must be declared here (before any early returns) to satisfy Rules of Hooks.
-  // Dismissed by writing mismatchDismissedRef; re-arms when closingBalance changes.
-  const showMismatchPrompt = useMemo(
-    () =>
-      shouldShowMismatchPrompt({
-        register,
-        nextMonthReg,
-        closingBalance,
-        dismissedForBalance:
-          mismatchDismissedRef.current?.registerId === register?.id
-            ? mismatchDismissedRef.current?.balance ?? null
-            : null,
-      }),
-    [register, nextMonthReg, closingBalance],
-  )
+  // Mismatch prompt (decision: shouldShowMismatchPrompt). Hidden while the user's answer counts.
+  const showMismatchPrompt = shouldShowMismatchPrompt({
+    register,
+    nextMonthReg,
+    closingBalance,
+    dismissedForBalance:
+      mismatchAnswered?.registerId === register?.id ? mismatchAnswered?.balance ?? null : null,
+  })
 
-  // Reset dismissal ref when closingBalance moves to a new value so the
-  // mismatch prompt re-arms for the new balance.
+  // Once the closing balance has moved, an answer is over for good, also if the balance comes back.
   // Decision: shouldRearmMismatchPrompt.
   useEffect(() => {
-    if (shouldRearmMismatchPrompt(mismatchDismissedRef.current?.balance ?? null, closingBalance)) {
-      mismatchDismissedRef.current = null
-    }
+    const unlessMoved = (answer: MismatchAnswer | null) =>
+      shouldRearmMismatchPrompt(answer?.balance ?? null, closingBalance) ? null : answer
+    setCloseKept(unlessMoved)
+    setMismatchAnswered(unlessMoved)
   }, [closingBalance])
 
   // --- Carry the closing balance silently into later months on every transaction change ---
@@ -386,7 +388,7 @@ export function RegisterView({ account }: RegisterViewProps) {
   // Reset close-prompt state when month status changes (e.g. ready_to_close → open)
   useEffect(() => {
     setClosePromptDismissedFor(null)
-    setCloseKeepAcknowledgedFor(null)
+    setCloseKept(null)
   }, [register?.month_status])
 
   // Reset navigation-scoped state when the user moves to a different month
@@ -399,8 +401,8 @@ export function RegisterView({ account }: RegisterViewProps) {
     setNotCreated(null)
     // The prompts come back on every visit until the month is archived (SPEC §11, Persistence behavior)
     setClosePromptDismissedFor(null)
-    setCloseKeepAcknowledgedFor(null)
-    mismatchDismissedRef.current = null
+    setCloseKept(null)
+    setMismatchAnswered(null)
   }, [account.id, activeMonth, activeYear])
 
   // The message after a close or re-lock shows briefly, then the lock bar returns on its own (no click).
@@ -512,7 +514,7 @@ export function RegisterView({ account }: RegisterViewProps) {
             ? pm.month
             : null
       if (changedMonth === null) return true
-      setCloseKeepAcknowledgedFor(null) // that choice was about the old amounts
+      setCloseKept(null) // that choice was about the old amounts
       await showStoredMonth(queryClient, stored, neighbours)
       const changed = { month: MONTH_NAMES[changedMonth - 1], isLocked: stored.register.is_locked }
       setSaveError({ key, message: outOfDateMessage(step, names, changed) })
@@ -738,10 +740,9 @@ export function RegisterView({ account }: RegisterViewProps) {
       value_after: String(closingBalance),
     })
     carryFrom(nextMonthReg) // its own closing balance changed with it (#168)
-    // Prompt is computed — dismiss by recording the balance at which user acted.
-    // After the mutate resolves, opening_balance will equal closingBalance so
-    // the prompt naturally returns false anyway; this is a belt-and-suspenders guard.
-    mismatchDismissedRef.current = { registerId: register.id, balance: closingBalance }
+    // The two amounts match now, so the prompt is gone already. This keeps it away if the next
+    // month's old opening is read back late.
+    setMismatchAnswered({ registerId: register.id, balance: closingBalance })
   }
 
   // --- Mismatch prompt: Keep next month's manually-entered opening ---
@@ -759,8 +760,7 @@ export function RegisterView({ account }: RegisterViewProps) {
       value_after: String(nextMonthReg.opening_balance),
       reason,
     })
-    // Dismiss for this balance value; re-arms if closingBalance changes.
-    mismatchDismissedRef.current = { registerId: register.id, balance: closingBalance }
+    setMismatchAnswered({ registerId: register.id, balance: closingBalance })
   }
 
   // --- Close unhappy path: Use this month's closing balance for next month's opening ---
@@ -784,8 +784,8 @@ export function RegisterView({ account }: RegisterViewProps) {
 
   // --- Close unhappy path: Keep next month's opening balance (with required reason) ---
   // Records acknowledgement only — does NOT archive. User still clicks "Close & Archive".
-  // It holds until the user leaves the month: after that the prompt asks again (SPEC §11,
-  // Persistence behavior).
+  // It holds until the user leaves the month or its closing balance changes: after that the prompt
+  // asks again (SPEC §11, Persistence behavior).
   async function handleCloseUnhappyKeepOpening(reason: string) {
     if (!register || !nextMonthReg || !user || closingBalance == null) return
     await writeAuditEntry({
@@ -798,7 +798,7 @@ export function RegisterView({ account }: RegisterViewProps) {
       value_after: String(nextMonthReg.opening_balance),
       reason,
     })
-    setCloseKeepAcknowledgedFor(register.id)
+    setCloseKept({ registerId: register.id, balance: closingBalance })
     // isHappyClose becomes true via closeKeepAcknowledged; doSoftClose(false) skips
     // updating next month's opening (user explicitly chose to keep it as-is).
   }

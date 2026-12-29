@@ -69,6 +69,12 @@ export class RegisterPage {
     readonly cellEditors: Locator
     readonly statusButtons: Locator
     readonly debitHeader: Locator
+    readonly mismatchPrompt: Locator
+    readonly useClosingButton: Locator
+    readonly keepOpeningButton: Locator
+    readonly keepReason: Locator
+
+    private readonly openingBalanceRow: Locator
 
     // The app's own database requests: those not answered yet, and when the last one started or ended
     private readonly pendingRequests = new Set<Request>()
@@ -80,10 +86,10 @@ export class RegisterPage {
         this.actualBalance = this.page.getByText('Actual Balance', { exact: true }).locator('xpath=preceding-sibling::span')
         this.availableBalance = this.page.getByText('Available Balance', { exact: true }).locator('xpath=preceding-sibling::span')
         this.cancelButton = this.page.getByRole('button', { name: 'Cancel' })
-        const openingBalanceRow = this.page.getByRole('row').filter({ hasText: 'Opening Balance' })
-        this.openingBalance = openingBalanceRow.getByRole('gridcell', { name: /\$/})
+        this.openingBalanceRow = this.page.getByRole('row').filter({ hasText: 'Opening Balance' })
+        this.openingBalance = this.openingBalanceRow.getByRole('gridcell', { name: /\$/})
         // The edit control is transparent until hover, so check that it doesn't exist, not that it can't be seen
-        this.openingBalanceControls = openingBalanceRow.getByRole('button').or(openingBalanceRow.getByRole('textbox'))
+        this.openingBalanceControls = this.openingBalanceRow.getByRole('button').or(this.openingBalanceRow.getByRole('textbox'))
         this.initializeContainer = this.page.getByRole('heading', { name: /^Initialize / })
         this.archiveBanner = this.page.getByText(/ is archived — read-only\.$/)
         this.fullyReconciledBanner = this.page.getByText('✅ Fully reconciled — all')
@@ -121,6 +127,15 @@ export class RegisterPage {
         // Every row's status button; it opens the status menu
         this.statusButtons = this.bodyRows.getByTitle(/^Status: /)
         this.debitHeader = this.tableHeader.getByRole('columnheader', { name: /^Debit/ }).getByRole('button')
+        // The mismatch prompt has no role (BACKLOG UI-only), so it is the innermost block that holds its title and a button.
+        // Its parts are looked up inside it, because the close prompt has buttons with the same names.
+        this.mismatchPrompt = this.page.locator('div')
+            .filter({ hasText: 'Opening balance mismatch' })
+            .filter({ has: this.page.getByRole('button') })
+            .last()
+        this.useClosingButton = this.mismatchPrompt.getByRole('button', { name: /^Use / })
+        this.keepOpeningButton = this.mismatchPrompt.getByRole('button', { name: /^Keep / })
+        this.keepReason = this.mismatchPrompt.getByRole('textbox')      // its label isn't tied to it (BACKLOG UI-only)
     }
 
     private watchDatabaseRequests(): void {
@@ -147,6 +162,22 @@ export class RegisterPage {
                 intervals: [100],
             })
             .toBe(true)
+    }
+
+    // What a user does to enter an opening balance by hand: the pencil in its row, the amount, Enter
+    async typeOpeningBalance(amount: number): Promise<void> {
+        await this.openingBalanceRow.getByRole('button', { name: 'Edit opening balance' }).click()
+        await this.openingBalanceRow.getByRole('textbox').fill(String(amount))
+        await this.page.keyboard.press('Enter')
+        await this.waitForSaves()
+    }
+
+    // Every amount in the mismatch prompt's own text, with its minus sign if it has one. The buttons repeat two of the amounts, so their labels are left
+    // out: otherwise a wrong amount in the text would go unseen. Read in one go, so a re-render can't fail it. Empty without a prompt.
+    async mismatchAmounts(): Promise<string[]> {
+        const text = await this.mismatchPrompt.evaluateAll((prompts: HTMLElement[]) => prompts.map((prompt) =>
+            Array.from(prompt.querySelectorAll('button')).reduce((rest, button) => rest.replace(button.innerText, ' '), prompt.innerText)).join(' '))
+        return text.match(/-?\$[\d,]+\.\d{2}/g) ?? []
     }
 
     // The open status menu has no role (BACKLOG UI-only), so it is found as the parent of one of its options

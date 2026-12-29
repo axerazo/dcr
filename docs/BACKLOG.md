@@ -88,6 +88,7 @@
     - **Row status button:** its accessible name is its icon glyph. A recorded row's button is named `○` (`StatusCell.tsx`), because the `title` ("Status: … — click to change") doesn't count as the name when there is text content. Menu options read as e.g. "Cleared Cleared" (icon plus label). Fix: `aria-label` on the button (e.g. "Status: recorded"), and hide the decorative icon from the options (`aria-hidden`).
     - **Unlock confirmation dialog:** the "Unlock Closed Register?" modal (`RegisterView.tsx`) is a plain `div` with no `role="dialog"` or accessible name, so `unlockDialogMessage` finds it by its message text and its buttons are found page-wide (CUJ-07). Fix: `role="dialog"`, `aria-modal="true"` and `aria-labelledby` pointing at the heading, so the page object can scope to `getByRole('dialog', { name: 'Unlock Closed Register?' })`.
     - **Open status menu:** the dropdown (`StatusCell.tsx`) is a plain `div` with no role or accessible name, so `statusMenu()` finds it as the parent of its "Cleared Cleared" option (`xpath=..`) (#60). Fix: `role="menu"` with an `aria-label` (e.g. "Change status"), and `role="menuitem"` on the options, so the page object can use `getByRole('menu')`.
+    - **Opening-balance mismatch prompt:** a plain `div` with no role or accessible name, so `mismatchPrompt` finds it by its title and a button, and `keepReason` is the only text box inside it, because the "Reason for keeping…" label isn't tied to its box (CUJ-08). The close prompt that asks about a difference is built the same way. Fix: a role with `aria-labelledby` on both prompts, and `htmlFor`/`id` on both labels.
   - When a fix lands, a spec agent updates the matching `RegisterPage` locator in its own PR.
   - Note: a similar `aria-label` item was recorded in an untracked local BACKLOG copy on 2026-10-12 and lost. That copy was not found in either worktree or in git history, so this entry was rebuilt from the current code, not from memory.
 
@@ -182,9 +183,12 @@
   - It can happen with no edit too, when a lost connection comes back: everything on screen is read again, and if November's opening arrives last, December gets the old amount first. If November was closed in window 1 meanwhile, December keeps it.
   - Proposed: after each save, and when the connection comes back, read this month's and the next month's opening again together with the entries, and carry only then.
 
-- **"Keep" in the close prompt still counts after an amount changes** (build)
-  - Found while building #167 (2026-12-28), the same way; `main` does the same. November is ready to close at $90.00 and December opens at $500.00, entered by hand. Click "Keep December's opening balance" with a reason, then change a cleared entry so that November closes at $40.00. Close & Archive is still offered and doesn't ask about the new difference. The audit log has the reason for the old one only. No balance is wrong.
-  - Proposed: fix it with #170, which has the same rule for the other prompt.
+- **An audit entry that can't be saved fails without a message** (plan)
+  - Found by the #170 checker (2026-12-28) in a stand-in; `main` does the same. `writeAuditEntry` (`src/lib/audit.ts`) only writes the error to the browser's console. After "Keep" in a mismatch prompt, the prompt goes away as usual, but the reason is lost. The same goes for every other action that is logged. No balance is wrong.
+  - Decide: what should the user see, and should "Keep" wait for the reason to be stored?
+
+- **Leaving a month while "Keep" is still being saved, and coming straight back, can hide the prompt for that visit** (UI-only)
+  - Found by the #170 checker (2026-12-28) in a stand-in, with the audit entry held for 600 ms. The prompt shows on the way back and goes away once the entry is stored. It is logged once, no balance changes, and the next visit asks again. The close prompt did the same before #170.
 
 - **With a lost connection, the installed app can show amounts up to 5 minutes old** (plan)
   - Found while building #162 (2026-12-28), read from `vite.config.ts`, not run. The service worker answers a read that fails with the last answer it kept for the same address, for up to 5 minutes, and nothing on screen says so. The check in #162 and the carry into later months (#168) avoid it, but every other read can get such an answer. It covers `*.supabase.co` only, so no test against the local database can see it.
