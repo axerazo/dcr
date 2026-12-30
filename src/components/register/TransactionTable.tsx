@@ -24,14 +24,17 @@ const HEADER: Record<GridField, { text: string; className: string }> = {
   check_number: { text: 'Check #', className: 'text-center w-24' },
   date: { text: 'Date', className: 'text-left w-32' },
   description: { text: 'Description', className: 'text-left' },
-  status: { text: 'Status', className: 'text-center w-20' },
   debit: { text: 'Debit (–)', className: 'text-right w-32' },
   credit: { text: 'Credit (+)', className: 'text-right w-32' },
   balance: { text: 'Balance', className: 'text-right w-36' },
+  status: { text: 'Status', className: 'text-center w-20' },
   notes: { text: 'Notes', className: 'text-left w-44' },
   confirmation_number: { text: 'Confirmation #', className: 'text-left w-36' },
   scheduled_date: { text: 'Sched. Date', className: 'text-left w-32' },
 }
+
+/** The columns before Balance, the row number's included: the opening amount sits under Balance */
+const BEFORE_BALANCE = COLUMN_ORDER.indexOf('balance') + 1
 
 const VIEW_BUTTON =
   'px-3 py-0.5 text-blue-900 border border-blue-300 rounded-sm hover:bg-blue-100'
@@ -254,7 +257,7 @@ export function TransactionTable({
           {filtersShown && <FilterRow typed={typedFilters} active={filters} onChange={changeFilters} />}
           {/* Opening balance row — sticky directly below column headers */}
           <tr className="group/ob bg-slate-200 border-b border-slate-300 text-xs text-slate-600 font-medium">
-            <td colSpan={7} className="px-3 py-1.5">
+            <td colSpan={BEFORE_BALANCE} className="px-3 py-1.5">
               <span className="italic">Opening Balance</span>
               {/* Pencil icon — only visible on row hover, only when the month is editable and not already editing */}
               {!isLocked && !editingOpeningBalance && (
@@ -314,7 +317,7 @@ export function TransactionTable({
                 </span>
               )}
             </td>
-            <td />
+            <td colSpan={COLUMN_ORDER.length - BEFORE_BALANCE} />
           </tr>
         </thead>
         {/* key: another month starts with a fresh grid (its own blank rows, nothing half-typed) */}

@@ -161,15 +161,17 @@ Users can manage one or more bank accounts. Each account has its own independent
 
 ### Transaction Row (Editable)
 
+In screen order, left to right, after the row number (§16). The letters are the Excel workbook's, where Status comes before Debit; on screen it comes right after Balance, so Debit, Credit and Balance stand side by side (decided by Alex 2026-12-29).
+
 | Column | Label | Type | Required | Constraints |
 |---|---|---|---|---|
 | B | Check # | Integer | No | Positive integers only; optional |
 | C | Date | Date | Yes | Format: MM/DD/YYYY; in the register's month (§17); future dates allowed |
 | D | Description of Transaction | String | Yes | Free text; max 255 characters |
-| E | Register Status | Enum (icon) | Auto/User | See Status System section; icons only |
 | F | Debit (–) | Decimal(2) | Conditional | Positive numbers only; mutually exclusive with G |
 | G | Credit (+) | Decimal(2) | Conditional | Positive numbers only; mutually exclusive with F |
 | H | Balance | Decimal(2) | — | **COMPUTED — never stored, never editable** |
+| E | Register Status | Enum (icon) | Auto/User | See Status System section; icons only |
 | I | Notes / Memos | String | No | Free text only; descriptions, user notes |
 | — | Confirmation # | String | No | Free text; the payment's confirmation number; shown between Notes and Sched. Date; no effect on status or scheduling (#63) |
 | J | Sched. Date | Date | No | User-set via date picker in edit mode; drives scheduled/in_flight status automatically; stored as YYYY-MM-DD; single source of truth for all scheduling behavior |
@@ -955,8 +957,8 @@ When reconciled (all non-void transactions cleared):
 
 ### Inline Editing
 - The register is a grid of cells, blank rows included. Click a cell to edit it, or move to it and type: typing replaces its text. Enter or F2 opens a cell with its text
-- Tab saves the cell and moves on: Check # → Date → Description → Status → Debit → Credit → Notes → Confirmation # → Sched. Date, then the next row's Check #. Shift+Tab goes back the same way
-- Smart skips, both ways: with a Debit entered, Tab skips Credit; with a Credit entered, it skips Debit and Credit (Status ↔ Notes)
+- Tab saves the cell and moves on: Check # → Date → Description → Debit → Credit → Status → Notes → Confirmation # → Sched. Date, then the next row's Check #. Shift+Tab goes back the same way
+- Smart skips, both ways: with a Debit entered, Tab skips Credit; with a Credit entered, it skips Debit and Credit (Description ↔ Status). Balance is never a stop
 - Enter key saves current cell and stays on it; on a new row it also stores the row
 - Delete or Backspace on a cell opens it empty; pasting into a cell opens it with the pasted text (dates are typed or picked)
 - Escape key cancels edit and reverts to prior value

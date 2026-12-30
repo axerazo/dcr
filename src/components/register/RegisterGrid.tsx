@@ -205,7 +205,14 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
   // back on the active cell when a redraw removed the element that had it.
   useLayoutEffect(() => {
     if (menu) return // it has the focus until it closes
-    const lost = focusInGrid.current && document.activeElement === document.body
+    const focused = document.activeElement
+    // A new row was stored while the user was on its Status: the cell now holds a button, and
+    // Enter opens the menu only from there
+    if (!focusWanted.current && focused?.matches('td[data-cell]')) {
+      focused.querySelector<HTMLElement>('[data-cell-focus]')?.focus({ preventScroll: true })
+      return
+    }
+    const lost = focusInGrid.current && focused === document.body
     if (!focusWanted.current && !lost) return
     focusWanted.current = false
     if (!active || typed.current) return

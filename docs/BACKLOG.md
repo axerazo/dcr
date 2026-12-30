@@ -183,6 +183,12 @@
 - **Arrow keys in the Status column can stop under the headers** (UI-only, build)
   - Found by the #151 checker (2026-12-28), read from the code; `main` does the same. In a scrolled month, going up with the arrow keys keeps room for the sticky headers above a cell (`scroll-mt` in `TransactionRow.tsx`), but in the Status column the button inside the cell gets the focus, and it has no such room. The filter boxes make the headers taller, so it shows more with them open.
 
+- **Clicking beside the status icon, then Enter, may not open the status menu** (UI-only, build)
+  - Found by the #190 checker (2026-12-30) in a stand-in; `main` does the same. Click the empty space beside a status icon: the cell gets the focus, not the icon's button, and Enter opens nothing. Since #190 it takes a second click in the same cell to get there. Clicking the icon works, and so does reaching the cell with Tab or the arrow keys.
+
+- **A new row with a Sched. Date can get one needless save as "recorded"** (plan)
+  - Found by the #190 checker (2026-12-30) in a stand-in; `main` does the same. Store a new row that has a Sched. Date, and open its Status list before that save is back. Leaving the list saves "recorded" over the stored "scheduled". The register shows it as scheduled again the next time it is loaded (SPEC §10, auto-restore on load), so it hardly shows.
+
 - **Two windows that save in the same moment can leave an old opening in the next month** (touches-data, plan)
   - Found while checking #175 (2026-12-29) in a browser, by holding back one window's save for about 0.7 seconds. Window 2 has worked out the next month's opening and is saving it, while window 1 changes the month and carries its own amount. Window 2's older amount arrives last.
   - **Both keep the month open:** it puts itself right at once.

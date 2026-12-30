@@ -18,9 +18,9 @@ export const EDIT_ORDER = [
   'check_number',
   'date',
   'description',
-  'status',
   'debit',
   'credit',
+  'status',
   'notes',
   'confirmation_number',
   'scheduled_date',
@@ -35,10 +35,10 @@ export const COLUMN_ORDER: readonly GridField[] = [
   'check_number',
   'date',
   'description',
-  'status',
   'debit',
   'credit',
   'balance',
+  'status',
   'notes',
   'confirmation_number',
   'scheduled_date',
@@ -48,10 +48,10 @@ export const COLUMN_LABEL: Record<GridField, string> = {
   check_number: 'Check #',
   date: 'Date',
   description: 'Description',
-  status: 'Status',
   debit: 'Debit',
   credit: 'Credit',
   balance: 'Balance',
+  status: 'Status',
   notes: 'Notes',
   confirmation_number: 'Confirmation #',
   scheduled_date: 'Sched. Date',
@@ -172,8 +172,8 @@ export function isBlankAgain(v: RowValues, startDate: string, dateTyped: boolean
 
 /**
  * The next (or previous) cell for Tab (or Shift+Tab) within a row, or null at the row's end.
- * Smart skips, both ways: a row with a Credit skips Debit and Credit (Status ↔ Notes); a row
- * with a Debit skips Credit (Debit ↔ Notes).
+ * Smart skips, both ways: a row with a Credit skips Debit and Credit (Description ↔ Status); a
+ * row with a Debit skips Credit (Debit ↔ Status).
  */
 export function tabField(from: GridField, direction: 1 | -1, amounts: Amounts): EditField | null {
   const skipped = (f: GridField) =>
