@@ -187,7 +187,7 @@
   - Found by the #190 checker (2026-12-30) in a stand-in; `main` does the same. Click the empty space beside a status icon: the cell gets the focus, not the icon's button, and Enter opens nothing. Since #190 it takes a second click in the same cell to get there. Clicking the icon works, and so does reaching the cell with Tab or the arrow keys.
 
 - **Adding the very first account: a form behind the dialog can take the focus** (UI-only, build)
-  - Found by the #140 checker (2026-12-30), read from the code, not seen on screen; `main` does the same. With no account yet, add one. "Set Opening Balance" opens with its amount box ready, but the register loads behind it, and its "Initialize [Month]" form has `autoFocus` too (`InitRegisterForm` in `RegisterView.tsx`). What you type can then land in the form behind the dialog, until you click the dialog's box.
+  - Found by the #140 checker (2026-12-30), then seen in a browser; `main` does the same. With no account yet, add one. "Set Opening Balance" opens with its amount box ready, but the register loads behind it, and its "Initialize [Month]" form has `autoFocus` too (`InitRegisterForm` in `RegisterView.tsx`), so it takes the focus. What you type then lands in the form behind the dialog, until you click the dialog's box. The dialog says "Opening balance is required", and nothing wrong is saved.
   - Proposed: the form waits while a dialog is open, as the grid does since #140 (`isCovered`).
 
 - **A new row with a Sched. Date can get one needless save as "recorded"** (plan)
