@@ -77,6 +77,8 @@ import { describeHardCloseError, describeMonthStepError, describeSaveError, type
 
 interface RegisterViewProps {
   account: DbAccount
+  /** A dialog of the page is open over the register */
+  isCovered: boolean
 }
 
 /** The user's answer to a mismatch prompt: it counts for this month, at this closing balance */
@@ -126,7 +128,7 @@ interface FailedCarry {
   message: string
 }
 
-export function RegisterView({ account }: RegisterViewProps) {
+export function RegisterView({ account, isCovered }: RegisterViewProps) {
   const now = new Date()
   const { user } = useAuthStore()
 
@@ -1699,6 +1701,7 @@ export function RegisterView({ account }: RegisterViewProps) {
         transactions={transactions}
         isLocked={isReadOnly}
         showBlankRows={showBlankRows}
+        isCovered={isCovered || showUnlockDialog}
         onSave={trackedSave}
         onVoid={trackedVoid}
         onCreate={trackedCreate}

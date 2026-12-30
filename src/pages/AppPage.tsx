@@ -82,7 +82,7 @@ export function AppPage() {
             </div>
           </div>
         ) : selectedAccount ? (
-          <RegisterView account={selectedAccount} />
+          <RegisterView account={selectedAccount} isCovered={showSetup || pendingOpeningBalanceAccountId !== null} />
         ) : null}
       </main>
 
