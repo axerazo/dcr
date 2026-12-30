@@ -212,7 +212,7 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
     opened.current = true
     if (transactions.length > 0) return
     // The user didn't wait for it, and is already in a cell or another field
-    if (document.activeElement?.closest('[data-register-scroll], input')) return
+    if (document.activeElement?.closest('[data-register-scroll], input, textarea')) return
     // A locked month has no blank row to find. No scrolling: TransactionTable places the month.
     bodyRef.current?.querySelector<HTMLElement>('td[data-cell="date"]')?.focus({ preventScroll: true })
   })
