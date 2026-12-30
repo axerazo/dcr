@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   AMOUNT_MESSAGE,
   BLANK_VALUES,
+  COLUMN_ORDER,
   EDIT_ORDER,
   blankRowCount,
   cellText,
@@ -31,18 +32,21 @@ function walk(from: EditField, direction: 1 | -1, amounts: typeof NONE | typeof 
 }
 
 describe('tabField (#127)', () => {
-  it('visits every cell in order when the row has no amount, and stops at the end', () => {
+  it('visits every cell in SPEC §16’s order when the row has no amount, and stops at the end', () => {
+    expect(walk('check_number', 1, NONE)).toEqual([
+      'check_number', 'date', 'description', 'debit', 'credit', 'status', 'notes', 'confirmation_number', 'scheduled_date',
+    ])
     expect(walk('check_number', 1, NONE)).toEqual([...EDIT_ORDER])
   })
 
-  it('goes from Debit to Notes when Debit has a value', () => {
-    expect(tabField('status', 1, WITH_DEBIT)).toBe('debit')
-    expect(tabField('debit', 1, WITH_DEBIT)).toBe('notes')
+  it('goes from Debit to Status when Debit has a value', () => {
+    expect(tabField('description', 1, WITH_DEBIT)).toBe('debit')
+    expect(tabField('debit', 1, WITH_DEBIT)).toBe('status')
   })
 
-  it('goes from Status to Notes when Credit is filled', () => {
-    expect(tabField('status', 1, WITH_CREDIT)).toBe('notes')
-    expect(tabField('credit', 1, WITH_CREDIT)).toBe('notes')
+  it('goes from Description to Status when Credit is filled', () => {
+    expect(tabField('description', 1, WITH_CREDIT)).toBe('status')
+    expect(tabField('credit', 1, WITH_CREDIT)).toBe('status')
   })
 
   it.each([['no amount', NONE], ['a debit', WITH_DEBIT], ['a credit', WITH_CREDIT]])(
@@ -54,14 +58,23 @@ describe('tabField (#127)', () => {
   )
 
   it('never stops on Balance', () => {
-    expect(tabField('credit', 1, NONE)).toBe('notes')
-    expect(tabField('notes', -1, NONE)).toBe('credit')
-    expect(tabField('balance', 1, NONE)).toBe('notes')
+    expect(tabField('credit', 1, NONE)).toBe('status')
+    expect(tabField('status', -1, NONE)).toBe('credit')
+    expect(tabField('balance', 1, NONE)).toBe('status')
   })
 
   it('returns null past either end of the row', () => {
     expect(tabField('scheduled_date', 1, NONE)).toBeNull()
     expect(tabField('check_number', -1, NONE)).toBeNull()
+  })
+})
+
+describe('screen order', () => {
+  // SPEC §6: Debit, Credit and Balance side by side, then Status
+  it('shows Status right after Balance', () => {
+    expect(COLUMN_ORDER).toEqual([
+      'check_number', 'date', 'description', 'debit', 'credit', 'balance', 'status', 'notes', 'confirmation_number', 'scheduled_date',
+    ])
   })
 })
 

@@ -1,14 +1,14 @@
 import { expect } from '@playwright/test'
 import type { Page, Locator, Request } from '@playwright/test'
 
-// 0-based; order: check#, date, description, status, debit, credit, balance, notes, confirmation#, sched. date
+// 0-based; order: check#, date, description, debit, credit, balance, status, notes, confirmation#, sched. date
 const COL = {
     date: 1,
     description: 2,
-    status: 3,
-    debit: 4,
-    credit: 5,
-    balance: 6,
+    debit: 3,
+    credit: 4,
+    balance: 5,
+    status: 6,
     notes: 7,
     confirmationNumber: 8,
     scheduledDate: 9,
@@ -352,12 +352,6 @@ export class RegisterPage {
         await tabTo('description')
         await keyboard.type(tx.description)
 
-        await tabTo('status')
-        if (tx.status !== undefined) {
-            await keyboard.press('Enter')
-            await cell('status').getByRole('combobox').selectOption(tx.status)
-        }
-
         // Tab skips Credit when there is a Debit
         await tabTo('debit')
         if (tx.debit !== undefined) {
@@ -365,6 +359,12 @@ export class RegisterPage {
         } else {
             await tabTo('credit')
             if (tx.credit !== undefined) await keyboard.type(String(tx.credit))
+        }
+
+        await tabTo('status')
+        if (tx.status !== undefined) {
+            await keyboard.press('Enter')
+            await cell('status').getByRole('combobox').selectOption(tx.status)
         }
 
         await tabTo('notes')
