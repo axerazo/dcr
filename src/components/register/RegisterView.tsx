@@ -1701,7 +1701,7 @@ export function RegisterView({ account, isCovered }: RegisterViewProps) {
         transactions={transactions}
         isLocked={isReadOnly}
         showBlankRows={showBlankRows}
-        isCovered={isCovered || showUnlockDialog}
+        focusWaits={isCovered || showUnlockDialog || entriesRead.fetchStatus === 'fetching'}
         onSave={trackedSave}
         onVoid={trackedVoid}
         onCreate={trackedCreate}
