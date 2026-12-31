@@ -85,22 +85,31 @@ Documented rather than discovered — this section exists on purpose.
 
 ## Tech stack
 
-React 19 · TypeScript · Vite · Tailwind CSS · Supabase (Postgres, Auth, Row-Level Security) · Anthropic Claude API · Vitest · Playwright · GitHub Actions
+React 18 · TypeScript · Vite · Tailwind CSS · Supabase (Postgres, Auth, Row-Level Security) · Anthropic Claude API · Vitest · Playwright · GitHub Actions
 
 ## Getting started
 
 This project requires your own Supabase project and Anthropic API key. It is not currently set up for easy onboarding by others.
 
 ```bash
-# Prerequisites: Node 20+, npm, Supabase CLI
+# Prerequisites: Node 22 (22.12 or later), npm, Supabase CLI
 git clone <repo-url>
 cd <project>
 npm install
+```
 
-# Configure environment
-cp .env.example .env.local
-# Edit .env.local with your Supabase URL, anon key, and Anthropic API key
+Create a file named `.env.local` in the project root. Git ignores it. Replace the placeholders with your own values:
 
+```ini
+VITE_SUPABASE_URL=https://<your-project-ref>.supabase.co
+VITE_SUPABASE_ANON_KEY=<your-anon-key>
+# Used only by the AI reconciliation prototype, and it runs browser-side (see Known deviations)
+VITE_ANTHROPIC_API_KEY=<your-anthropic-api-key>
+```
+
+Then set up the database and start the app:
+
+```bash
 # Set up database
 supabase link --project-ref <your-project-ref>
 supabase db push

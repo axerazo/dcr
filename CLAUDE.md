@@ -393,9 +393,10 @@ layer (formula correctness, float boundaries) belongs in Vitest, not here.
 - Phase 1 (golden-master suite on the calc engine) — IN PROGRESS
 - Phase 2 (integer-cents migration, dependency majors, Edge Function key proxy) — pending
 - Phase 3 (AI-augmented QA layer: subagents, hooks, MCP server, plugin) — pending
-- E2E suite: Waves 1–2 (CUJ-01–06) done 2026-10-23. Wave 3 (CUJ-07–10) waits on the TEST_PLAN
-  §4 oracle revision (Brief §7 step 2); CUJ-07–12 will be agent-generated. Per-journey status
-  lives in TEST_PLAN §3.
+- E2E suite: Waves 1–2 (CUJ-01–06) done 2026-10-23. Wave 3: CUJ-07–09 done 2026-12-29,
+  agent-generated; CUJ-10 is left, and its TEST_PLAN §4 oracle has no numbered lines yet (Brief §7
+  step 2). Wave 4: CUJ-12 not started, CUJ-11 on hold (below). Per-journey status lives in
+  TEST_PLAN §3.
 - Agent evolution (`docs/EVOLUTION_BRIEF.md` §7): step 0 (restore point) and step 1a–1c (deny
   rules, allow tier, agent stack) done; step 1d added "Agent worktrees and permissions" above.
 - AI reconciliation is being re-planned (it doesn't work the way it was intended), so CUJ-11 is
