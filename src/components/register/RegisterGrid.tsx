@@ -69,6 +69,9 @@ export interface RegisterGridProps {
   sort: ColumnSort | null
   /** The columns filtered now. Null: every entry. */
   filters: ColumnFilters | null
+  /** An empty month doesn't take the focus yet: it is being read again, so it may turn out to hold
+   *  entries, or a dialog is open over it (#140) */
+  focusWaits: boolean
   onCreate: SaveHandlers['onCreate']
   onSave: SaveHandlers['onSave']
   onVoid: (id: string) => void
@@ -88,7 +91,7 @@ const NOTICE_MS = 4000
 const MESSAGE_MS = 5000
 const newIds = (count: number) => Array.from({ length: count }, () => crypto.randomUUID())
 
-export function RegisterGrid({ register, transactions, isLocked, showBlankRows, sort, filters, onCreate, onSave, onVoid, onReorder, onSavingChange }: RegisterGridProps) {
+export function RegisterGrid({ register, transactions, isLocked, showBlankRows, sort, filters, focusWaits, onCreate, onSave, onVoid, onReorder, onSavingChange }: RegisterGridProps) {
   const bodyRef = useRef<HTMLTableSectionElement>(null)
 
   // ---- Saves ----
@@ -200,6 +203,19 @@ export function RegisterGrid({ register, transactions, isLocked, showBlankRows, 
     const timer = setTimeout(() => setMessage(null), MESSAGE_MS)
     return () => clearTimeout(timer)
   }, [message, onMessageCell])
+
+  // An empty month opens ready to type: row 1's Date has the focus (SPEC §11; #140). Once per
+  // opening, because every month opened gets a fresh grid (TransactionTable's key).
+  const opened = useRef(false)
+  useLayoutEffect(() => {
+    if (opened.current || focusWaits) return
+    opened.current = true
+    if (transactions.length > 0) return
+    // The user didn't wait for it, and is already in a cell or another field
+    if (document.activeElement?.closest('[data-register-scroll], input, textarea')) return
+    // A locked month has no blank row to find. No scrolling: TransactionTable places the month.
+    bodyRef.current?.querySelector<HTMLElement>('td[data-cell="date"]')?.focus({ preventScroll: true })
+  })
 
   // Runs on every render, before paint: put the focus where the keyboard asked for it, and
   // back on the active cell when a redraw removed the element that had it.

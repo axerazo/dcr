@@ -399,6 +399,7 @@ Audit entry created for every status transition
 - Month navigation: left/right arrows + tab bar at bottom (January–December + Yearly Summary)
 - Current month is default view on login
 - A month opens at the top, with row 1 in view, when its most recent entry dated on or before today fits on screen from there, or when it has no such entry. Otherwise it opens scrolled to that entry. "Dated" means the Date column, whatever the entry's status. After that, saving, editing or changing a status never moves the view. If a notice above the register appears or goes before you click, type or scroll, the month is placed again by the same rule (#61, #146)
+- An open month with no entries opens ready to type: the Date cell of row 1 has the focus, so typing goes into it without a click (§16). It is so every time such a month opens: with the app, from its tab or the year arrows, with another account, or just after the month was created. Nothing is stored by it. The cell gets the focus once the month's entries are read, unless you are already in another cell or field by then. If a dialog is open over the register when the month opens, the cell gets the focus once the dialog closes. A month that holds entries, void ones included, and a locked month take no focus when they open (#140)
 - Register title: `Check Register — [Month Name] [YYYY]`
 
 ### Row Behavior
@@ -967,7 +968,7 @@ When reconciled (all non-void transactions cleared):
 - Arrow keys move between cells when none is being edited
 - Debit and credit fields disable each other reactively; clearing one frees the other
 - A value that breaks a §17 rule isn't saved, and a message under the cell says why. A message under a cell stays while you are on that cell, until you fix the value or press Escape. Once you leave the cell, the message goes by itself within about 5 seconds
-- Tab enters the grid at one cell. To leave it with the keyboard, press Escape, then Tab
+- Tab enters the grid at one cell. An empty open month opens with the focus already in the grid, on row 1's Date (§11). To leave the grid with the keyboard, press Escape, then Tab
 - Void rows and locked months take no typing
 
 ### Row Numbers, Cut, Copy and Paste

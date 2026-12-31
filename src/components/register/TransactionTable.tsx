@@ -44,6 +44,7 @@ export function TransactionTable({
   transactions,
   isLocked,
   showBlankRows,
+  focusWaits,
   onSave,
   onVoid,
   onReorder,
@@ -329,6 +330,7 @@ export function TransactionTable({
           showBlankRows={showBlankRows}
           sort={sort}
           filters={filters}
+          focusWaits={focusWaits}
           onSave={onSave}
           onVoid={onVoid}
           onReorder={onReorder}
