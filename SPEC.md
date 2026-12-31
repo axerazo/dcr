@@ -501,6 +501,19 @@ Once a register exists — whether created by auto-carry or Initialize modal —
   - A closed month that comes right after a month without a register isn't changed. The database accepts a new opening in a locked month only from the closed month right before it (§12)
 - If a change can't be carried, or not all the way, a red message says so. Opening the month again carries it again. If it was a close or a re-lock, that month is closed all the same, and the message says how to repeat it. The message stays when the user goes to another month, until it is dismissed or the carry has worked: opening an open month again, or closing or re-locking a closed one again (#168)
 
+### Reminder of Open Entries in Earlier Months
+
+An entry rolls into the next month's opening balance whether it has cleared or not (above). So an open month says, in one line above the register, what is still open in the two months right before it (decided by Alex 2026-12-30, #177). For example, in December: *"November still has 2 open entries: $200.00 coming in, $40.00 going out"*.
+- **Open** means neither `cleared` nor `void`. The line gives the number of those entries, then the total of their credits and the total of their debits. A total that is zero is left out
+- **Which months:** the two calendar months right before the one on screen, across the year end, both in the same line and in calendar order. Older months aren't named. A month without a register, or with nothing open, isn't named either
+- **Only months that are over**, by the local date. On December 30, January says nothing about December; from January 1 it does
+- **Only on an open month**, one closed before and unlocked included. A month that is closed or locked shows no line
+- It shows also when the month's own opening balance was entered by hand
+- Each month's name is a link that opens that month
+- It can't be dismissed. A month drops out once all its entries are cleared or void, even if it isn't archived
+- It is a reminder only: no balance, opening balance or status depends on it, and nothing is stored
+- When the month opens, the line waits until the earlier months are read and any entry still being saved is stored. An earlier month that couldn't be read isn't named
+
 ### Close & Archive Flow
 
 Triggered when the user clicks "Close & Archive [Month]" from the ready-to-close prompt:
@@ -933,6 +946,12 @@ const isFullyReconciled =
 - **Available Balance** (secondary): opening + cleared debits/credits only — what is confirmed settled
 - **Zero:** wherever an amount is shown, one that rounds to zero reads `$0.00`, never `-$0.00`, and never in the red of a negative balance. The Yearly Summary's Net Change puts a `+` in front of it, as it does for a gain. In the status bar, a gap that rounds to zero isn't shown (#171)
 - Bank balance input fields (`current_bank_bal`, `available_bank_bal`) are reserved for **Phase 3 bank sync** and are not displayed in Phase 1. The columns exist in the database but are not read or written from the UI.
+
+### Open Entries in Earlier Months
+- One line under the header, above the register, on a light amber background: `[Month] still has N open entries: $X coming in, $Y going out` (§11, #177). "1 open entry" when there is one
+- With two months, both are in the same line, the earlier one first. In a narrow window the second goes on a new row
+- The month's name is an underlined link, with its year when that isn't the year on screen (`December 2026`, seen from January 2027)
+- There is no dismiss button
 
 ### Reconciliation Status Bar
 ```

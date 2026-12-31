@@ -24,6 +24,7 @@ import {
   nextMonthOf,
   prevMonthOf,
   carriesAtOnce,
+  isCommitted,
   shouldShowMismatchPrompt,
   carryForward,
   shouldAutoCreateRegister,
@@ -50,10 +51,12 @@ import {
 } from '@/lib/rollover'
 import { fetchCarryForwardMonths, fetchNewMonthSource } from '@/hooks/carryForwardData'
 import { useCarryForward } from '@/hooks/useCarryForward'
+import { useOpenEntriesBefore } from '@/hooks/useOpenEntriesBefore'
 import { useUnderWay } from '@/hooks/useUnderWay'
 import { fetchStoredMonth, showStoredMonth } from '@/hooks/storedMonth'
 import { holdsChanges, saveMonth, type MonthChanges } from '@/hooks/saveMonth'
 import { OPENING_MESSAGE } from './gridModel'
+import { OpenEntriesNote } from './OpenEntriesNote'
 import { monthEditing, withStoredLock } from './monthLock'
 import { checkFailedMessage, outOfDateMessage, type CheckedStep } from './outOfDate'
 import { isSettled, isUnread, notCreatedMessage, notSetUpMessage, outdatedMessage, readFailed, unreadMessage } from './monthRead'
@@ -293,6 +296,9 @@ export function RegisterView({ account, isCovered }: RegisterViewProps) {
   // --- Saves still under way, also in a month the user has left ---
   const { isUnderWay: isEntrySaving, track } = useUnderWay()
   const [openingSaves, setOpeningSaves] = useState<string[]>([]) // a register id per save under way
+
+  // What is still open in the two months before this one (SPEC §11; #177)
+  const openBefore = useOpenEntriesBefore(account.id, { month: activeMonth, year: activeYear }, isEntrySaving)
 
   // Unlock state: true when this specific register has been unlocked this session.
   const isSessionUnlocked = register ? unlockedRegisters.has(register.id) : false
@@ -1517,6 +1523,19 @@ export function RegisterView({ account, isCovered }: RegisterViewProps) {
             {MONTH_NAMES[activeMonth - 1]}.
           </div>
         )}
+
+      {/* What is still open in the two months before, on an open month only (SPEC §11; #177).
+          Decision: isCommitted. */}
+      {!isCommitted(register) && (
+        <OpenEntriesNote
+          months={openBefore}
+          shownYear={activeYear}
+          onGoTo={({ month, year }) => {
+            setActiveMonth(month)
+            setActiveYear(year)
+          }}
+        />
+      )}
 
       {/* Archived next month note — live carry-forward is blocked because next month is
           soft/hard closed; re-lock carries the change instead (SPEC §11 re-lock exception).
