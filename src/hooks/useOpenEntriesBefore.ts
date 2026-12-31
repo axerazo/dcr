@@ -13,16 +13,20 @@ import {
   type MonthOfYear,
   type OpenEntries,
 } from '@/components/register/openEntries'
+import { readFailed } from '@/components/register/monthRead'
 import { useRegister } from './useRegister'
 import { useTransactions } from './useTransactions'
 
-/** A month that isn't over isn't read. Nor is one that has no register: it has no entries. */
+/**
+ * A month that isn't over isn't read. Nor is one that has no register: it has no entries. After a
+ * failed read the entries can be older than the last save there, so nothing is said about them.
+ */
 function useOpenEntriesIn(accountId: string, month: MonthOfYear, isWanted: boolean) {
   const register = useRegister(isWanted ? accountId : null, month.month, month.year)
   const entries = useTransactions(register.data?.id)
   return {
     isReading: register.fetchStatus === 'fetching' || entries.fetchStatus === 'fetching',
-    open: entries.data ? openEntriesOf(month, entries.data) : null,
+    open: entries.data && !readFailed(register) && !readFailed(entries) ? openEntriesOf(month, entries.data) : null,
   }
 }
 
