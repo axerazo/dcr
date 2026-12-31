@@ -23,8 +23,8 @@ import { useTransactions } from './useTransactions'
  *
  * On arriving in the month on screen (`visitKey`) it waits for a save that is still under way and
  * for the reads, so that it doesn't name an entry that has just been cleared. After that it keeps
- * what it last read while it reads again. After a failed read the entries can be older than the
- * last save there, so nothing is said about them.
+ * what it last read while it reads again. After a failed read, or without a connection, the entries
+ * can be older than the last save there, so nothing is said about them until a read has worked.
  */
 function useOpenEntriesIn(
   accountId: string,
@@ -34,13 +34,14 @@ function useOpenEntriesIn(
   const register = useRegister(isWanted ? accountId : null, month.month, month.year)
   const entries = useTransactions(register.data?.id)
   const isReading = register.fetchStatus === 'fetching' || entries.fetchStatus === 'fetching'
+  const isFailed = readFailed(register) || readFailed(entries)
 
   const [visit, setVisit] = useState({ key: visitKey, isRead: false })
   if (visit.key !== visitKey) setVisit({ key: visitKey, isRead: false })
-  else if (!visit.isRead && !isSaving && !isReading) setVisit({ key: visitKey, isRead: true })
+  else if (visit.isRead && isFailed) setVisit({ key: visitKey, isRead: false })
+  else if (!visit.isRead && !isSaving && !isReading && !isFailed) setVisit({ key: visitKey, isRead: true })
 
-  if (visit.key !== visitKey || !visit.isRead || !entries.data) return null
-  if (readFailed(register) || readFailed(entries)) return null
+  if (visit.key !== visitKey || !visit.isRead || isFailed || !entries.data) return null
   return openEntriesOf(month, entries.data)
 }
 
