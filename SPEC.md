@@ -512,7 +512,7 @@ An entry rolls into the next month's opening balance whether it has cleared or n
 - Each month's name is a link that opens that month
 - It can't be dismissed. A month drops out once all its entries are cleared or void, even if it isn't archived
 - It is a reminder only: no balance, opening balance or status depends on it, and nothing is stored
-- When the month opens, the line waits until the earlier months are read and any entry still being saved is stored. An earlier month whose last read failed isn't named, because the line could be about an entry that has cleared since
+- When the month opens, an earlier month is named once it has been read and any entry still being saved is stored. One that is slow doesn't hold back the other. An earlier month whose last read failed isn't named, because the line could be about an entry that has cleared since
 
 ### Close & Archive Flow
 
