@@ -380,7 +380,7 @@ layer (formula correctness, float boundaries) belongs in Vitest, not here.
   affect later runs (each test seeds its own user), so reset only to tidy up:
   `npm run test:e2e:clean`. CI starts from a fresh stack. Today those are the journeys that
   void (CUJ-03), change a status (CUJ-05), close/unlock a month, resolve an opening-balance
-  mismatch or run reconciliation (e.g. CUJ-06, -07, -08, -11); see TEST_PLAN §6.
+  mismatch or run reconciliation (e.g. CUJ-06, -07, -08, -09, -11); see TEST_PLAN §6.
 - Do not change anything under `src/` in an E2E PR. If a test exposes an app bug, report it
   separately; do not fix it inside the test PR.
 - When reviewing E2E changes: check the asserted oracle against TEST_PLAN §4 and the

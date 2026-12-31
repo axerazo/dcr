@@ -26,9 +26,10 @@ This is the short version. The full rules are in `CLAUDE.md`, "Who builds, who c
 
 - Alex writes every §4 oracle line, makes the SPEC-vs-code calls, and reviews every spec at the
   PR gate. He hand-wrote the original specs for CUJ-01–06.
-- Spec agents write the spec code from CUJ-07 on. Every assertion traces to a §4 oracle line,
-  marked `// oracle: CUJ-NN L<n>`, never to the app's code or behavior. Where §4 is silent or
-  ambiguous, or the app disagrees with the SPEC, stop and ask Alex.
+- Spec agents, each in a local agent worktree, write the new specs, CUJ-07–12 included. Every
+  assertion traces to a §4 oracle line, marked `// oracle: CUJ-NN L<n>`, never to the app's code
+  or behavior. Where §4 is silent or ambiguous, or the app disagrees with the SPEC, stop and ask
+  Alex.
 - The agent that wrote a `src/` change never writes the spec that tests it.
 - In any other session, do not create or edit spec files unless Alex asks for that edit in the
   current message. The one exception is a `// BLOCKED-BY #N` unblock, within the limits in

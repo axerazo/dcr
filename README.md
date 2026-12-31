@@ -92,7 +92,7 @@ React 18 · TypeScript · Vite · Tailwind CSS · Supabase (Postgres, Auth, Row-
 This project requires your own Supabase project and Anthropic API key. It is not currently set up for easy onboarding by others.
 
 ```bash
-# Prerequisites: Node 22 (22.12 or later), npm, Supabase CLI
+# Prerequisites: Node 22 (22.13 or later), npm, Supabase CLI
 git clone <repo-url>
 cd <project>
 npm install
