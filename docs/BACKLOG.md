@@ -194,6 +194,11 @@
   - Found by the #140 checker (2026-12-30), read from the code. It comes with #140: every empty month opens with row 1's Date ready, also after you pick another account. With the arrow keys on the closed list, which switch the account at once on Windows, the focus is then in the register, so you can't go on to a third account. Opening the list while the first month still loads may close it. With the mouse, or with one account, nothing is wrong.
   - Proposed: decide whether a switch from the keyboard should leave the focus on the list.
 
+- **The line about open entries: two small things** (UI-only, plan)
+  - Both read from the code while building #177 (2026-12-30), and both come with it.
+  - **Midnight:** with the app left open on January and untouched over New Year, the line names December at the next click or change on that month, not at midnight itself. The In flight status waits for a read in the same way.
+  - **Keyboard:** the month's name is a link that goes away with the month you leave, so after Enter on it the focus is on nothing, and Tab starts again at the top. The month tabs keep the focus.
+
 - **A new row with a Sched. Date can get one needless save as "recorded"** (plan)
   - Found by the #190 checker (2026-12-30) in a stand-in; `main` does the same. Store a new row that has a Sched. Date, and open its Status list before that save is back. Leaving the list saves "recorded" over the stored "scheduled". The register shows it as scheduled again the next time it is loaded (SPEC §10, auto-restore on load), so it hardly shows.
 
