@@ -60,7 +60,7 @@ npm run test:ui    # Vitest with UI
 npm run test:e2e   # Playwright end-to-end suite
 ```
 
-**Unit suite: 868 tests across 25 files as of December 30, 2026, CI green.** The `balance.ts` financial math layer (running balance, current/available/closing balance derivation, in-flight detection, half-cent currency comparison) is covered by the balance and golden-master suites, established in Phase 1 and extended since. Further files cover month rollover (carry-forward), month status and close decisions, saving and save errors, locked and out-of-date months, the register grid (row order, cut and paste, sorting, filtering, and display rules), audit logging, the core-guard CI check, and the agent Supabase stack config.
+**Unit suite: 882 tests across 27 files as of December 30, 2026, CI green.** The `balance.ts` financial math layer (running balance, current/available/closing balance derivation, in-flight detection, half-cent currency comparison) is covered by the balance and golden-master suites, established in Phase 1 and extended since. Further files cover month rollover (carry-forward), month status and close decisions, saving and save errors, locked and out-of-date months, entries still open from earlier months, the register grid (row order, cut and paste, sorting, filtering, and display rules), audit logging, the core-guard CI check, and the agent Supabase stack config.
 
 **End-to-end: 9 of 12 journeys implemented (CUJ-01–09), CI green.** Playwright runs against the production build in CI, on a local Supabase stack with a freshly seeded user per test, held to a zero-flake bar (3 runs, no retries). Waves 1 and 2 are complete, and Wave 3 has one journey left: CUJ-10 (first-ever register setup). In Wave 4, CUJ-12 (Yearly Summary) has not started, and CUJ-11 (AI reconciliation) is on hold while that feature is re-planned.
 
@@ -85,22 +85,31 @@ Documented rather than discovered — this section exists on purpose.
 
 ## Tech stack
 
-React 19 · TypeScript · Vite · Tailwind CSS · Supabase (Postgres, Auth, Row-Level Security) · Anthropic Claude API · Vitest · Playwright · GitHub Actions
+React 18 · TypeScript · Vite · Tailwind CSS · Supabase (Postgres, Auth, Row-Level Security) · Anthropic Claude API · Vitest · Playwright · GitHub Actions
 
 ## Getting started
 
 This project requires your own Supabase project and Anthropic API key. It is not currently set up for easy onboarding by others.
 
 ```bash
-# Prerequisites: Node 20+, npm, Supabase CLI
+# Prerequisites: Node 22 (22.13 or later), npm, Supabase CLI
 git clone <repo-url>
 cd <project>
 npm install
+```
 
-# Configure environment
-cp .env.example .env.local
-# Edit .env.local with your Supabase URL, anon key, and Anthropic API key
+Create a file named `.env.local` in the project root. Git ignores it. Replace the placeholders with your own values:
 
+```ini
+VITE_SUPABASE_URL=https://<your-project-ref>.supabase.co
+VITE_SUPABASE_ANON_KEY=<your-anon-key>
+# Used only by the AI reconciliation prototype, and it runs browser-side (see Known deviations)
+VITE_ANTHROPIC_API_KEY=<your-anthropic-api-key>
+```
+
+Then set up the database and start the app:
+
+```bash
 # Set up database
 supabase link --project-ref <your-project-ref>
 supabase db push

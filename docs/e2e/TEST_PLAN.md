@@ -1,6 +1,6 @@
 # DCR End-to-End Test Plan — Critical User Journeys
 
-**Status:** v1 (approved; Waves 1–2 implemented) · **Owner:** Alex Erazo · **Tooling:** Playwright (`@playwright/test`)
+**Status:** v1 (approved; Waves 1–2 implemented, Wave 3 all but CUJ-10; per-journey status in §3) · **Owner:** Alex Erazo · **Tooling:** Playwright (`@playwright/test`)
 **Scope basis:** SPEC.md as of Phase 1.5 (`8dde301`) — oracle carry-forward rule, register auto-creation
 
 ---
@@ -8,8 +8,8 @@
 ## 1. Purpose and scope
 
 This plan scopes DCR's end-to-end test suite around **critical user journeys (CUJs)** — the
-goal-oriented paths a user takes through the running application. Unit tests (Vitest, 28) prove
-the calculation engine in isolation; the golden-master suite (51) proves the engine against the
+goal-oriented paths a user takes through the running application. Unit tests (Vitest) prove
+the calculation engine in isolation; the golden-master suite proves the engine against the
 independent Excel oracle; the E2E suite proves that the *assembled application* — React UI,
 TanStack Query state, Supabase persistence, auth, and month-lifecycle wiring — delivers those
 same guarantees to a real browser session.
@@ -19,11 +19,21 @@ E2E tests are the most expensive layer of the pyramid, so this suite deliberatel
 journeys exist to catch what unit tests cannot: wiring, persistence, navigation, and
 lifecycle-effect behavior across real page interactions.
 
-### Pairing sessions (Alex writes the test logic)
+### Who writes what (Alex writes the oracles)
 
-- Alex writes all test logic: `e2e/*.spec.ts` steps, assertions, and oracle choices.
-  Do not create or edit spec files unless Alex asks for that edit in the current
-  message. When you see a problem, describe it and show the proposed diff in chat.
+This is the short version. The full rules are in `CLAUDE.md`, "Who builds, who checks" and
+"Agent worktrees and permissions".
+
+- Alex writes every §4 oracle line, makes the SPEC-vs-code calls, and reviews every spec at the
+  PR gate. He hand-wrote the original specs for CUJ-01–06.
+- Spec agents, each in a local agent worktree, write the new specs, CUJ-07–12 included. Every
+  assertion traces to a §4 oracle line, marked `// oracle: CUJ-NN L<n>`, never to the app's code
+  or behavior. Where §4 is silent or ambiguous, or the app disagrees with the SPEC, stop and ask
+  Alex.
+- The agent that wrote a `src/` change never writes the spec that tests it.
+- In any other session, do not create or edit spec files unless Alex asks for that edit in the
+  current message. The one exception is a `// BLOCKED-BY #N` unblock, within the limits in
+  `CLAUDE.md`. When you see a problem, describe it and show the proposed diff in chat.
 - You may write and change infrastructure when asked: `e2e/fixtures/`, `e2e/support/`,
   `e2e/setup/`, `playwright.config.ts`, `scripts/`, and CI config.
 - Verify, don't assert. Check claims about app behavior against `src/`, `SPEC.md`,
@@ -100,7 +110,7 @@ merged, the PR(s) that delivered it.
 | CUJ-02 | Record a transaction and see running balances update; date order, cut and paste; sorting | P0 | `e2e/02-record-transaction.spec.ts` + `e2e/02-dates-cut-paste.spec.ts` + `e2e/02-sort-view.spec.ts` | Done (Wave 1, #5; grid lines #163) |
 | CUJ-03 | Void a transaction — strikethrough renders, voided amount drops out of balances | P0 | `e2e/03-void-transaction.spec.ts` | Done (Wave 1, #9) |
 | CUJ-04 | Month rollover — register auto-created, opening balance live-carries | P0 | `e2e/04-auto-carry.spec.ts` | Done (Wave 2, #15) |
-| CUJ-05 | Transaction status lifecycle — pending → cleared; available vs current balances diverge and reconverge | P1 | `e2e/05-status-lifecycle.spec.ts` | Done (Wave 2, #18; unblocked by #22) |
+| CUJ-05 | Transaction status lifecycle — pending → cleared; available vs current balances diverge and reconverge | P1 | `e2e/05-status-lifecycle.spec.ts` + `e2e/05-status-menu.spec.ts` | Done (Wave 2, #18; unblocked by #22; status menu lines #100) |
 | CUJ-06 | Close & Archive — ready-to-close prompt, soft close, lock banner, prior-month hard-close cascade | P1 | `e2e/06-close-archive.spec.ts` | Done (Wave 2, #18) |
 | CUJ-07 | Unlock an archived month, edit, re-lock — including re-lock blocked while uncleared transactions exist | P2 | `e2e/07-unlock-relock.spec.ts` | Done (Wave 3, #95) |
 | CUJ-08 | Opening-balance mismatch prompt — "Use closing balance" resolves; "Keep" requires a reason | P1 | `e2e/08-mismatch-prompt.spec.ts` | Done (Wave 3, #182) |
